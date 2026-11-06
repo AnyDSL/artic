@@ -217,6 +217,21 @@ const SigVar* Sig::import_sig(LetRecBuilder& dst, const ModCtor* ctor) {
     // }
     return extractor.extract_sig(ctor->body_expr());
 }
+const SigVar* extract_mod_app_signature(LetRecBuilder& builder, const CtorVar* ctor_var, const ArrayRef<const Var*>& args) {
+    Node::FVSet set;
+    set.insert(ctor_var);
+    for (auto arg : args)
+        set.insert(arg);
+    const Scope* dst_scope = builder.vars_scope(set);
+    Builder* dst = builder.find_suitable_builder(dst_scope, NodeKind::Type);
+
+    auto ctor = resolve_ctor_var(builder.scope, ctor_var)->as<ModCtor>();
+    SigVisibilityRewriter extractor(*dst->as<LetRecBuilder>(), ctor->scope);
+    for (size_t i = 0; i < args.size(); i++) {
+        extractor.frame().insert(ctor->params[i], args[i]);
+    }
+    return extractor.extract_sig(ctor->body_expr());
+}
 
 /*const Node* Sig::to_error(Builder& builder) const {
     switch (elem_kind) {
@@ -385,7 +400,7 @@ ModApp::ModApp(Builder& builder, const CtorVar* applicand, const ArrayRef<const 
     }
     signature_ = ctor_sig->codom;
     return signature_->elem_kind;
-}())*/, Node(builder.arena), App(applicand,args) {}
+}())*/, Node(builder.arena), App(applicand,args), signature_(extract_mod_app_signature(builder.enclosing_let_rec(), applicand, args)) {}
 
 size_t ModApp::hash() const {
     auto h = fnv::Hash().combine(applicand_);
@@ -408,7 +423,7 @@ bool ModApp::equals(const Def* other) const {
 }
 
 const SigVar* ModApp::signature() const {
-    assert(false && "TODO");
+    return signature_;
 }
 
 ModError::ModError(Builder& builder)
@@ -498,7 +513,7 @@ void Module::free_variables(FVSet& vars, Seen& seen) const {
 
 void LetRecMod::free_variables(FVSet& vars, Seen& seen) const {
     LetRec::free_variables(vars, seen);
-    signature()->free_variables(vars, seen);
+    // signature()->free_variables(vars, seen);
 }
 
 void ModCtor::free_variables(FVSet& vars, Seen& seen) const {

@@ -559,19 +559,26 @@ void ModDecl::bind_head(NameBinder& binder) {
 }
 
 void ModDecl::bind(NameBinder& binder) {
+    binder.push_scope();
+    if (type_params) binder.bind(*type_params);
     if (implements)
         implements->bind(binder);
 
     // Symbols defined outside the module are not visible inside it.
+    // except for the scope in which type_params live!
     std::vector<SymbolTable> old_scopes;
+    old_scopes.push_back(binder.scopes_.back());
     std::swap(binder.scopes_, old_scopes);
     auto old_mod = binder.cur_mod;
     binder.cur_mod = this;
     binder.push_scope();
     for (auto& decl : decls) { decl->enclosing_module = this; binder.bind_head(*decl); }
     for (auto& decl : decls) binder.bind(*decl);
+    binder.pop_scope();
     std::swap(binder.scopes_, old_scopes);
+    std::swap(binder.scopes_.back(), old_scopes.back());
     binder.cur_mod = old_mod;
+    binder.pop_scope();
 }
 
 std::optional<NamedDecl*> ModDecl::find_member(const std::string_view& name) const {

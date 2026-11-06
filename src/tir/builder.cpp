@@ -213,7 +213,7 @@ const Type* Builder::Unsafe::mod_type_access(const ModVar* src, const Key* key) 
             return artic::as_dyn<const TypeVar*>(found);
     }
     assert(false);
-    //return builder.arena.insert<ModModAccess>(builder, src, key);
+    //return builder.arena.insert<ModTypeAccess>(builder, src, key);
 }
 
 const TypeVar* Builder::mod_type_access(const ModVar* src, const Key* key) {

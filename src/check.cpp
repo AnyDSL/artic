@@ -933,7 +933,6 @@ const Var* TypeChecker::maybe_polymorphic(LetRecBuilder& mod_builder, const ast:
         mod_builder.tie_var(self);
 
         AbstractBuilder ctor_builder(*mb, "poly_decl_abs");
-        Scope& ctor_scope = ctor_builder.scope;
         LetRecBuilder ctor_body_builder(ctor_builder, "poly_decl_body");
 
         for (auto p : *type_params) {
@@ -949,9 +948,9 @@ const Var* TypeChecker::maybe_polymorphic(LetRecBuilder& mod_builder, const ast:
 
         inner_var = f(*mb, self, set_head);
         if (auto type_var = inner_var->isa<TypeVar>())
-            mod_builder.bind(self, mod_builder.type_ctor(ctor_scope, *type_params, mb->finish_type(type_var)));
+            mod_builder.bind(self, mod_builder.type_ctor(ctor_builder.scope, *type_params, mb->finish_type(type_var)));
         else if (auto value_var = inner_var->isa<ValueVar>())
-            mod_builder.bind(self, mod_builder.value_ctor(ctor_scope, *type_params, mb->finish_value(value_var)));
+            mod_builder.bind(self, mod_builder.value_ctor(ctor_builder.scope, *type_params, mb->finish_value(value_var)));
         else if (auto mod_var = inner_var->isa<ModVar>())
             assert(false && "TODO");
             //mod_builder.bind(self, mod_builder.mod_ctor(ctor_builder->scope, *type_params, mb->finish_module(mod_var)));
@@ -3519,32 +3518,58 @@ const tir::Var* TypeDecl::infer(TypeChecker& checker, LetRecBuilder& builder) {
 }
 
 const tir::Var* ModDecl::infer_head(TypeChecker& checker, LetRecBuilder& parent_builder) {
-    sig_var = parent_builder.sig_var(id);
-    parent_builder.tie_var(sig_var);
+    LetRecBuilder* build_body_there = &parent_builder;
+    const CtorVar* ctor_var = nullptr;
+    if (type_params) {
+        auto type_params = checker.infer(parent_builder, &*this->type_params);
+
+        poly_abs = new AbstractBuilder(parent_builder, "poly_decl_abs");
+        poly_letrec = new LetRecBuilder(*poly_abs, "poly_decl_body");
+        build_body_there = poly_letrec;
+
+        Array<const SigVar*> ctor_dom(type_params.size());
+        for (size_t i = 0; i < type_params.size(); i++) {
+            ctor_dom[i] = Sig::from_node(parent_builder, type_params[i], false);
+            poly_abs->register_var(type_params[i]);
+        }
+        auto ctor_sig = parent_builder.ctor_signature(ctor_dom, is_sig ? NodeKind::Signature : NodeKind::Module);
+        ctor_var = parent_builder.ctor_var(id, ctor_sig);
+        parent_builder.tie_var(ctor_var);
+    }
+
+    sig_var = build_body_there->sig_var(id);
+    build_body_there->tie_var(sig_var);
+
+    const Var* head;
     if (is_sig) {
-        signature_incomplete_module_abs = new tir::AbstractBuilder(parent_builder, "sig_mod_abs");
+        signature_incomplete_module_abs = new tir::AbstractBuilder(*build_body_there, "sig_mod_abs");
         signature_incomplete_module_letrec = new tir::LetRecBuilder(*signature_incomplete_module_abs, "sig_mod_letrec");
 
         mod_var = signature_incomplete_module_letrec->mod_var(id, sig_var);
         signature_incomplete_module_letrec->tie_var(mod_var);
 
-        mod_var = parent_builder.mod_var(id, sig_var);
-        parent_builder.tie_var(mod_var);
+        mod_var = build_body_there->mod_var(id, sig_var);
+        build_body_there->tie_var(mod_var);
         infer_decls_in_this_builder = signature_incomplete_module_letrec;
 
-        return sig_var;
+        head = sig_var;
     } else {
-        mod_var = parent_builder.mod_var(id, sig_var);
-        parent_builder.tie_var(mod_var);
-        infer_decls_in_this_builder = &parent_builder;
-        return mod_var;
+        mod_var = build_body_there->mod_var(id, sig_var);
+        build_body_there->tie_var(mod_var);
+        infer_decls_in_this_builder = build_body_there;
+        head = mod_var;
     }
+
+    if (type_params) {
+        head = ctor_var;
+    }
+    assert(head);
+    return head;
 }
 
 const tir::Var* ModDecl::infer(TypeChecker& checker, LetRecBuilder& builder) {
     checker.enter_decl(this);
 
-    LetRecBuilder& parent_builder = builder;
     if (!var)
         var = checker.infer_mod_head(*this);
     assert(var && this->infer_decls_in_this_builder);
@@ -3582,14 +3607,14 @@ const tir::Var* ModDecl::infer(TypeChecker& checker, LetRecBuilder& builder) {
         ModExpr mod_expr = infer_decls_in_this_builder->finish_module(unbound_mod);
         delete signature_incomplete_module_letrec;
 
-        auto incomplete_mod_ctor = parent_builder.unsafe().mod_ctor(signature_incomplete_module_abs->scope, ctor_vars, mod_expr);
+        auto incomplete_mod_ctor = infer_decls_in_this_builder->unsafe().mod_ctor(signature_incomplete_module_abs->scope, ctor_vars, mod_expr);
         delete signature_incomplete_module_abs;
 
-        auto imported_sig = Sig::import_sig(parent_builder, incomplete_mod_ctor);
-        parent_builder.bind(sig_var, imported_sig);
+        auto imported_sig = Sig::import_sig(*infer_decls_in_this_builder, incomplete_mod_ctor);
+        infer_decls_in_this_builder->bind(sig_var, imported_sig);
     } else {
-        auto unbound_mod = parent_builder.module(std::move(decls), this);
-        parent_builder.bind(sig_var, unbound_mod->signature());
+        auto unbound_mod = infer_decls_in_this_builder->module(std::move(decls), this);
+        infer_decls_in_this_builder->bind(sig_var, unbound_mod->signature());
 
         for (size_t i = 0; i < must_implement.size(); i++) {
             auto must_impl = must_implement[i];
@@ -3599,7 +3624,19 @@ const tir::Var* ModDecl::infer(TypeChecker& checker, LetRecBuilder& builder) {
             }
         }
 
-        parent_builder.bind(mod_var, unbound_mod);
+        infer_decls_in_this_builder->bind(mod_var, unbound_mod);
+    }
+
+    if (type_params) {
+        auto type_params = checker.infer(builder, &*this->type_params);
+        if (is_sig) {
+            assert(false);
+        } else {
+            builder.bind(var, builder.unsafe().mod_ctor(poly_abs->scope, type_params, poly_letrec->finish_module(mod_var)));
+        }
+
+        delete poly_letrec;
+        delete poly_abs;
     }
 
     checker.exit_decl(this);

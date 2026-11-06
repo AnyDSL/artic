@@ -511,6 +511,16 @@ private:
     friend struct Arena;
 };
 
+struct ModTypeAccess : public ModAccess, public TypeDef {
+    const thorin::Type* convert(Emitter&) const override;
+
+    bool equals(const Def*) const override;
+    const ModVar* rewrite(Rewriter&, Builder&) const override;
+    void free_variables(FVSet&, Seen&) const override;
+
+    ModTypeAccess(Builder&, const ModVar*, const Key*);
+};
+
 // this isn't a type, but it makes one!
 struct TypeCtor : public Constructor {
     const Type* body() const override {

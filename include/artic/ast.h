@@ -1557,19 +1557,22 @@ struct ImplementsSignatureList : public Node {
 /// Module definition.
 struct ModDecl : public NamedDecl {
     bool is_sig;
+    Ptr<TypeParamList> type_params;
     PtrVector<Decl> decls;
     Ptr<ImplementsSignatureList> implements;
     ModDecl* super = nullptr;
 
     // Created in infer_head
     mutable const tir::Var* head = nullptr;
+    mutable tir::AbstractBuilder* poly_abs = nullptr;
+    mutable tir::LetRecBuilder* poly_letrec = nullptr;
 
     mutable const tir::SigVar* sig_var = nullptr;
     mutable const tir::ModVar* mod_var = nullptr;
     mutable tir::LetRecBuilder* infer_decls_in_this_builder = nullptr;
 
-    mutable tir::AbstractBuilder* signature_incomplete_module_abs;
-    mutable tir::LetRecBuilder* signature_incomplete_module_letrec;
+    mutable tir::AbstractBuilder* signature_incomplete_module_abs = nullptr;
+    mutable tir::LetRecBuilder* signature_incomplete_module_letrec = nullptr;
 
     std::unordered_map<const tir::Key*, const tir::Var*> undefined_sig_members;
 
@@ -1581,8 +1584,8 @@ struct ModDecl : public NamedDecl {
     {}
 
     /// Constructor for a regular module declaration.
-    ModDecl(const Loc& loc, bool is_sig, Identifier&& id, PtrVector<Decl>&& decls, Ptr<ImplementsSignatureList>&& implements)
-        : NamedDecl(loc, std::move(id)), is_sig(is_sig), decls(std::move(decls)), implements(std::move(implements))
+    ModDecl(const Loc& loc, bool is_sig, Identifier&& id, Ptr<TypeParamList>&& type_params, PtrVector<Decl>&& decls, Ptr<ImplementsSignatureList>&& implements)
+        : NamedDecl(loc, std::move(id)), is_sig(is_sig), type_params(std::move(type_params)), decls(std::move(decls)), implements(std::move(implements))
     {
         set_super();
     }

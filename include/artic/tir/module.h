@@ -247,6 +247,7 @@ struct ModApp : public ModDef, public App {
 
     ModApp(Builder&, const CtorVar*, const ArrayRef<const Var*>& args);
 private:
+    const SigVar* signature_;
     mutable const Mod* instantiated_ = nullptr;
     friend Emitter;
 };

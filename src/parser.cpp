@@ -20,7 +20,7 @@ Ptr<ast::ModDecl> Parser::parse() {
     PtrVector<ast::Decl> decls;
     while (ahead().tag() != Token::End)
         decls.emplace_back(parse_decl(true));
-    return _arena.make_ptr<ast::ModDecl>(tracker(), false, ast::Identifier(), std::move(decls), nullptr);
+    return _arena.make_ptr<ast::ModDecl>(tracker(), false, ast::Identifier(), nullptr, std::move(decls), nullptr);
 }
 
 // Declarations --------------------------------------------------------------------
@@ -272,6 +272,9 @@ Ptr<ast::ModDecl> Parser::parse_mod_decl(bool sig) {
     Tracker tracker(this);
     eat(sig ? Token::Sig : Token::Mod);
     auto id = parse_id();
+    Ptr<ast::TypeParamList> type_params = nullptr;
+    if (ahead().tag() == Token::LBracket)
+        type_params = parse_type_params();
     Ptr<ast::ImplementsSignatureList> implements;
     if (ahead().tag() == Token::Colon) {
         if (sig)
@@ -284,7 +287,7 @@ Ptr<ast::ModDecl> Parser::parse_mod_decl(bool sig) {
     while (ahead().tag() != Token::End && ahead().tag() != Token::RBrace)
         decls.emplace_back(parse_decl(true, sig));
     expect(Token::RBrace);
-    return _arena.make_ptr<ast::ModDecl>(tracker(), sig, std::move(id), std::move(decls), std::move(implements));
+    return _arena.make_ptr<ast::ModDecl>(tracker(), sig, std::move(id), std::move(type_params), std::move(decls), std::move(implements));
 }
 
 Ptr<ast::UseDecl> Parser::parse_use_decl() {
