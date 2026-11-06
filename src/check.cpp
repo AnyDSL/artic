@@ -1008,8 +1008,8 @@ const tir::Var* TypeChecker::infer_mod_decl(ast::Decl& node) {
     if (node.enclosing_module) {
         // this ensures lazily inferred decls are parented to the right module
         infer_mod_head(*node.enclosing_module);
-        BuilderGuard guard(*this, *node.enclosing_module->builder);
-        node.var = node.infer(*this, *node.enclosing_module->builder)->as<Var>();
+        BuilderGuard guard(*this, *node.enclosing_module->infer_decls_in_this_builder);
+        node.var = node.infer(*this, *node.enclosing_module->infer_decls_in_this_builder)->as<Var>();
     } else if (node.enclosing_stmt) {
         assert(node.enclosing_stmt->builder);
         BuilderGuard guard(*this, *node.enclosing_stmt->builder);
@@ -1024,19 +1024,19 @@ const tir::Var* TypeChecker::infer_mod_decl(ast::Decl& node) {
     return node.var;
 }
 
-const tir::ModVar* TypeChecker::infer_mod_head(ast::ModDecl& node) {
-    if (node.self)
-        return node.self;
+const tir::Var* TypeChecker::infer_mod_head(ast::ModDecl& node) {
+    if (node.head)
+        return node.head;
 
     if (node.enclosing_module) {
         // this ensures lazily inferred decls are parented to the right module
-        BuilderGuard guard(*this, *node.enclosing_module->builder);
-        node.self = node.infer_head(*this, *node.enclosing_module->builder);
+        BuilderGuard guard(*this, *node.enclosing_module->infer_decls_in_this_builder);
+        node.head = node.infer_head(*this, *node.enclosing_module->infer_decls_in_this_builder);
     } else {
         assert(!node.super && !node.enclosing_stmt && "we expected to be inferring the head of the root node...");
-        node.self = node.infer_head(*this, *root_builder);
+        node.head = node.infer_head(*this, *root_builder);
     }
-    return node.self;
+    return node.head;
 }
 
 const tir::TypeVar* TypeChecker::infer_type_param(Builder& b, ast::TypeParam& ast) {
@@ -3321,7 +3321,7 @@ const tir::Var* StructDecl::ctor_or_default_value(TypeChecker& checker) const {
         return ctor_or_default_value_;
 
     assert(enclosing_module);
-    auto& builder = *enclosing_module->builder;
+    auto& builder = *enclosing_module->infer_decls_in_this_builder;
     TypeChecker::BuilderGuard guard(checker, builder);
 
     size_t member_count = fields.size();
@@ -3416,7 +3416,7 @@ const tir::Var* OptionDecl::infer(TypeChecker& checker, LetRecBuilder& parent_bu
     }
     else if (has_fields) {
         // for struct-like record options, we actually make a sibling definition next to the enum, not inside it!
-        auto& parent_sibling_builder = *parent->enclosing_module->builder;
+        auto& parent_sibling_builder = *parent->enclosing_module->infer_decls_in_this_builder;
         TypeChecker::BuilderGuard guard(checker, parent_sibling_builder);
 
         ShadowPolyParamsHelper poly_shadow_helper(checker, parent_sibling_builder, parent->type_params);
@@ -3477,7 +3477,7 @@ const tir::Var* OptionDecl::ctor_or_default_value(TypeChecker& checker) const {
         return ctor_or_default_value_;
 
     assert(parent->enclosing_module);
-    auto& builder = *parent->enclosing_module->builder;
+    auto& builder = *parent->enclosing_module->infer_decls_in_this_builder;
     TypeChecker::BuilderGuard guard(checker, builder);
 
     assert(!struct_type);
@@ -3522,11 +3522,17 @@ const tir::Var* TypeDecl::infer(TypeChecker& checker, LetRecBuilder& builder) {
     std::optional<Array<const Var*>> params = this->type_params ? std::make_optional(checker.infer(builder, &*this->type_params)) : std::nullopt;
     auto outer_var = checker.maybe_polymorphic(builder, id, params, NodeKind::Type, [&](auto& builder, auto& self, auto& set_head) -> const Var* {
         auto var = builder.type_var(id);
-        builder.tie_var(var);
         set_head(var);
         // this->var = self;
-        auto rhs_type = checker.infer_type(builder, *aliased_type);
-        builder.bind(var, rhs_type);
+        if (aliased_type) {
+            builder.tie_var(var);
+            auto rhs_type = checker.infer_type(builder, *aliased_type);
+            builder.bind(var, rhs_type);
+        } else {
+            assert(enclosing_module);
+            enclosing_module->undefined_sig_members.insert({ checker.infer_key(*this), var });
+            enclosing_module->signature_incomplete_module_abs->register_var(var);
+        }
         return var;
     });
 
@@ -3541,67 +3547,40 @@ const tir::Var* TypeDecl::infer(TypeChecker& checker, LetRecBuilder& builder) {
     return this->var;
 }
 
-/*const tir::Signature* ModDecl::infer_signature(TypeChecker& checker) {
-    assert(!signature && !self);
+const tir::Var* ModDecl::infer_head(TypeChecker& checker, LetRecBuilder& parent_builder) {
+    sig_var = parent_builder.sig_var(id);
+    parent_builder.tie_var(sig_var);
+    if (is_sig) {
+        signature_incomplete_module_abs = new tir::AbstractBuilder(parent_builder, "sig_mod_abs");
+        signature_incomplete_module_letrec = new tir::LetRecBuilder(*signature_incomplete_module_abs, "sig_mod_letrec");
 
-    bool is_root_module = !checker.root_builder;
-    if (is_root_module) {
-        checker.root_builder = std::make_unique<ModuleBuilder>(checker.arena, this);
-        this->builder = &*checker.root_builder;
-        this->self = &builder->module();
-        this->sig_builder = &*checker.root_builder;
+        mod_var = signature_incomplete_module_letrec->mod_var(id, sig_var);
+        signature_incomplete_module_letrec->tie_var(mod_var);
+
+        mod_var = parent_builder.mod_var(id, sig_var);
+        parent_builder.tie_var(mod_var);
+        infer_decls_in_this_builder = signature_incomplete_module_letrec;
+
+        return sig_var;
     } else {
-        this->parent_builder = super->sig_builder;
-        this->self = parent_builder->Builder::module(this);
-        auto mb = std::make_unique<ModuleBuilder>(checker.arena, parent_builder, self);
-        this->builder = &*mb;
-        parent_builder->children.emplace_back(std::move(mb));
-        this->sig_builder = parent_builder;
-        assert(super);
-
-        checker.infer_signature(*super);
+        mod_var = parent_builder.mod_var(id, sig_var);
+        parent_builder.tie_var(mod_var);
+        infer_decls_in_this_builder = &parent_builder;
+        return mod_var;
     }
-
-    signature = self->signature_;
-
-    TypeChecker::BuilderGuard guard(checker, *sig_builder);
-    // pre-populate the signature with dummy decls
-    for (auto& decl : decls) {
-        if (auto named = decl->isa<NamedDecl>()) {
-            if (auto use = decl->isa<UseDecl>(); use && use->is_alias())
-                continue;
-            signature->mod_signature.emplace(checker.infer_key(*named), nullptr);
-        }
-    }
-
-    return signature;
-}*/
-
-const tir::ModVar* ModDecl::infer_head(TypeChecker& checker, LetRecBuilder& parent_builder) {
-    sig = parent_builder.sig_var(id);
-    parent_builder.tie_var(sig);
-    self = parent_builder.mod_var(id, sig);
-    parent_builder.tie_var(self);
-    builder = &parent_builder;
-    return self;
 }
 
 const tir::Var* ModDecl::infer(TypeChecker& checker, LetRecBuilder& builder) {
-    // for (auto& decl: decls)
-    //     if (auto impl_decl = decl->isa<ImplicitDecl>())
-    //         checker.scopes.front().push_back(TypeChecker::ImplicitSrc {
-    //             .decl = impl_decl,
-    //         });
-
     checker.enter_decl(this);
 
     LetRecBuilder& parent_builder = builder;
-    if (!self)
-        checker.infer_mod_head(*this);
-    assert(self && this->builder);
-    var = self;
+    if (!var)
+        var = checker.infer_mod_head(*this);
+    assert(var && this->infer_decls_in_this_builder);
 
-    TypeChecker::BuilderGuard guard(checker, *this->builder);
+    TypeChecker::BuilderGuard guard(checker, *this->infer_decls_in_this_builder);
+
+    std::vector<const Var*> ctor_vars;
     std::unordered_map<const Key*, const tir::Var*> decls;
     for (auto& decl : this->decls) {
         if (auto use = decl->isa<UseDecl>(); use && use->is_alias())
@@ -3609,16 +3588,33 @@ const tir::Var* ModDecl::infer(TypeChecker& checker, LetRecBuilder& builder) {
         auto var = checker.infer_mod_decl(*decl);
         if (var->kind() == NodeKind::Alias)
             continue;
-        if (auto named_decl = decl->isa<NamedDecl>())
-            decls.emplace(parent_builder.unsafe().decl_key(named_decl->id), var);
+        if (auto named_decl = decl->isa<NamedDecl>()) {
+            auto key = checker.infer_key(*named_decl);
+            decls.emplace(key, var);
+            if (is_sig && undefined_sig_members.contains(key)) {
+                // collect constructor variables, ordered by decl order
+                ctor_vars.emplace_back(undefined_sig_members[key]);
+            }
+        }
     }
 
-    auto unbound_mod = parent_builder.module(std::move(decls), this);
-    parent_builder.bind(sig, unbound_mod->signature());
-    parent_builder.bind(var, unbound_mod);
+    if (is_sig) {
+        auto unbound_mod = infer_decls_in_this_builder->module(std::move(decls), this);
+        ModExpr mod_expr = infer_decls_in_this_builder->finish_module(unbound_mod);
+        delete signature_incomplete_module_letrec;
+
+        auto incomplete_mod_ctor = parent_builder.unsafe().mod_ctor(signature_incomplete_module_abs->scope, ctor_vars, mod_expr);
+        delete signature_incomplete_module_abs;
+
+        auto imported_sig = Sig::import_sig(parent_builder, incomplete_mod_ctor);
+        parent_builder.bind(sig_var, imported_sig);
+    } else {
+        auto unbound_mod = parent_builder.module(std::move(decls), this);
+        parent_builder.bind(sig_var, unbound_mod->signature());
+        parent_builder.bind(mod_var, unbound_mod);
+    }
 
     checker.exit_decl(this);
-
     return var;
 }
 

@@ -30,7 +30,7 @@ private:
         OnlyImplicits
     };
 
-    Ptr<ast::Decl>          parse_decl(bool = false);
+    Ptr<ast::Decl>          parse_decl(bool = false, bool = false);
     Ptr<ast::FnDecl>        parse_fn_decl();
     Ptr<ast::FieldDecl>     parse_field_decl(bool);
     Ptr<ast::StructDecl>    parse_struct_decl();
@@ -38,10 +38,10 @@ private:
     Ptr<ast::EnumDecl>      parse_enum_decl();
     Ptr<ast::ImplicitDecl>  parse_implicit_decl();
     Ptr<ast::StaticDecl>    parse_static_decl();
-    Ptr<ast::TypeDecl>      parse_type_decl();
+    Ptr<ast::TypeDecl>      parse_type_decl(bool);
     Ptr<ast::TypeParam>     parse_type_param();
     Ptr<ast::TypeParamList> parse_type_params();
-    Ptr<ast::ModDecl>       parse_mod_decl();
+    Ptr<ast::ModDecl>       parse_mod_decl(bool);
     Ptr<ast::UseDecl>       parse_use_decl();
     Ptr<ast::ErrorDecl>     parse_error_decl();
 

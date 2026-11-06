@@ -543,7 +543,7 @@ void TypeDecl::bind_head(NameBinder& binder) {
 void TypeDecl::bind(NameBinder& binder) {
     binder.push_scope();
     if (type_params) binder.bind(*type_params);
-    binder.bind(*aliased_type);
+    if (aliased_type) binder.bind(*aliased_type);
     binder.pop_scope();
 }
 

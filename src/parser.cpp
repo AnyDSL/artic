@@ -20,26 +20,35 @@ Ptr<ast::ModDecl> Parser::parse() {
     PtrVector<ast::Decl> decls;
     while (ahead().tag() != Token::End)
         decls.emplace_back(parse_decl(true));
-    return _arena.make_ptr<ast::ModDecl>(tracker(), ast::Identifier(), std::move(decls));
+    return _arena.make_ptr<ast::ModDecl>(tracker(), false, ast::Identifier(), std::move(decls));
 }
 
 // Declarations --------------------------------------------------------------------
 
-Ptr<ast::Decl> Parser::parse_decl(bool is_top_level) {
+Ptr<ast::Decl> Parser::parse_decl(bool is_top_level, bool signature) {
     Ptr<ast::AttrList> attrs;
     if (ahead().tag() == Token::Hash)
         attrs = parse_attr_list();
     Ptr<ast::Decl> decl;
-    switch (ahead().tag()) {
-        case Token::Fn:       decl = parse_fn_decl();       break;
-        case Token::Struct:   decl = parse_struct_decl();   break;
-        case Token::Enum:     decl = parse_enum_decl();     break;
-        case Token::Type:     decl = parse_type_decl();     break;
-        case Token::Implicit: decl = parse_implicit_decl(); break;
-        case Token::Static:   decl = parse_static_decl();   break;
-        case Token::Mod:      decl = parse_mod_decl();      break;
-        case Token::Use:      decl = parse_use_decl();      break;
-        default:              decl = parse_error_decl();    break;
+    if (signature) {
+        switch (ahead().tag()) {
+            case Token::Fn:       decl = parse_fn_decl();       break;
+            case Token::Type:     decl = parse_type_decl(true); break;
+            default:              decl = parse_error_decl();    break;
+        }
+    } else {
+        switch (ahead().tag()) {
+            case Token::Fn:       decl = parse_fn_decl();           break;
+            case Token::Struct:   decl = parse_struct_decl();       break;
+            case Token::Enum:     decl = parse_enum_decl();         break;
+            case Token::Type:     decl = parse_type_decl(false);    break;
+            case Token::Implicit: decl = parse_implicit_decl();     break;
+            case Token::Static:   decl = parse_static_decl();       break;
+            case Token::Mod:      decl = parse_mod_decl(false); break;
+            case Token::Sig:      decl = parse_mod_decl(true);  break;
+            case Token::Use:      decl = parse_use_decl();          break;
+            default:              decl = parse_error_decl();        break;
+        }
     }
     decl->attrs = std::move(attrs);
     decl->is_top_level = is_top_level;
@@ -166,7 +175,7 @@ Ptr<ast::EnumDecl> Parser::parse_enum_decl() {
     return _arena.make_ptr<ast::EnumDecl>(tracker(), std::move(id), std::move(type_params), std::move(options));
 }
 
-Ptr<ast::TypeDecl> Parser::parse_type_decl() {
+Ptr<ast::TypeDecl> Parser::parse_type_decl(bool allow_incomplete) {
     Tracker tracker(this);
     eat(Token::Type);
     auto id = parse_id();
@@ -174,6 +183,10 @@ Ptr<ast::TypeDecl> Parser::parse_type_decl() {
     Ptr<ast::TypeParamList> type_params;
     if (ahead().tag() == Token::LBracket)
         type_params = parse_type_params();
+
+    if (allow_incomplete && accept(Token::Semi)) {
+        return _arena.make_ptr<ast::TypeDecl>(tracker(), std::move(id), std::move(type_params), nullptr);
+    }
 
     expect(Token::Eq);
     auto aliased_type = parse_type();
@@ -236,16 +249,16 @@ Ptr<ast::TypeParamList> Parser::parse_type_params() {
     return _arena.make_ptr<ast::TypeParamList>(tracker(), std::move(type_params));
 }
 
-Ptr<ast::ModDecl> Parser::parse_mod_decl() {
+Ptr<ast::ModDecl> Parser::parse_mod_decl(bool sig) {
     Tracker tracker(this);
-    eat(Token::Mod);
+    eat(sig ? Token::Sig : Token::Mod);
     auto id = parse_id();
     PtrVector<ast::Decl> decls;
     expect(Token::LBrace);
     while (ahead().tag() != Token::End && ahead().tag() != Token::RBrace)
-        decls.emplace_back(parse_decl(true));
+        decls.emplace_back(parse_decl(true, sig));
     expect(Token::RBrace);
-    return _arena.make_ptr<ast::ModDecl>(tracker(), std::move(id), std::move(decls));
+    return _arena.make_ptr<ast::ModDecl>(tracker(), sig, std::move(id), std::move(decls));
 }
 
 Ptr<ast::UseDecl> Parser::parse_use_decl() {

@@ -27,6 +27,7 @@ std::unordered_map<std::string, Token::Tag> Lexer::keywords{
     std::make_pair("summon",    Token::Summon),
     std::make_pair("static",    Token::Static),
     std::make_pair("mod",       Token::Mod),
+    std::make_pair("sig",       Token::Sig),
     std::make_pair("use",       Token::Use),
     std::make_pair("super",     Token::Super),
     std::make_pair("asm",       Token::Asm),

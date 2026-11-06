@@ -616,8 +616,10 @@ void TypeDecl::print(Printer& p) const {
     if (attrs) attrs->print(p);
     p << log::keyword_style("type") << ' ' <<  id.name;
     if (type_params) type_params->print(p);
-    p << " = ";
-    aliased_type->print(p);
+    if (aliased_type) {
+        p << " = ";
+        aliased_type->print(p);
+    }
     p << ';';
 }
 
@@ -625,7 +627,7 @@ void ModDecl::print(Printer& p) const {
     if (attrs) attrs->print(p);
     bool anon = id.name == "";
     if (!anon)
-        p << log::keyword_style("mod") << ' ' << id.name << " {" << p.indent() << p.endl();
+        p << log::keyword_style(is_sig ? "sig" : "mod") << ' ' << id.name << " {" << p.indent() << p.endl();
     print_list(p, p.endl(), decls, [&] (auto& decl) {
         decl->print(p);
     });

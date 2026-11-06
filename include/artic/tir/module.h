@@ -12,6 +12,13 @@ struct Mod;
 struct ValueVar;
 struct TypeVar;
 struct Module;
+struct ModCtor;
+
+struct LetRecMod;
+
+using ModExpr = std::variant<const LetRecMod*, const ModVar*>;
+const Mod* as_mod(const ModExpr&);
+ModExpr as_modexpr(const Mod*);
 
 struct Key : virtual public Node {
     std::optional<ast::Identifier> id;
@@ -34,7 +41,8 @@ struct Sig : virtual Node {
 
     const Node* to_error(Builder&) const;
 
-    static const SigVar* from_node(Builder&, const Node*, bool public_interface = true);
+    static const SigVar* from_node(Builder&, const Var*, bool public_interface = true);
+    static const SigVar* import_sig(LetRecBuilder&, const ModCtor*);
 };
 
 struct SigVar : public Sig, public Var {
@@ -166,12 +174,6 @@ struct ModVar : public Mod, public Var {
 
     ModVar(Builder&, std::optional<ast::Identifier> id, const SigVar*);
 };
-
-struct LetRecMod;
-
-using ModExpr = std::variant<const LetRecMod*, const ModVar*>;
-const Mod* as_mod(const ModExpr&);
-ModExpr as_modexpr(const Mod*);
 
 struct ModDef : public Mod, virtual public Def {
 

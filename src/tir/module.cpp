@@ -137,21 +137,21 @@ bool SigError::is_sub_def(const Scope&, const SigDef*) const {
     return false;
 }
 
-const SigVar* Sig::from_node(Builder& builder, const Node* node, bool public_interface) {
+const SigVar* Sig::from_node(Builder& builder, const Var* node, bool public_interface) {
     switch (node->kind()) {
         case NodeKind::Value: {
-            auto value = artic::as_dyn<const Value*>(node);
+            auto value = node->as<ValueVar>();
             return builder.value_signature(value->type());
         }
         case NodeKind::Type: {
-            return builder.type_signature(public_interface ? artic::as_dyn<const TypeVar*>(node) : nullptr);
+            return builder.type_signature(public_interface ? node->as<TypeVar>() : nullptr);
         }
         case NodeKind::Module: {
-            return artic::as_dyn<const Mod*>(node)->signature();
+            return node->as<ModVar>()->signature();
         }
         // Module constructors have no signature
         case NodeKind::Ctor: {
-            return artic::as_dyn<const Ctor*>(node)->ctor_sig;
+            return node->as<CtorVar>()->ctor_sig;
             // while (auto ctor_var = node->isa<CtorVar>()) {
             //     node = builder.scope.resolve_ctor(ctor_var);
             // }
@@ -161,8 +161,50 @@ const SigVar* Sig::from_node(Builder& builder, const Node* node, bool public_int
             //     dom[i] = Sig::from_node(builder, ctor->params[i], false);
             // return builder.ctor_signature(dom, Sig::from_node(builder, ctor->body(), false));
         }
+        case NodeKind::Signature: {
+            return node->as<SigVar>();
+        }
         default: assert(false);
     }
+}
+
+struct SigVisibilityRewriter : Rewriter {
+    LetRecBuilder& dst;
+    Scope& s;
+
+    FrameGuard root_frame;
+
+    SigVisibilityRewriter(LetRecBuilder& dst, Scope& s) : Rewriter(dst.arena, dst.arena), dst(dst), s(s), root_frame(*this, dst) {}
+
+    const Var* lookup(const Var* var) const override {
+        if (!var->binder->is_child_of(&s) && &s != var->binder)
+            return var;
+        return Rewriter::lookup(var);
+    }
+
+    const Node* rewrite(Builder& b, const Def* old) override {
+        if (old->isa<TypeSignature>())
+            return b.type_signature(nullptr);
+        return old->rewrite(*this, b);
+    }
+
+    // enters let-recs recursively until a leaf is found, then rewrites the leaf and all the intermediate definitions as necessary
+    const SigVar* extract_sig(ModExpr expr) {
+        if (auto is_let_rec = std::get_if<const LetRecMod*>(&expr)) {
+            auto let_rec = *is_let_rec;
+            record_letrec(dst, let_rec);
+            return extract_sig(let_rec->body_expr());
+        }
+        return instantiate_var(std::get<const ModVar*>(expr)->signature());
+    }
+};
+
+const SigVar* Sig::import_sig(LetRecBuilder& dst, const ModCtor* ctor) {
+    SigVisibilityRewriter extractor(dst, ctor->scope);
+    // for (size_t i = 0; i < ctor->params.size(); i++) {
+    //     extractor.frame().insert(ctor->params[i], nullptr);
+    // }
+    return extractor.extract_sig(ctor->body_expr());
 }
 
 /*const Node* Sig::to_error(Builder& builder) const {

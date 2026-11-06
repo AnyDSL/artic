@@ -811,6 +811,7 @@ void LetRecBuilder::reserve_bind(const Var* var) {
 }
 
 void LetRecBuilder::bind(const Var* var, const Node* value) {
+    assert(!finished);
     assert(value != var);
     if (auto def = artic::isa<const Def*>(value)) {
         if (def->bound_to)

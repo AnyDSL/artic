@@ -5,6 +5,7 @@
 #include <vector>
 #include <variant>
 #include <optional>
+#include <unordered_map>
 
 #include "artic/arena.h"
 #include "artic/loc.h"
@@ -1543,24 +1544,32 @@ struct TypeDecl : public NamedDecl {
 
 /// Module definition.
 struct ModDecl : public NamedDecl {
+    bool is_sig;
     PtrVector<Decl> decls;
     ModDecl* super = nullptr;
 
     // Created in infer_head
-    mutable const tir::SigVar* sig = nullptr;
-    mutable const tir::ModVar* self = nullptr;
-    mutable tir::LetRecBuilder* builder = nullptr;
+    mutable const tir::Var* head = nullptr;
+
+    mutable const tir::SigVar* sig_var = nullptr;
+    mutable const tir::ModVar* mod_var = nullptr;
+    mutable tir::LetRecBuilder* infer_decls_in_this_builder = nullptr;
+
+    mutable tir::AbstractBuilder* signature_incomplete_module_abs;
+    mutable tir::LetRecBuilder* signature_incomplete_module_letrec;
+
+    std::unordered_map<const tir::Key*, const tir::Var*> undefined_sig_members;
 
     /// Constructor for the implicitly defined global module.
     /// When using this constructor, the user is responsible for calling
     /// `set_super()` once the declarations have been added to the module.
     explicit ModDecl()
-        : NamedDecl(Loc(), Identifier())
+        : NamedDecl(Loc(), Identifier()), is_sig(false)
     {}
 
     /// Constructor for a regular module declaration.
-    ModDecl(const Loc& loc, Identifier&& id, PtrVector<Decl>&& decls)
-        : NamedDecl(loc, std::move(id)), decls(std::move(decls))
+    ModDecl(const Loc& loc, bool is_sig, Identifier&& id, PtrVector<Decl>&& decls)
+        : NamedDecl(loc, std::move(id)), is_sig(is_sig), decls(std::move(decls))
     {
         set_super();
     }
@@ -1568,7 +1577,7 @@ struct ModDecl : public NamedDecl {
     void set_super();
     std::optional<NamedDecl*> find_member(const std::string_view& name) const;
 
-    const tir::ModVar* infer_head(TypeChecker&, tir::LetRecBuilder&);
+    const tir::Var* infer_head(TypeChecker&, tir::LetRecBuilder&);
     const tir::Var* infer(TypeChecker&, tir::LetRecBuilder&) override;
     void bind_head(NameBinder&) override;
     void bind(NameBinder&) override;
