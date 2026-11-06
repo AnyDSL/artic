@@ -176,7 +176,7 @@ public:
 
     // un-scheduled node ctors where you should probably used the scheduled version instead!
     struct Unsafe {
-        const Key* decl_key(std::optional<ast::Identifier>);
+        const Key* decl_key(const std::string&);
 
         const PrimType*          prim_type(ast::PrimType::Tag);
         const PrimType*          bool_type();

@@ -164,8 +164,8 @@ const TypeVar* Builder::type_app(const CtorVar* applied, const ArrayRef<const Va
     return schedule_type(unsafe().type_app(applied, type_args));
 }
 
-const Key* Builder::Unsafe::decl_key(std::optional<ast::Identifier> id) {
-    return builder.arena.insert<Key>(builder.arena, id);
+const Key* Builder::Unsafe::decl_key(const std::string& name) {
+    return builder.arena.insert<Key>(builder.arena, name);
 }
 
 const ModVar* Builder::mod_var(std::optional<ast::Identifier> id, const SigVar* sig) {

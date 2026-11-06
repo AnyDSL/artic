@@ -239,14 +239,8 @@ void App::print(Printer& p) const {
     p << "]";
 }
 
-std::string key2string(const Key& key) {
-    if (key.id)
-        return "'" + key.id->name + "'";
-    return "'_" + std::to_string(key.gid) + "'";
-}
-
 void Key::print(Printer& p) const {
-    p << key2string(*this);
+    p << "'" + name + "'";
 }
 
 void CtorVar::print(Printer& p) const {

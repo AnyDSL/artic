@@ -997,7 +997,8 @@ const tir::Key* TypeChecker::infer_key(ast::NamedDecl& decl) {
     if (decl.key)
         return decl.key;
     assert(root_builder);
-    decl.key = root_builder->unsafe().decl_key(decl.id.name.size() > 0 ? std::make_optional(decl.id) : std::nullopt);
+    assert(decl.id.name.size() > 0);
+    decl.key = root_builder->unsafe().decl_key(decl.id.name);
     return decl.key;
 }
 

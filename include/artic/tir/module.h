@@ -21,15 +21,18 @@ const Mod* as_mod(const ModExpr&);
 ModExpr as_modexpr(const Mod*);
 
 struct Key : virtual public Node {
-    std::optional<ast::Identifier> id;
+    std::string name;
 
     void print(Printer&) const override;
     const Key* rewrite(Rewriter&) const;
-    void free_variables(FVSet&, Seen&) const override {};
+    void free_variables(FVSet&, Seen&) const override {}
+
+    size_t hash() const override;
+    bool equals(const Node* other) const override;
 
     NodeKind kind() const override { return NodeKind::Key; }
 
-    Key(Arena& arena, std::optional<ast::Identifier> id) : Node(arena), id(id) {}
+    Key(Arena& arena, const std::string& name) : Node(arena), name(name) {}
 };
 
 struct Sig : virtual Node {

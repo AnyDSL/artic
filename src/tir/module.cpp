@@ -34,6 +34,20 @@ const Var* Module::lookup(const Key* key) const {
     return nullptr;
 }
 
+size_t Key::hash() const {
+    fnv::Hash h;
+    for (auto c : name)
+        h = h.combine(c);
+    return h;
+}
+
+bool Key::equals(const Node* other) const {
+    if (auto other_key = artic::isa<const Key*>(other)) {
+        return other_key->name == name;
+    }
+    return false;
+}
+
 ValueSignature::ValueSignature(Builder& builder, const TypeVar* value_type) : Node(builder.arena), SigDef(), PrimDef(), value_type(value_type) {}
 
 size_t ValueSignature::hash() const {
@@ -92,7 +106,7 @@ const SigVar* ModSignature::lookup(const Key* key) const {
 
 const Key* ModSignature::lookup_key(const ast::Identifier& id) const {
     for (auto [key, _] : elems) {
-        if (key->id->name == id.name)
+        if (key->name == id.name)
             return key;
     }
     return nullptr;

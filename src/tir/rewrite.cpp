@@ -192,7 +192,7 @@ const TypeVar* TypeError::rewrite(Rewriter& r, Builder& b) const {
 }
 
 const Key* Key::rewrite(Rewriter& r) const {
-    return r.unsafe_builder().decl_key(id);
+    return r.unsafe_builder().decl_key(name);
 }
 
 const ModVar* ModVar::rebuild(Rewriter& r, Builder& builder) const {
