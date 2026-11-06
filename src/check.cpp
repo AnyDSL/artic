@@ -12,7 +12,6 @@ std::unique_ptr<Root> TypeChecker::run(ast::ModDecl& module) {
     root = std::make_unique<Root>();
     LetRecBuilder builder(*root);
     root_builder = &builder;
-    TypeChecker::BuilderGuard guard(*this, builder);
     auto mod = infer_mod_decl(module);
     if (errors > 0)
         return nullptr;
@@ -521,7 +520,6 @@ const ValueVar* TypeChecker::build_block(ExprBuilder& expr_builder, ast::BlockEx
                     // oh that's weird
                     LetRecBuilder let_rec_builder(expr_b, "block_inline_mod");
                     rec_stmt->builder = &let_rec_builder;
-                    BuilderGuard guard(*this, let_rec_builder);
                     // switch back to expression mode
                     ValueExpr tail = yield_expr_scope(let_rec_builder, [&](auto& internal_expr_builder) -> ValueExpr {
                         return build_block(internal_expr_builder, expr, expected, i + 1);
@@ -555,19 +553,16 @@ const ValueVar* TypeChecker::build_block(ExprBuilder& expr_builder, ast::BlockEx
 
 ValueExpr TypeChecker::with_expr_scope(Builder& b, const std::function<ValueExpr(ExprBuilder&)>& f) {
     ExprBuilder builder(b, "expr_scope");
-    BuilderGuard guard(*this, builder);
     return f(builder);
 }
 
 ValueExpr TypeChecker::yield_expr_scope(Builder& b, const std::function<ValueExpr (ExprBuilder&)>& f) {
     ExprBuilder builder(b, "expr_scope");
-    BuilderGuard guard(*this, builder);
     return builder.finish(f(builder));
 }
 
 const Function* TypeChecker::build_fn(Builder& b, const std::function<ValueExpr(AbstractBuilder&, const std::function<void(const ValueVar*)>&)>& f) {
     AbstractBuilder fn_builder(b, "fn_abs");
-    TypeChecker::BuilderGuard guard(*this, fn_builder);
     const ValueVar* received_param = nullptr;
     auto receive_param = [&](const ValueVar* param) {
         fn_builder.register_var(param);
@@ -584,7 +579,6 @@ const Function* TypeChecker::build_fn(Builder& b, const std::function<ValueExpr(
 const Function* TypeChecker::build_fn(Builder& b, const ValueVar* param, const std::function<ValueExpr(AbstractBuilder&)>& f) {
     AbstractBuilder fn_builder(b, "fn_abs");
     fn_builder.register_var(param);
-    TypeChecker::BuilderGuard guard(*this, fn_builder);
     auto body = f(fn_builder);
     auto fn = b.unsafe().function(param, fn_builder.scope, as_value(body)->type(), nullptr);
     fn->set_body(fn_builder, body);
@@ -913,15 +907,15 @@ const TypeVar* TypeChecker::try_coerce(ExprBuilder& expr_builder, const Scope& s
 }
 
 const TypeVar* TypeChecker::join(Builder& b, Ptr<ast::Expr>& left, Ptr<ast::Expr>& right, ExprBuilder& left_builder, ExprBuilder& right_builder) {
-    auto left_type  = with_expr_builder(left_builder, [&] { return deref(left_builder, left); })->type();
-    auto right_type = with_expr_builder(right_builder, [&] { return deref(right_builder, right); })->type();
+    auto left_type  = deref(left_builder, left)->type();
+    auto right_type = deref(right_builder, right)->type();
     auto type_var = left_type->join(b, right_type);
     if (match_type_var<TopType>(b.scope, type_var)) {
         incompatible_types(right->loc, right_type, left_type);
         return b.type_error();
     }
-    with_expr_builder(left_builder, [&] { return coerce(left_builder, &*left, type_var); });
-    with_expr_builder(right_builder, [&] { return coerce(right_builder, &*right, type_var); });
+    coerce(left_builder, &*left, type_var);
+    coerce(right_builder, &*right, type_var);
     return type_var;
 }
 
@@ -948,7 +942,6 @@ const Var* TypeChecker::maybe_polymorphic(LetRecBuilder& mod_builder, const ast:
         }
 
         mb = &ctor_body_builder;
-        BuilderGuard guard(*this, *mb);
         const Var* inner_var = nullptr;
         auto set_head = [&](const Var* v) {
             inner_var = v;
@@ -1009,11 +1002,9 @@ const tir::Var* TypeChecker::infer_mod_decl(ast::Decl& node) {
     if (node.enclosing_module) {
         // this ensures lazily inferred decls are parented to the right module
         infer_mod_head(*node.enclosing_module);
-        BuilderGuard guard(*this, *node.enclosing_module->infer_decls_in_this_builder);
         node.var = node.infer(*this, *node.enclosing_module->infer_decls_in_this_builder)->as<Var>();
     } else if (node.enclosing_stmt) {
         assert(node.enclosing_stmt->builder);
-        BuilderGuard guard(*this, *node.enclosing_stmt->builder);
         node.var = node.infer(*this, *node.enclosing_stmt->builder)->as<Var>();
     } else if (auto mod_decl = node.isa<ast::ModDecl>(); mod_decl && !mod_decl->super) {
         node.var = node.infer(*this, *root_builder)->as<Var>();
@@ -1031,7 +1022,6 @@ const tir::Var* TypeChecker::infer_mod_head(ast::ModDecl& node) {
 
     if (node.enclosing_module) {
         // this ensures lazily inferred decls are parented to the right module
-        BuilderGuard guard(*this, *node.enclosing_module->infer_decls_in_this_builder);
         node.head = node.infer_head(*this, *node.enclosing_module->infer_decls_in_this_builder);
     } else {
         assert(!node.super && !node.enclosing_stmt && "we expected to be inferring the head of the root node...");
@@ -2350,7 +2340,6 @@ const tir::Function* FnExpr::infer_function(TypeChecker& checker, Builder& b) {
 
     AbstractBuilder fn_builder(b, "fnexpr_abs");
     fn_builder.register_var(param);
-    TypeChecker::BuilderGuard guard(checker, fn_builder);
 
     std::optional<ValueExpr> body;
     if (this->body) {
@@ -2402,7 +2391,6 @@ const tir::Function* FnExpr::check_function(TypeChecker& checker, Builder& b, co
 
     AbstractBuilder fn_builder(b, "fnexpr_abs");
     fn_builder.register_var(param);
-    TypeChecker::BuilderGuard guard(checker, fn_builder);
 
     auto fn = b.unsafe().function(param, fn_builder.scope, codom, nullptr);
     if (this->body)
@@ -2568,9 +2556,8 @@ const tir::Var* IfExpr::infer(TypeChecker& checker, ExprBuilder& expr_builder) {
     }
 
     const ValueVar* arg = expr ? checker.deref(expr_builder, expr) : nullptr;
-    return checker.build_if(expr_builder, *this, [&](const auto& set_yield_type, ExprBuilder& true_builder, ExprBuilder& else_builder) {
+    return checker.build_if(expr_builder, *this, [&](const auto& set_yield_type, ExprBuilder& true_builder, ExprBuilder& else_builder) -> void {
         if (arg) {
-            TypeChecker::BuilderGuard guard(checker, true_builder);
             checker.bind_ptrn_params(b, true_builder, *ptrn, arg);
         }
 
@@ -2592,24 +2579,24 @@ const tir::Var* IfExpr::infer(TypeChecker& checker, ExprBuilder& expr_builder) {
             auto lit_false = is_untyped_int_or_float_literal(if_false.get());
             if (lit_true && lit_false) {
                 if (lit_true->lit.is_double()) {
-                    auto true_lit_value = checker.with_expr_builder(true_builder, [&] { return checker.deref(true_builder, if_true); });
-                    checker.with_expr_builder(else_builder, [&] { return checker.coerce(else_builder, &*if_false, true_lit_value->type()); });
+                    auto true_lit_value = checker.deref(true_builder, if_true);
+                    checker.coerce(else_builder, &*if_false, true_lit_value->type());
                 } else {
-                    auto else_lit_value = checker.with_expr_builder(else_builder, [&] { return checker.deref(else_builder, if_false); });
-                    checker.with_expr_builder(true_builder, [&] { return checker.coerce(true_builder, &*if_true, else_lit_value->type()); });
+                    auto else_lit_value = checker.deref(else_builder, if_false);
+                    checker.coerce(true_builder, &*if_true, else_lit_value->type());
                 }
             } else if (lit_true) {
-                auto if_false_type = checker.with_expr_builder(else_builder, [&] { return checker.deref(else_builder, if_false); })->type();
+                auto if_false_type = checker.deref(else_builder, if_false)->type();
                 if (is_int_or_float_type(resolve_type_var(expr_builder.scope, if_false_type)))
-                    checker.with_expr_builder(true_builder, [&] { return checker.coerce(true_builder, &*if_true, if_false_type); });
+                    checker.coerce(true_builder, &*if_true, if_false_type);
             } else if (lit_false) {
-                auto if_true_type = checker.with_expr_builder(true_builder, [&] { return checker.deref(true_builder, if_true); })->type();
+                auto if_true_type = checker.deref(true_builder, if_true)->type();
                 if (is_int_or_float_type(resolve_type_var(expr_builder.scope, if_true_type)))
-                    checker.with_expr_builder(else_builder, [&] { return checker.coerce(else_builder, &*if_false, if_true_type); });
+                    checker.coerce(else_builder, &*if_false, if_true_type);
             }
             set_yield_type(checker.join(b, if_true, if_false, true_builder, else_builder));
         } else
-            set_yield_type(checker.with_expr_builder(true_builder, [&] { return checker.coerce(true_builder, &*if_true, b.unit_type()); })->type());
+            set_yield_type(checker.coerce(true_builder, &*if_true, b.unit_type())->type());
     });
 }
 
@@ -2626,19 +2613,13 @@ const tir::Var* IfExpr::check(TypeChecker& checker, ExprBuilder& expr_builder, c
     return checker.build_if(expr_builder, *this, [&](const auto& set_yield_type, ExprBuilder& true_builder, ExprBuilder& else_builder) {
         set_yield_type(expected);
         if (arg) {
-            TypeChecker::BuilderGuard guard(checker, true_builder);
             checker.bind_ptrn_params(b, true_builder, *ptrn, arg);
         }
 
         if (if_false) {
-            {
-                TypeChecker::BuilderGuard guard(checker, true_builder);
-                checker.coerce(true_builder, &*if_true, expected);
-            }
-            TypeChecker::BuilderGuard guard(checker, else_builder);
+            checker.coerce(true_builder, &*if_true, expected);
             checker.coerce(else_builder, &*if_false, expected);
         } else {
-            TypeChecker::BuilderGuard guard(checker, true_builder);
             checker.coerce(true_builder, &*if_true, b.unit_type());
             checker.coerce(true_builder, &*if_true, expected);
         }
@@ -2667,7 +2648,6 @@ const tir::Var* MatchExpr::check(TypeChecker& checker, ExprBuilder& expr_builder
             const Match::Ptrn* match_ptrn = nullptr;
             auto fn = checker.build_fn(ctrl_builder, ctrl_builder.value_var(std::nullopt, b.unit_type()), [&](auto& case_builder) {
                 ExprBuilder case_expr_builder(case_builder, "case_expr");
-                TypeChecker::BuilderGuard guard(checker, case_expr_builder);
                 match_ptrn = checker.convert_ptrn(b, *case_->ptrn);
                 checker.bind_ptrn_params(b, expr_builder, *case_->ptrn, arg);
                 auto body = type ? checker.coerce(case_expr_builder, &*case_->expr, type) : checker.deref(case_expr_builder, case_->expr);
@@ -2740,8 +2720,6 @@ const tir::Var* WhileExpr::infer(TypeChecker& checker, ExprBuilder& expr_builder
         set_break_type(b.unit_type());
 
         LetRecBuilder rec_builder(loop_builder, "loop_outer_scope");
-        TypeChecker::BuilderGuard guard(checker, rec_builder);
-
         auto head_fn_type = b.fn_type(b.unit_type(), b.no_ret_type());
         auto head_fn_var = b.value_var(ast::Identifier { loc, "while_head" }, head_fn_type);
         rec_builder.reserve_bind(head_fn_var);
@@ -3239,7 +3217,6 @@ const tir::Var* FnDecl::infer(TypeChecker& checker, LetRecBuilder& builder) {
 
             AbstractBuilder fn_builder(builder, "fndecl_abs");
             fn_builder.register_var(param);
-            TypeChecker::BuilderGuard guard(checker, fn_builder);
             tir_fn = builder.unsafe().function(param, fn_builder.scope, fn->codom, this);
 
             if (fn->ret_type && fn->body) {
@@ -3321,7 +3298,6 @@ const tir::Var* StructDecl::ctor_or_default_value(TypeChecker& checker) const {
 
     assert(enclosing_module);
     auto& builder = *enclosing_module->infer_decls_in_this_builder;
-    TypeChecker::BuilderGuard guard(checker, builder);
 
     size_t member_count = fields.size();
 
@@ -3350,7 +3326,6 @@ const tir::Var* StructDecl::ctor_or_default_value(TypeChecker& checker) const {
 
             AbstractBuilder fn_builder(builder, "generated_struct_ctor_abs");
             fn_builder.register_var(param);
-            TypeChecker::BuilderGuard guard(checker, fn_builder);
 
             auto fn = builder.unsafe().function(param, fn_builder.scope, self_type, nullptr);
             fn->set_body(fn_builder, checker.yield_expr_scope(fn_builder, [&](ExprBuilder& expr_builder) -> ValueExpr {
@@ -3416,7 +3391,6 @@ const tir::Var* OptionDecl::infer(TypeChecker& checker, LetRecBuilder& parent_bu
     else if (has_fields) {
         // for struct-like record options, we actually make a sibling definition next to the enum, not inside it!
         auto& parent_sibling_builder = *parent->enclosing_module->infer_decls_in_this_builder;
-        TypeChecker::BuilderGuard guard(checker, parent_sibling_builder);
 
         ShadowPolyParamsHelper poly_shadow_helper(checker, parent_sibling_builder, parent->type_params);
         struct_type = checker.maybe_polymorphic(parent_sibling_builder, id, poly_shadow_helper.new_vars, NodeKind::Type, [&](auto& builder, auto& self, auto& set_head) -> const Var* {
@@ -3477,7 +3451,6 @@ const tir::Var* OptionDecl::ctor_or_default_value(TypeChecker& checker) const {
 
     assert(parent->enclosing_module);
     auto& builder = *parent->enclosing_module->infer_decls_in_this_builder;
-    TypeChecker::BuilderGuard guard(checker, builder);
 
     assert(!struct_type);
 
@@ -3500,7 +3473,6 @@ const tir::Var* OptionDecl::ctor_or_default_value(TypeChecker& checker) const {
 
             AbstractBuilder fn_builder(builder, "generated_enum_ctor_abs");
             fn_builder.register_var(param);
-            TypeChecker::BuilderGuard guard(checker, fn_builder);
 
             auto fn = builder.unsafe().function(param, fn_builder.scope, self_type, nullptr);
             fn->set_body(fn_builder, checker.yield_expr_scope(fn_builder, [&](ExprBuilder& expr_builder) -> ValueExpr {
@@ -3586,8 +3558,6 @@ const tir::Var* ModDecl::infer(TypeChecker& checker, LetRecBuilder& builder) {
             }
         }
     }
-
-    TypeChecker::BuilderGuard guard(checker, *this->infer_decls_in_this_builder);
 
     std::vector<const Var*> ctor_vars;
     std::unordered_map<const Key*, const tir::Var*> decls;

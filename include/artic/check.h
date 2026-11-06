@@ -119,12 +119,6 @@ public:
     ValueExpr with_expr_scope (Builder&, const std::function<ValueExpr(ExprBuilder&)>& f);
     ValueExpr yield_expr_scope(Builder&, const std::function<ValueExpr(ExprBuilder&)>& f);
 
-    template<typename Fn>
-    const Value* with_expr_builder(ExprBuilder& builder, Fn f) {
-        BuilderGuard guard(*this, builder);
-        return f();
-    };
-
     const Function* build_fn(Builder&, const ValueVar* param, const std::function<ValueExpr(AbstractBuilder&)>&);
     const Function* build_fn(Builder&, const std::function<ValueExpr(AbstractBuilder&, const std::function<void(const ValueVar*)>&)>&);
 
@@ -167,33 +161,12 @@ public:
 
     size_t resolve_integer_constant(const Scope&, const Loc&, const ValueVar*, const ast::Node*, const std::string_view&);
 
-    /*Scope& scope();
-    Builder& builder();
-    ExprBuilder& expr_builder();
-    LetRecBuilder& let_rec_builder();*/
-
-    struct BuilderGuard {
-        TypeChecker& checker;
-        Builder* other;
-
-        BuilderGuard(TypeChecker& checker, Builder& scope) : checker(checker) {
-            other = &scope;
-            std::swap(checker.current_builder_, other);
-        }
-        BuilderGuard(const BuilderGuard&) = delete;
-
-        ~BuilderGuard() {
-            std::swap(checker.current_builder_, other);
-        }
-    };
-
     std::unordered_set<const tir::TypeVar*> nominal_types_;
 private:
     std::unordered_set<const ast::Decl*> decls_;
 
     ValueVar* summon_value(const artic::TypeVar*, const artic::Loc& at);
 
-    Builder* current_builder_ = nullptr;
     LetRecBuilder* root_builder = nullptr;
 
     friend ast::SummonExpr;
