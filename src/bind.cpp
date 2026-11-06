@@ -547,12 +547,21 @@ void TypeDecl::bind(NameBinder& binder) {
     binder.pop_scope();
 }
 
+void ImplementsSignatureList::bind(NameBinder& binder) {
+    for (auto& sig : signatures) {
+        sig.bind(binder);
+    }
+}
+
 void ModDecl::bind_head(NameBinder& binder) {
     if (id.name != "")
         binder.insert_symbol(*this);
 }
 
 void ModDecl::bind(NameBinder& binder) {
+    if (implements)
+        implements->bind(binder);
+
     // Symbols defined outside the module are not visible inside it.
     std::vector<SymbolTable> old_scopes;
     std::swap(binder.scopes_, old_scopes);

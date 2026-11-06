@@ -1542,10 +1542,23 @@ struct TypeDecl : public NamedDecl {
     void print(Printer&) const override;
 };
 
+/// List of signatures implemented by a module
+struct ImplementsSignatureList : public Node {
+    std::vector<Path> signatures;
+
+    ImplementsSignatureList(const Loc& loc, std::vector<Path>&& signatures)
+        : Node(loc), signatures(std::move(signatures))
+    {}
+
+    void bind(NameBinder&) override;
+    void print(Printer&) const override;
+};
+
 /// Module definition.
 struct ModDecl : public NamedDecl {
     bool is_sig;
     PtrVector<Decl> decls;
+    Ptr<ImplementsSignatureList> implements;
     ModDecl* super = nullptr;
 
     // Created in infer_head
@@ -1568,8 +1581,8 @@ struct ModDecl : public NamedDecl {
     {}
 
     /// Constructor for a regular module declaration.
-    ModDecl(const Loc& loc, bool is_sig, Identifier&& id, PtrVector<Decl>&& decls)
-        : NamedDecl(loc, std::move(id)), is_sig(is_sig), decls(std::move(decls))
+    ModDecl(const Loc& loc, bool is_sig, Identifier&& id, PtrVector<Decl>&& decls, Ptr<ImplementsSignatureList>&& implements)
+        : NamedDecl(loc, std::move(id)), is_sig(is_sig), decls(std::move(decls)), implements(std::move(implements))
     {
         set_super();
     }

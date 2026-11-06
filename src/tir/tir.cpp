@@ -118,7 +118,7 @@ CtorVar::CtorVar(Arena& arena, std::optional<ast::Identifier> id, const SigVar* 
 
 bool CtorVar::can_bind(const Scope& scope, const Node* node) const {
     if (auto ctor = artic::isa<const Ctor*>(node)) {
-        return ctor->ctor_sig->is_sub(scope, ctor_sig);
+        return ctor->ctor_sig->is_sub(ctor_sig);
     }
     return false;
 }

@@ -623,11 +623,22 @@ void TypeDecl::print(Printer& p) const {
     p << ';';
 }
 
+void ImplementsSignatureList::print(Printer& p) const {
+    p << " : ";
+    print_list(p, ", ", signatures, [&] (auto& sig) {
+        sig.print(p);
+    });
+}
+
 void ModDecl::print(Printer& p) const {
     if (attrs) attrs->print(p);
     bool anon = id.name == "";
-    if (!anon)
-        p << log::keyword_style(is_sig ? "sig" : "mod") << ' ' << id.name << " {" << p.indent() << p.endl();
+    if (!anon) {
+        p << log::keyword_style(is_sig ? "sig" : "mod") << ' ' << id.name;
+        if (implements)
+            implements->print(p);
+        p << " {" << p.indent() << p.endl();
+    }
     print_list(p, p.endl(), decls, [&] (auto& decl) {
         decl->print(p);
     });

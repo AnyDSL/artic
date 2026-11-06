@@ -1,5 +1,6 @@
 #include "artic/tir/module.h"
 
+#include "artic/check.h"
 #include "artic/tir/builder.h"
 #include "artic/tir/scope.h"
 #include "artic/tir/rewrite.h"
@@ -147,10 +148,6 @@ bool SigVar::can_bind(const Scope& scope, const Node* other) const {
 
 SigError::SigError(Arena& arena) : Node(arena), SigDef(), PrimDef() {}
 
-bool SigError::is_sub_def(const Scope&, const SigDef*) const {
-    return false;
-}
-
 const SigVar* Sig::from_node(Builder& builder, const Var* node, bool public_interface) {
     switch (node->kind()) {
         case NodeKind::Value: {
@@ -236,87 +233,58 @@ const SigVar* Sig::import_sig(LetRecBuilder& dst, const ModCtor* ctor) {
     }
 }*/
 
-bool SigVar::is_sub(const Scope& scope, const Sig* other) const {
-    if (this == other)
+bool SigVar::is_sub(const SigVar* other) const {
+    return signature_implements(this, other);
+}
+
+bool signature_implements(const SigVar* s, const SigVar* other, TypeChecker* diagnose) {
+    auto [s_var, t_def] = s->binder->lookup_var(s);
+    auto [o_var, o_def] = other->binder->lookup_var(other);
+
+    if (s_var == o_var)
         return true;
 
-    if (auto other_def = artic::isa<const SigDef*>(other)) {
-        auto def = lookup_sig_var(scope, this);
-        if (def)
-            return def->is_sub_def(scope, other_def);
-        // unbound variables can't be sub-signatures to defs
-        return false;
-    }
-
-    // we're both variables!
-    auto sig = lookup_sig_var_single(scope, this);
-    auto other_sig = lookup_sig_var_single(scope, artic::as<const SigVar*>(other));
-    if (sig && other_sig)
-        return sig->is_sub(scope, other_sig);
-
-    return false;
-}
-
-bool SigDef::is_sub(const Scope& scope, const Sig* other) const {
-    if (this == other)
-        return true;
-
-    if (auto other_def = artic::isa<const SigDef*>(other))
-        return is_sub_def(scope, other_def);
-    auto other_sig = lookup_sig_var(scope, artic::as<const SigVar*>(other));
-    if (other_sig)
-        return is_sub_def(scope, other_sig);
-    // unknown variables can't be super signatures to defs
-    return false;
-}
-
-bool ValueSignature::is_sub_def(const Scope& scope, const SigDef* other) const {
-    if (auto other_vs = other->isa<ValueSignature>()) {
-        return value_type->subtype(other_vs->value_type);
-    }
-    return false;
-}
-
-bool TypeSignature::is_sub_def(const Scope& scope, const SigDef* other) const {
-    if (auto other_ts = other->isa<TypeSignature>()) {
-        if (!other_ts->type)
+    if (auto vs = match_sig_var<ValueSignature>(*s->binder, s)) {
+        if (auto other_vs = match_sig_var<ValueSignature>(*other->binder, other)) {
+            return vs->value_type->subtype(other_vs->value_type);
+        }
+    } else if (auto ts = match_sig_var<TypeSignature>(*s->binder, s)) {
+        if (auto other_ts = match_sig_var<TypeSignature>(*other->binder, other)) {
+            if (!other_ts->type)
+                return true;
+            if (!ts->type)
+                return false;
+            return ts->type->subtype(other_ts->type);
+        }
+    } else if (auto ms = match_sig_var<ModSignature>(*s->binder, s)) {
+        if (auto other_ms = match_sig_var<ModSignature>(*other->binder, other)) {
+            for (auto [key, super_elem] : other_ms->elems) {
+                auto sig = ms->lookup(key);
+                if (!sig) {
+                    if (diagnose) diagnose->note("missing member '{}'", key->name);
+                    return false;
+                }
+                // and we must fit their types
+                if (!sig->is_sub(super_elem))
+                    return false;
+            }
             return true;
-        if (!type)
-            return false;
-        return type->subtype(other_ts->type);
-    }
-    return false;
-}
-
-bool ModSignature::is_sub_def(const Scope& scope, const SigDef* other) const {
-    if (auto other_ms = other->isa<ModSignature>()) {
-        // all the super signature keys must be present
-        for (auto [key, super_elem] : other_ms->elems) {
-            auto sig = lookup(key);
-            if (!sig)
-                return false;
-            // and we must fit their types
-            if (!sig->is_sub(scope, super_elem))
-                return false;
         }
-        return true;
-    }
-    return false;
-}
-
-bool CtorSignature::is_sub_def(const Scope& scope, const SigDef* other) const {
-    if (auto super_cs = other->isa<CtorSignature>()) {
-        if (super_cs->codom_kind != codom_kind)
-            return false;
-        if (super_cs->dom.size() != dom.size())
-            return false;
-        // inverse relationship for "functions"
-        for (size_t i = 0; i < super_cs->dom.size(); i++) {
-            if (!super_cs->dom[i]->is_sub(scope, dom[i]))
+    } else if (auto cs = match_sig_var<CtorSignature>(*s->binder, s)) {
+        if (auto other_cs = match_sig_var<CtorSignature>(*other->binder, other)) {
+            if (other_cs->codom_kind != cs->codom_kind)
                 return false;
+            if (other_cs->dom.size() != cs->dom.size())
+                return false;
+            // inverse relationship for "functions"
+            for (size_t i = 0; i < other_cs->dom.size(); i++) {
+                if (!other_cs->dom[i]->is_sub(cs->dom[i]))
+                    return false;
+            }
+            return true;
         }
-        return true;
     }
+
     return false;
 }
 
@@ -352,7 +320,7 @@ const SigVar* ModVar::signature() const {
 
 bool ModVar::can_bind(const Scope& scope, const Node* other) const {
     if (auto mod = artic::isa<const Mod*>(other)) {
-        return mod->signature()->is_sub(scope, signature());
+        return mod->signature()->is_sub(signature());
     }
     return false;
 }

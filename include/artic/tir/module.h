@@ -40,7 +40,6 @@ struct Sig : virtual Node {
 
     //virtual NodeKind element_kind() const = 0;
     /// subtyping, but for signatures
-    virtual bool is_sub(const Scope&, const Sig*) const = 0;
 
     const Node* to_error(Builder&) const;
 
@@ -48,20 +47,20 @@ struct Sig : virtual Node {
     static const SigVar* import_sig(LetRecBuilder&, const ModCtor*);
 };
 
+bool signature_implements(const SigVar*, const SigVar*, TypeChecker* = nullptr);
+
 struct SigVar : public Sig, public Var {
     void print_head(Printer&) const override;
 
     const SigVar* rebuild(Rewriter&, Builder&) const override;
 
     bool can_bind(const Scope&, const Node*) const override;
-    bool is_sub(const Scope&, const Sig*) const override;
+    bool is_sub(const SigVar*) const;
 
     SigVar(Builder&, std::optional<ast::Identifier> id);
 };
 
 struct SigDef : public Sig, virtual public Def {
-    bool is_sub(const Scope&, const Sig*) const override;
-    virtual bool is_sub_def(const Scope&, const SigDef*) const = 0;
 };
 
 struct ValueSignature : public SigDef, PrimDef {
@@ -74,7 +73,6 @@ struct ValueSignature : public SigDef, PrimDef {
     void free_variables(FVSet&, Seen&) const override;
 
     //NodeKind element_kind() const override { return NodeKind::Value; }
-    bool is_sub_def(const Scope&, const SigDef*) const override;
 
     ValueSignature(Builder&, const TypeVar*);
 };
@@ -89,7 +87,6 @@ struct TypeSignature : public SigDef, PrimDef {
     void free_variables(FVSet&, Seen&) const override;
 
     //NodeKind element_kind() const override { return NodeKind::Type; }
-    bool is_sub_def(const Scope&, const SigDef*) const override;
 
     TypeSignature(Builder&, const TypeVar*);
 };
@@ -104,7 +101,6 @@ struct ModSignature : public SigDef, PrimDef {
     void free_variables(FVSet&, Seen&) const override;
 
     //NodeKind element_kind() const override { return NodeKind::Module; }
-    bool is_sub_def(const Scope&, const SigDef*) const override;
 
     const SigVar* lookup(const Key*) const;
     const Key* lookup_key(const ast::Identifier&) const;
@@ -125,7 +121,6 @@ struct CtorSignature : public SigDef, PrimDef {
     void free_variables(FVSet&, Seen&) const override;
 
     //NodeKind element_kind() const override { return NodeKind::Ctor; }
-    bool is_sub_def(const Scope&, const SigDef*) const override;
 
     CtorSignature(Builder&, const ArrayRef<const SigVar*>&, NodeKind);
 };
@@ -135,8 +130,6 @@ struct SigError : public SigDef, public PrimDef {
     const SigVar* rewrite(Rewriter&, Builder&) const override;
 
     void free_variables(FVSet&, Seen&) const override;
-
-    virtual bool is_sub_def(const Scope&, const SigDef*) const override;
 
     SigError(Arena&);
 };

@@ -1676,8 +1676,6 @@ std::optional<Path::Elem::Inferred> Path::Elem::infer(TypeChecker& checker, Buil
                 .var = checker.infer_mod_head(*mod_decl),
                 .mod_decl = mod_decl
             };
-        } else if (expected_kind == NodeKind::Signature) {
-            assert(false);
         } else {
             auto var = checker.infer_mod_decl(*path.start_decl);
             return Inferred {
@@ -1991,15 +1989,15 @@ const tir::Var* Path::infer(TypeChecker& checker, Builder& b, std::optional<Node
         return nullptr;
     }
 
-    if (expected_kind == NodeKind::Signature) {
-        assert(false);
-        // if (inferred->sig) {
-        //     if (inferred->sig->is_complete())
-        //         return checker.builder().enclosing_module().import_signature(inferred->sig);
-        //     checker.error(loc, "cannot infer the signature of imported declaration");
-        // }
-        // return nullptr;
-    }
+    // if (expected_kind == NodeKind::Signature) {
+    //     assert(false);
+    //     // if (inferred->sig) {
+    //     //     if (inferred->sig->is_complete())
+    //     //         return checker.builder().enclosing_module().import_signature(inferred->sig);
+    //     //     checker.error(loc, "cannot infer the signature of imported declaration");
+    //     // }
+    //     // return nullptr;
+    // }
 
     auto var = inferred->var;
     assert(var);
@@ -3579,6 +3577,16 @@ const tir::Var* ModDecl::infer(TypeChecker& checker, LetRecBuilder& builder) {
         var = checker.infer_mod_head(*this);
     assert(var && this->infer_decls_in_this_builder);
 
+    std::vector<const SigVar*> must_implement;
+    if (implements) {
+        for (auto& signature_path : implements->signatures) {
+            auto sig_var = signature_path.infer(checker, builder, NodeKind::Signature)->as<SigVar>();
+            if (!match_sig_var<SigError>(builder.scope, sig_var)) {
+                must_implement.push_back(sig_var);
+            }
+        }
+    }
+
     TypeChecker::BuilderGuard guard(checker, *this->infer_decls_in_this_builder);
 
     std::vector<const Var*> ctor_vars;
@@ -3612,6 +3620,15 @@ const tir::Var* ModDecl::infer(TypeChecker& checker, LetRecBuilder& builder) {
     } else {
         auto unbound_mod = parent_builder.module(std::move(decls), this);
         parent_builder.bind(sig_var, unbound_mod->signature());
+
+        for (size_t i = 0; i < must_implement.size(); i++) {
+            auto must_impl = must_implement[i];
+            if (!signature_implements(sig_var, must_impl)) {
+                checker.error(loc, "module '{}' does not implement signature '{}'", id.name, implements->signatures[i]);
+                signature_implements(sig_var, must_impl, &checker);
+            }
+        }
+
         parent_builder.bind(mod_var, unbound_mod);
     }
 

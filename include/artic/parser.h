@@ -41,6 +41,7 @@ private:
     Ptr<ast::TypeDecl>      parse_type_decl(bool);
     Ptr<ast::TypeParam>     parse_type_param();
     Ptr<ast::TypeParamList> parse_type_params();
+    Ptr<ast::ImplementsSignatureList> parse_implements();
     Ptr<ast::ModDecl>       parse_mod_decl(bool);
     Ptr<ast::UseDecl>       parse_use_decl();
     Ptr<ast::ErrorDecl>     parse_error_decl();
