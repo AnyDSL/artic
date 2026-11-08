@@ -860,15 +860,19 @@ bool is_prim_type(const TypeVar* var, ast::PrimType::Tag tag) {
     return false;
 }
 
-bool is_simd_type(const TypeDef* type) {
-    return type->isa<SizedArrayType>() && type->as<SizedArrayType>()->is_simd;
+const TypeVar* is_simd_type(const TypeDef* type) {
+    if (auto sized_array_type = type->isa<SizedArrayType>()) {
+        if (sized_array_type->is_simd)
+            return sized_array_type->elem;
+    }
+    return nullptr;
 }
 
-bool is_simd_type(const TypeVar* var) {
+const TypeVar* is_simd_type(const TypeVar* var) {
     assert(var->binder);
     if (auto [_, def] = lookup_type_var(*var->binder, var); def)
         return is_simd_type(def);
-    return false;
+    return nullptr;
 }
 
 bool is_unit_type(const TypeDef* type) {

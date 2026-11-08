@@ -185,7 +185,9 @@ bool LetRecValue::equals(const Node* other) const {
     return false;
 }
 
-Call::Call(Builder& builder, const ValueVar* callee, const ValueVar* arg) : ValueDef(builder.arena, resolve_type_var(builder.scope, callee->type())->as<FnType>()->codom), Node(builder.arena), callee(callee), arg(arg) {}
+Call::Call(Builder& builder, const ValueVar* callee, const ValueVar* arg) : ValueDef(builder.arena, [&]() -> const TypeVar* {
+    return match_type_var<tir::FnType>(builder.scope, callee->type())->codom;
+}()), Node(builder.arena), callee(callee), arg(arg) {}
 
 /*size_t Call::hash() const {
     return fnv::Hash().combine(callee).combine(arg);
@@ -224,10 +226,9 @@ bool Cast::equals(const Node* other) const {
 }*/
 
 TypedLiteral::TypedLiteral(Builder& builder, Literal lit, const TypeVar* type) : ValueDef(builder.arena, type), Node(builder.arena), value(lit) {
-    auto type_def = resolve_type_var(builder.scope, type);
-    if (auto sized_array_type = type_def->isa<SizedArrayType>())
-        type_def = resolve_type_var(builder.scope, sized_array_type->elem);
-    assert(type_def->isa<PrimType>());
+    if (auto sized_array_type = match_type_var<SizedArrayType>(builder.scope, type)) {
+        assert(match_type_var<PrimType>(builder.scope, sized_array_type->elem));
+    }
 }
 
 size_t TypedLiteral::hash() const {
@@ -406,7 +407,6 @@ Proj::Proj(Builder& builder, const ValueVar* src, const ValueVar* idx) : ValueDe
     bool mut;
     size_t as;
 
-    //auto peeked_addr_type = resolve_type_def(builder.scope, src->type());
     auto [ref_t, ref_pointee] = remove_ref(builder.scope, src->type());
     if (ref_t) {
         pointee_t = ref_t->pointee;
@@ -541,7 +541,7 @@ bool UnOp::equals(const Node* other) const {
 
 BinOp::BinOp(Builder& builder, const BinaryExpr::Tag tag, const ValueVar* lhs, const ValueVar* rhs) : ValueDef(builder.arena, [&]() -> const TypeVar* {
     if (BinaryExpr::has_eq(tag)) {
-        assert(resolve_type_var(builder.scope, lhs->type())->isa<RefType>());
+        assert(match_type_var<RefType>(builder.scope, lhs->type()));
         return builder.enclosing_let_rec().unit_type();
     } if (BinaryExpr::has_cmp(tag))
         return builder.enclosing_let_rec().bool_type();
@@ -668,12 +668,12 @@ void Asm::free_variables(FVSet& set, Seen& seen) const {
 }
 
 Branch::Branch(Builder& builder, const ValueVar* cond, const Function* true_branch, const Function* else_branch) : ValueDef(builder.arena, [&]() -> const TypeVar* {
-    if (!is_bool_type(resolve_type_var(builder.scope, cond->type())))
+    if (!is_bool_type(cond->type()))
         return builder.enclosing_let_rec().type_error();
     // both branches must have no param
-    if (!is_unit_type(resolve_type_var(builder.scope, true_branch->param->type())))
+    if (!is_unit_type(true_branch->param->type()))
         return builder.enclosing_let_rec().type_error();
-    if (!is_unit_type(resolve_type_var(builder.scope, else_branch->param->type())))
+    if (!is_unit_type(else_branch->param->type()))
         return builder.enclosing_let_rec().type_error();
     // both branches must yield the same thing (if we do direct-style which we don't ATP!)
     if (true_branch->resolve_type(builder.scope)->codom != else_branch->resolve_type(builder.scope)->codom)
@@ -705,10 +705,10 @@ Switch::Switch(Builder& builder, const ValueVar* value, const Function* default_
 {}
 
 Control::Control(Builder& builder, const Function* fn) : ValueDef(builder.arena, [&]() -> const TypeVar* {
-    if (!resolve_type_var(builder.scope, fn->codom)->isa<NoRetType>())
+    if (!match_type_var<NoRetType>(builder.scope, fn->codom))
         return builder.enclosing_let_rec().type_error();
-    if (auto yield_fn_type = resolve_type_var(builder.scope, fn->param->type())->isa<FnType>()) {
-        if (!resolve_type_var(builder.scope, yield_fn_type->codom)->isa<NoRetType>())
+    if (auto yield_fn_type = match_type_var<tir::FnType>(builder.scope, fn->param->type())) {
+        if (!match_type_var<NoRetType>(builder.scope, yield_fn_type->codom))
             return builder.enclosing_let_rec().type_error();
         return yield_fn_type->dom;
     }

@@ -565,8 +565,8 @@ bool is_int_or_float_type(const TypeDef*);
 bool is_int_or_float_type(const TypeVar*);
 bool is_prim_type(const TypeDef*, ast::PrimType::Tag);
 bool is_prim_type(const TypeVar*, ast::PrimType::Tag);
-bool is_simd_type(const TypeDef*);
-bool is_simd_type(const TypeVar*);
+const TypeVar* is_simd_type(const TypeDef*);
+const TypeVar* is_simd_type(const TypeVar*);
 bool is_unit_type(const TypeDef*);
 bool is_unit_type(const TypeVar*);
 inline bool is_bool_type(const TypeDef* type) { return is_prim_type(type, ast::PrimType::Bool); }

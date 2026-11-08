@@ -536,7 +536,7 @@ const ValueVar* TypeChecker::build_block(ExprBuilder& expr_builder, ast::BlockEx
 
             // expr.last_semi ? infer_value(*expr.stmts.back()) : check_value(*expr.stmts.back(), expected);
             check_block(expr.loc, expr.stmts, expr.last_semi);
-            if (expr.last_semi && expected && !is_unit_type(resolve_type_var(expr_b.scope, expected))) {
+            if (expr.last_semi && expected && !is_unit_type(expected)) {
                 incompatible_type(expr.loc, "block expression terminated by semicolon", expected);
                 note("removing the last semicolon may solve this issue");
                 return b.error_value();
@@ -1187,29 +1187,28 @@ const tir::ValueVar* TypeChecker::infer(Builder& b, const Loc&, const Literal& l
 
 const tir::ValueVar* TypeChecker::check(Builder& b, const Loc& loc, const Literal& lit, const TypeVar* expected) {
     const TypeApp* _ = nullptr;
-    auto expected_def = resolve_type_var(b.scope, expected);
     if (match_type_var<NoRetType>(b.scope, expected))
         return infer(b, loc, lit);
     if (lit.is_integer()) {
-        if (!is_int_or_float_type(expected_def)) {
+        if (!is_int_or_float_type(expected)) {
             incompatible_type(loc, "integer literal", expected);
             return b.error_value(expected);
         }
         return b.typed_literal(lit, expected);
     } else if (lit.is_double()) {
-        if (!is_float_type(expected_def)) {
+        if (!is_float_type(expected)) {
             incompatible_type(loc, "floating point literal", expected);
             return b.error_value(expected);
         }
         return b.typed_literal(lit, expected);
     } else if (lit.is_bool()) {
-        if (!is_bool_type(expected_def)) {
+        if (!is_bool_type(expected)) {
             incompatible_type(loc, "boolean literal", expected);
             return b.error_value(expected);
         }
         return b.typed_literal(lit, expected);
     } else if (lit.is_char()) {
-        if (!is_prim_type(expected_def, ast::PrimType::U8)) {
+        if (!is_prim_type(expected, ast::PrimType::U8)) {
             incompatible_type(loc, "character literal", expected);
             return b.error_value(expected);
         }
@@ -1314,11 +1313,11 @@ bool TypeChecker::check_filter(const Scope& scope, const ast::Expr& expr) {
         }
     } else if (auto call_expr = expr.isa<ast::CallExpr>()) {
         return
-            resolve_type_var(scope, remove_ref(scope, call_expr->callee->value->type()).second)->isa<ArrayType>() &&
+            match_type_var<tir::ArrayType>(scope, remove_ref(scope, call_expr->callee->value->type()).second) &&
             check_filter(scope, *call_expr->callee) &&
             check_filter(scope, *call_expr->arg);
     } else if (expr.isa<ast::PathExpr>()) {
-        if (auto ref_type = resolve_type_var(scope, expr.value->type())->isa<RefType>(); ref_type && ref_type->is_mut)
+        if (auto ref_type = match_type_var<tir::RefType>(scope, expr.value->type()); ref_type && ref_type->is_mut)
             is_mutable = true;
         else
             return true;
@@ -1430,7 +1429,7 @@ const TypeVar* TypeChecker::check_array(
         incompatible_type(loc, msg, expected);
         return b.type_error();
     }
-    if (is_simd_type(array_type) != is_simd) {
+    if (!!is_simd_type(array_type) != is_simd) {
         incompatible_type(loc, (is_simd ? "simd " : "non-simd ") + std::string(msg), expected);
         return b.type_error();
     }
@@ -2235,8 +2234,7 @@ const tir::Var* TupleExpr::infer(TypeChecker& checker, ExprBuilder& expr_builder
 
 const tir::Var* TupleExpr::check(TypeChecker& checker, ExprBuilder& expr_builder, const artic::TypeVar* expected) {
     auto& b = expr_builder.enclosing_let_rec();
-    auto peek_expected = resolve_type_var(expr_builder.scope, expected);
-    if (auto tuple_type = peek_expected->isa<artic::TupleType>()) {
+    if (auto tuple_type = match_type_var<artic::TupleType>(expr_builder.scope, expected)) {
         if (args.size() != tuple_type->args.size()) {
             checker.bad_arguments(loc, "tuple expression", args.size(), tuple_type->args.size());
             return b.error_value(expected);
@@ -2284,9 +2282,10 @@ const tir::Var* ArrayExpr::check(TypeChecker& checker, ExprBuilder& expr_builder
 const tir::Var* RepeatArrayExpr::infer(TypeChecker& checker, ExprBuilder& expr_builder) {
     auto& b = expr_builder.enclosing_let_rec();
     auto elem = checker.deref(expr_builder, this->elem);
-    auto peeked_elem_t = resolve_type_var(expr_builder.scope, elem->type());
-    if (is_simd && !(peeked_elem_t->template isa<artic::PrimType>() || peeked_elem_t->template isa<artic::PtrType>())) {
-        checker.invalid_simd(loc, peeked_elem_t);
+    auto is_prim_type = match_type_var<tir::PrimType>(expr_builder.scope, elem->type());
+    auto is_ptr_type = match_type_var<tir::PtrType>(expr_builder.scope, elem->type());
+    if (is_simd && !(is_prim_type|| is_ptr_type)) {
+        checker.invalid_simd(loc, elem->type());
         return b.error_value();
     }
 
@@ -2366,7 +2365,7 @@ const tir::Var* FnExpr::check(TypeChecker& checker, ExprBuilder& expr_builder, c
 }
 
 const tir::Function* FnExpr::check_function(TypeChecker& checker, Builder& b, const artic::TypeVar* expected) {
-    auto fn_t = resolve_type_var(b.scope, expected)->isa<tir::FnType>();
+    auto fn_t = match_type_var<tir::FnType>(b.scope, expected);
     if (!fn_t) {
         checker.incompatible_type(loc, "function", expected);
         return nullptr;
@@ -2405,7 +2404,7 @@ const tir::Var* BlockExpr::infer(TypeChecker& checker, ExprBuilder& expr_builder
 
 const tir::Var* BlockExpr::check(TypeChecker& checker, ExprBuilder& expr_builder, const artic::TypeVar* expected) {
     if (stmts.empty()) {
-        if (!is_unit_type(resolve_type_var(expr_builder.scope, expected))) {
+        if (!is_unit_type(expected)) {
             checker.incompatible_type(loc, "empty block expression", expected);
             return expr_builder.error_value();
         }
@@ -2469,7 +2468,6 @@ const tir::Var* CallExpr::infer(TypeChecker& checker, ExprBuilder& expr_builder)
 const tir::Var* ProjExpr::infer(TypeChecker& checker, ExprBuilder& expr_builder) {
     auto& b = expr_builder.enclosing_let_rec();
     auto [ref_type, expr_type_var] = remove_ref(expr_builder.scope, checker.infer_expr(expr_builder, *expr)->type());
-    //auto expr_type = resolve_type_var(expr_builder.scope, expr_type_var);
     auto ptr_type = match_type_var<tir::PtrType>(expr_builder.scope, expr_type_var);
     if (ptr_type) {
         // Must dereference references to pointers, such that the pointer offset is computed on the
@@ -2583,11 +2581,11 @@ const tir::Var* IfExpr::infer(TypeChecker& checker, ExprBuilder& expr_builder) {
                 }
             } else if (lit_true) {
                 auto if_false_type = checker.deref(else_builder, if_false)->type();
-                if (is_int_or_float_type(resolve_type_var(expr_builder.scope, if_false_type)))
+                if (is_int_or_float_type(if_false_type))
                     checker.coerce(true_builder, &*if_true, if_false_type);
             } else if (lit_false) {
                 auto if_true_type = checker.deref(true_builder, if_true)->type();
-                if (is_int_or_float_type(resolve_type_var(expr_builder.scope, if_true_type)))
+                if (is_int_or_float_type(if_true_type))
                     checker.coerce(else_builder, &*if_false, if_true_type);
             }
             set_yield_type(checker.join(b, if_true, if_false, true_builder, else_builder));
@@ -2747,9 +2745,9 @@ const tir::Var* ForExpr::infer(TypeChecker& checker, ExprBuilder& expr_builder) 
     }
 
     auto [ref_type, callee_type] = remove_ref(expr_builder.scope, checker.infer_expr(expr_builder, *generator)->type());
-    if (auto generator_type = resolve_type_var(expr_builder.scope, callee_type)->isa<artic::FnType>()) {
-        auto body_type = resolve_type_var(expr_builder.scope, generator_type->dom)->isa<artic::FnType>();
-        auto generator_loop_type = resolve_type_var(expr_builder.scope, generator_type->codom)->isa<artic::FnType>();
+    if (auto generator_type = match_type_var<tir::FnType>(expr_builder.scope, callee_type)) {
+        auto body_type = match_type_var<tir::FnType>(expr_builder.scope, generator_type->dom);
+        auto generator_loop_type = match_type_var<tir::FnType>(expr_builder.scope, generator_type->codom);
         if (body_type && generator_loop_type) {
             return checker.build_loop(expr_builder, *this, "for", [&](Builder& outer_loop_builder, const TypeChecker::SetTypeFn& set_break_type, const TypeChecker::BuildInnerLoopFn& make_body) -> ValueExpr {
                 set_break_type(generator_loop_type->codom);
@@ -2825,10 +2823,10 @@ const tir::Var* UnaryExpr::infer(TypeChecker& checker, ExprBuilder& expr_builder
             checker.error(loc, "cannot dereference non-pointer type '{}'", *arg_type);
         return b.error_value();
     }
-    const TypeDef* prim_type = resolve_type_var(expr_builder.scope, arg_type);
-    if (is_simd_type(prim_type))
-        prim_type = resolve_type_var(expr_builder.scope, prim_type->as<artic::SizedArrayType>()->elem);
-    if (!prim_type->isa<artic::PrimType>()) {
+    const TypeVar* prim_type = arg_type;
+    if (auto elem_type = is_simd_type(arg_type))
+        prim_type = elem_type;
+    if (!match_type_var<artic::PrimType>(expr_builder.scope, prim_type)) {
         checker.type_expected(arg->loc, arg_type, "primitive or simd");
         return b.error_value();
     }
@@ -2867,11 +2865,11 @@ const tir::Var* UnaryExpr::check(TypeChecker& checker, ExprBuilder& expr_builder
     switch (tag) {
         case Plus:
         case Minus:
-            if (is_int_or_float_type(resolve_type_var(expr_builder.scope, expected)))
+            if (is_int_or_float_type(expected))
                 checker.coerce(expr_builder, &*arg, expected);
             break;
         case Not:
-            if (is_int_type(resolve_type_var(expr_builder.scope, expected)) || is_bool_type(resolve_type_var(expr_builder.scope, expected)))
+            if (is_int_type(expected) || is_bool_type(expected))
                 checker.coerce(expr_builder, &*arg, expected);
             break;
         default:
@@ -2925,10 +2923,10 @@ const tir::Var* BinaryExpr::infer(TypeChecker& checker, ExprBuilder& expr_builde
     }
 
     if (tag != Eq) {
-        const TypeDef* prim_type = resolve_type_var(expr_builder.scope, left_type);
-        if (is_simd_type(prim_type))
-            prim_type = resolve_type_var(expr_builder.scope, prim_type->as<artic::SizedArrayType>()->elem);
-        if (!prim_type->isa<artic::PrimType>()) {
+        const TypeVar* prim_type = left_type;
+        if (auto elem_type = is_simd_type(prim_type))
+            prim_type = elem_type;
+        if (!match_type_var<artic::PrimType>(expr_builder.scope, prim_type)) {
             checker.type_expected(left->loc, left_type, "primitive or simd");
             return b.error_value();
         }
@@ -2997,18 +2995,18 @@ const tir::Var* BinaryExpr::check(TypeChecker& checker, ExprBuilder& expr_builde
         case Mul:
         case Div:
         case Rem:
-            if (is_int_or_float_type(resolve_type_var(expr_builder.scope, expected)))
+            if (is_int_or_float_type(expected))
                 coerce(expected);
             break;
         case LShft:
         case RShft:
-            if (is_int_type(resolve_type_var(expr_builder.scope, expected)))
+            if (is_int_type(expected))
                 coerce(expected);
             break;
         case And:
         case Or:
         case Xor:
-            if (is_int_type(resolve_type_var(expr_builder.scope, expected)) || is_bool_type(resolve_type_var(expr_builder.scope, expected)))
+            if (is_int_type(expected) || is_bool_type(expected))
                 coerce(expected);
             break;
         default:
@@ -3039,19 +3037,19 @@ const tir::Var* CastExpr::infer(TypeChecker& checker, ExprBuilder& expr_builder)
     if (match_type_var<artic::PtrType>(expr_builder.scope, expected)) {
         allow_ptr = true;
         allow_int = true;
-    } else if (is_int_type(resolve_type_var(expr_builder.scope, expected))) {
+    } else if (is_int_type(expected)) {
         allow_ptr = true;
         allow_int = true;
         allow_float = true;
-    } else if (is_float_type(resolve_type_var(expr_builder.scope, expected))) {
+    } else if (is_float_type(expected)) {
         allow_int = true;
         allow_float = true;
     }
     if (allow_ptr && match_type_var<artic::PtrType>(expr_builder.scope, type))
         return expr_builder.cast(value, expected);
-    if (allow_int && is_int_type(resolve_type_var(expr_builder.scope, type)))
+    if (allow_int && is_int_type(type))
         return expr_builder.cast(value, expected);
-    if (allow_float && is_float_type(resolve_type_var(expr_builder.scope, type)))
+    if (allow_float && is_float_type(type))
         return expr_builder.cast(value, expected);
     checker.invalid_cast(loc, type, expected);
     return b.error_value();
@@ -3680,7 +3678,7 @@ const tir::Var* TypedPtrn::infer(TypeChecker& checker, LetRecBuilder& builder) {
 
 const tir::Var* LiteralPtrn::infer(TypeChecker& checker, LetRecBuilder& builder) {
     auto type = checker.infer(builder, loc, lit)->type();
-    if (is_float_type(resolve_type_var(builder.scope, type))) {
+    if (is_float_type(type)) {
         checker.type_expected(loc, type, "integer, boolean, or string");
         return builder.type_error();
     }
@@ -3689,7 +3687,7 @@ const tir::Var* LiteralPtrn::infer(TypeChecker& checker, LetRecBuilder& builder)
 
 const tir::Var* LiteralPtrn::check(TypeChecker& checker, LetRecBuilder& builder, const artic::TypeVar* expected) {
     auto type = checker.check(builder, loc, lit, expected)->type();
-    if (is_float_type(resolve_type_var(builder.scope, type))) {
+    if (is_float_type(type)) {
         checker.type_expected(loc, type, "integer, boolean, or string");
         return builder.type_error();
     }
@@ -3775,8 +3773,7 @@ const tir::Var* CtorPtrn::infer(TypeChecker& checker, LetRecBuilder& b) {
                     ctor = b.value_app(ctor_var, type_app->args);
                 }
                 assert(ctor->isa<ValueVar>());
-                auto peeked_ctor_t = resolve_type_var(b.scope, ctor->as<ValueVar>()->type());
-                auto fn_t = peeked_ctor_t->as<tir::FnType>();
+                auto fn_t = match_type_var<tir::FnType>(b.scope, ctor->as<ValueVar>()->type());
                 auto dom = fn_t->dom;
                 checker.check_ptrn(b, *arg, dom);
             }
