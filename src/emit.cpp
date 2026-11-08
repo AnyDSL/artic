@@ -311,8 +311,7 @@ const thorin::Def* Emitter::down_cast(const thorin::Def* def, const TypeVar* fro
         enter(cont);
         auto param = down_cast(tuple_from_params(cont, true), to_def->as<FnType>()->dom, from_fn_type->dom, debug);
         // No-ret functions downcast to returning ones, but call() can't work with those (see also CallExpr, IfExpr)
-        auto codom_def = resolve_type_var(*from_fn_type->codom->binder, from_fn_type->codom);
-        if (codom_def->isa<artic::NoRetType>()) {
+        if (match_type_var<NoRetType>(*from_fn_type->codom->binder, from_fn_type->codom)) {
             jump(def, param, debug);
         } else {
             auto value = down_cast(call(def, param, debug), from_fn_type->codom, to_def->as<FnType>()->codom, debug);
@@ -345,7 +344,7 @@ std::nullptr_t Emitter::emit(const Mod* mod) {
 }
 
 const thorin::Def* Emitter::emit(const Value* node, const Literal& lit) {
-    if (auto prim_type = isa<const artic::PrimType*>(resolve_type_var(scope(), node->type()))) {
+    if (auto prim_type = match_type_var<PrimType>(scope(), node->type())) {
         switch (prim_type->tag) {
             case ast::PrimType::Bool: return world.literal_bool(lit.as_bool(),    debug_info(node));
             case ast::PrimType::U8:   return world.literal_pu8 (lit.is_integer() ? lit.as_integer() : lit.as_char(), debug_info(node));
@@ -578,7 +577,7 @@ const thorin::Def* Function::emit(Emitter& emitter, const ValueVar* self) const 
     // Set the IR node before entering the body
     if (self)
         self->emitted = cont;
-    auto is_returnless = resolve_type_var(emitter.scope(), resolve_type(emitter.scope())->codom)->isa<artic::tir::NoRetType>();
+    auto is_returnless = match_type_var<NoRetType>(emitter.scope(), resolve_type(emitter.scope())->codom);
     param->emitted = emitter.tuple_from_params(cont, !is_returnless);
     //emitter.emit(*param, emitter.tuple_from_params(cont, true));
     if (filter_)
@@ -674,21 +673,20 @@ const thorin::Def* Agg::emit(Emitter& emitter) const {
     for (size_t i = 0; i < args.size(); ++i) {
         elems[i] = emitter.emit(args[i]);
     }
-    auto agg_type = resolve_type_var(emitter.scope(), type());
-    if (agg_type->isa<TupleType>())
+    if (match_type_var<TupleType>(emitter.scope(), type()))
         return emitter.world.tuple(elems);
-    else if (auto array_t = agg_type->isa<SizedArrayType>()) {
+    else if (auto array_t = match_type_var<SizedArrayType>(emitter.scope(), type())) {
         return array_t->is_simd ? emitter.world.vector(elems, emitter.debug_info(this))
            : emitter.world.definite_array(elems, emitter.debug_info(this));
-    } else if (agg_type->isa<StructType>()) {
-        return emitter.world.struct_agg(emitter.emit(agg_type)->as<thorin::StructType>(), elems, emitter.debug_info(this));
+    } else if (match_type_var<StructType>(emitter.scope(), type())) {
+        return emitter.world.struct_agg(emitter.emit(type())->as<thorin::StructType>(), elems, emitter.debug_info(this));
     } else {
         assert(false);
     }
 }
 
 const thorin::Def* Repeat::emit(Emitter& emitter) const {
-    auto arr_type = resolve_type_var(emitter.scope(), type())->as<SizedArrayType>();
+    auto arr_type = match_type_var<SizedArrayType>(emitter.scope(), type());
     thorin::Array<const thorin::Def*> ops(arr_type->size, emitter.emit(elem));
     return arr_type->is_simd
         ? emitter.world.vector(ops, emitter.debug_info(this))
@@ -1795,7 +1793,7 @@ const thorin::Type* ImplicitParamType::convert(artic::Emitter& emitter) const {
 }
 
 const thorin::Type* FnType::convert(Emitter& emitter) const {
-    if (resolve_type_var(emitter.scope(), codom)->isa<NoRetType>())
+    if (match_type_var<NoRetType>(emitter.scope(), codom))
         return emitter.continuation_type_with_mem(emitter.emit(dom));
     return emitter.function_type_with_mem(emitter.emit(dom), emitter.emit(codom));
 }
