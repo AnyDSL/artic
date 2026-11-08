@@ -30,16 +30,8 @@ struct Scope {
     /// Resolves N steps of let bindings, returns the last one entered (if any) and its corresponding def
     std::tuple<const Var*, const Def*> lookup_var(const Var*) const;
     std::tuple<const Var*, const Def*> lookup(const Node*) const;
-    /// Resolves N steps of let bindings, returns the last one entered (if any) and its corresponding def
-    /// Also enters bodies of LetRecs and returns the innermost scope that was entered
-    std::tuple<const Var*, const Def*, const Scope&> lookup_var_deep(const Var*) const;
-    std::tuple<const Var*, const Def*, const Scope&> lookup_def_deep(const Def*) const;
-    std::tuple<const Var*, const Def*, const Scope&> lookup_deep(const Node*) const;
 
     const Def* resolve_var(const Var* var) const;
-    std::tuple<const Def*, const Scope&> resolve_var_deep(const Var*) const;
-    std::tuple<const Def*, const Scope&> resolve_def_deep(const Def*) const;
-    std::tuple<const Def*, const Scope&> resolve_deep(const Node*) const;
 
 private:
     Scope& new_child(std::string);

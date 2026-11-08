@@ -3751,8 +3751,8 @@ const tir::Var* CtorPtrn::infer(TypeChecker& checker, LetRecBuilder& b) {
     auto inferred_path = path.infer_path(checker, b, std::nullopt);
     if (inferred_path->option) {
         variant_index = inferred_path->option->index;
-        auto [type_app, body, body_s] = match_type_app_unapplied_generic(b.scope, resolve_type_var(b.scope, inferred_path->option->parent_type));
-        if (auto [enum_type, _] = match_type_deep<EnumType>(body_s, body); enum_type) {
+        auto [type_app, enum_type, body_s] = match_type_app_unapplied<EnumType>(b.scope, resolve_type_var(b.scope, inferred_path->option->parent_type));
+        if (enum_type) {
             if (arg)
                 checker.check_ptrn(b, *arg, member_type(b, resolve_type_var(b.scope, inferred_path->option->parent_type), inferred_path->option->index));
             return inferred_path->option->parent_type;

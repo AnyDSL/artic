@@ -605,50 +605,7 @@ size_t EnumType::member_count() const {
     return members.size();
 }
 
-/*const Type* TypeApp::member_type(size_t i) const {
-    if (auto enum_t = applied->isa<EnumType>(); enum_t && enum_t->decl.options[i]->struct_type)
-        return arena.type_app(enum_t->decl.options[i]->struct_type->as<StructType>(), type_args);
-    return applied->as<ComplexType>()->member_type(i)->replace(replace_map());
-}*/
-
 // Misc. ---------------------------------------------------------------------------
-
-//bool is_subtype_def(const Scope& scope, const TypeDef* t, const TypeDef* other);
-
-/*bool is_subtype(const Scope& start_scope, const Type* t, const Type* other) {
-    const Scope* lhs_scope = &start_scope;
-    const Scope* rhs_scope = &start_scope;
-    if (auto t_var = t->isa<TypeVar>()) {
-        auto [var, def, resolved_scope] = lhs_scope->lookup_var_deep(t_var);
-        if (def)
-            t = def->as<TypeDef>();
-        else
-            t = var->as<TypeVar>();
-        lhs_scope = &resolved_scope;
-    }
-    if (auto other_var = other->isa<TypeVar>()) {
-        auto [var, def, resolved_scope] = rhs_scope->lookup_var_deep(other_var);
-        if (def)
-            other = def->as<TypeDef>();
-        else
-            other = var->as<TypeVar>();
-        rhs_scope = &resolved_scope;
-    }
-
-    const Scope* joint_scope = unify_scopes(lhs_scope, rhs_scope);
-    // if the resolved scopes aren't unifiable, the two types cannot be compatible
-    if (!joint_scope)
-        return false;
-
-    if (auto t_def = t->isa<TypeDef>()) {
-        if (auto other_def = other->isa<TypeDef>()) {
-            if (is_subtype_def(*joint_scope, t_def, other_def))
-                return true;
-        }
-    }
-
-    return t == other;
-}*/
 
 bool match(const Var* a, const Var* b) {
     auto [a_var, _]  = a->binder->lookup(a);
@@ -953,25 +910,8 @@ std::tuple<const TypeVar*, const TypeDef*> lookup_type(const Scope& scope, const
     return { var2->as<TypeVar>(), nullptr };
 }
 
-std::tuple<const TypeDef*, const Scope&> lookup_type_deep(const Scope& scope, const Type* type) {
-    auto [_, def, s] = scope.lookup_deep(type);
-    if (def)
-        return { def->as<TypeDef>(), s };
-    return { nullptr, s };
-}
-
 const TypeDef* resolve_type_var(const Scope& scope, const TypeVar* var) {
     return scope.resolve_var(var)->as<TypeDef>();
-}
-
-std::tuple<const TypeDef*, const Scope&> resolve_type_var_deep(const Scope& scope, const TypeVar* var) {
-    auto [def, s] = scope.resolve_var_deep(var);
-    return { def->as<TypeDef>(), s };
-}
-
-std::tuple<const TypeDef*, const Scope&> resolve_type_deep(const Scope& scope, const Type* type) {
-    auto [def, s] = scope.resolve_deep(type);
-    return { def->as<TypeDef>(), s };
 }
 
 std::tuple<const TypeVar*, const Scope&> enter_type_expr_generic(const Scope& scope, TypeExpr expr) {

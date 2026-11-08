@@ -85,80 +85,10 @@ std::tuple<const Var*, const Def*> Scope::lookup(const Node* node) const {
     return lookup_var(artic::as_dyn<const Var*>(node));
 }
 
-std::tuple<const Var*, const Def*, const Scope&> Scope::lookup_var_deep(const Var* var) const {
-    const Scope* s = this;
-    const Var* last_var = nullptr;
-    while (true) {
-        last_var = var;
-        auto [new_var, def] = s->lookup_var(var);
-        // if (last_var->binder)
-        //     s = last_var->binder;
-        while (def) {
-            /*if (auto let_rec = artic::isa<const LetRec*>(def)) {
-                s = &let_rec->scope;
-                if (auto body_def = artic::isa<const Def*>(let_rec->body())) {
-                    def = body_def;
-                } else {
-                    var = artic::as<const Var*>(let_rec->body());
-                }
-                continue;
-            }*/
-            return { var, def, *s };
-        }
-
-        if (new_var == last_var)
-            break;
-    }
-    return { var, nullptr, *s };
-}
-
-std::tuple<const Var*, const Def*, const Scope&> Scope::lookup_def_deep(const Def* def) const {
-    const Scope* s = this;
-    while (def) {
-        /*if (auto let_rec = def->isa<const LetRec*>(def)) {
-            s = &let_rec->scope;
-            if (auto body_def = let_rec->body()->isa<const Def*>(let_rec->body())) {
-                def = body_def;
-            } else {
-                auto var = let_rec->body()->as<const Var*>(let_rec->body());
-                return s->lookup_var_deep(var);
-            }
-            continue;
-        }*/
-        return { nullptr, def, *s };
-    }
-    assert(false);
-}
-
-std::tuple<const Var*, const Def*, const Scope&> Scope::lookup_deep(const Node* node) const {
-    assert(node);
-    if (auto var = artic::isa<const Var*>(node))
-        return lookup_var_deep(var);
-    return lookup_def_deep(artic::as_dyn<const Def*>(node));
-}
-
 const Def* Scope::resolve_var(const Var* var) const {
     auto [_, def] = lookup_var(var);
     assert(def);
     return def;
-}
-
-std::tuple<const Def*, const Scope&> Scope::resolve_var_deep(const Var* var) const {
-    auto [_, def, scope] = lookup_var_deep(var);
-    assert(def);
-    return { def, scope };
-}
-
-std::tuple<const Def*, const Scope&> Scope::resolve_def_deep(const Def* def0) const {
-    auto [_, def, scope] = lookup_def_deep(def0);
-    assert(def);
-    return { def, scope };
-}
-
-std::tuple<const Def*, const Scope&> Scope::resolve_deep(const Node* node) const {
-    auto [_, def, scope] = lookup_deep(node);
-    assert(def);
-    return { def, scope };
 }
 
 const Scope* unify_scopes(const Scope* l, const Scope* r) {
