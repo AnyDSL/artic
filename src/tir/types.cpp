@@ -903,13 +903,6 @@ std::tuple<const TypeVar*, const TypeDef*> lookup_type_var(const Scope& scope, c
     return { var2->as<TypeVar>(), nullptr };
 }
 
-std::tuple<const TypeVar*, const TypeDef*> lookup_type(const Scope& scope, const Type* type) {
-    auto [var2, found] = scope.lookup(type);
-    if (found)
-        return { var2->as<TypeVar>(), found->isa<TypeDef>() };
-    return { var2->as<TypeVar>(), nullptr };
-}
-
 const TypeDef* resolve_type_var(const Scope& scope, const TypeVar* var) {
     return scope.resolve_var(var)->as<TypeDef>();
 }
@@ -927,7 +920,7 @@ std::tuple<const TypeApp*, const TypeDef*, const Scope&> match_type_app_unapplie
     if (app) {
         auto type_app = maybe_type_app->as<TypeApp>();
         auto [type_var, def_scope] = enter_type_expr_generic(body_scope, as_typeexpr(artic::as_dyn<const Type*>(body)));
-        auto [_, type_def] = lookup_type(def_scope, type_var);
+        auto [_, type_def] = lookup_type_var(def_scope, type_var);
         return { type_app, type_def, def_scope };
     }
     return { nullptr, maybe_type_app, scope };

@@ -574,7 +574,6 @@ inline bool is_bool_type(const TypeVar* type) { return is_prim_type(type, ast::P
 
 const Type* lookup_type_var_single(const Scope&, const TypeVar*);
 std::tuple<const TypeVar*, const TypeDef*> lookup_type_var(const Scope&, const TypeVar*);
-std::tuple<const TypeVar*, const TypeDef*> lookup_type(const Scope&, const Type*);
 
 template <typename T = TypeDef>
 const T* match_type_var(const Scope& scope, const TypeVar* var) {
@@ -604,7 +603,7 @@ std::tuple<const TypeVar*, const Scope&> enter_type_expr_generic(const Scope&, T
 template <typename T = TypeDef>
 std::tuple<const T*, const TypeVar*, const Scope&> match_type_expr(const Scope& s, TypeExpr expr) {
     auto [var1, scope] = enter_type_expr_generic(s, expr);
-    auto [var, def] = lookup_type(scope, var1);
+    auto [var, def] = lookup_type_var(scope, var1);
     if (def) {
         if (auto t = def->isa<T>())
             return { t, var, scope };
