@@ -608,8 +608,8 @@ size_t EnumType::member_count() const {
 // Misc. ---------------------------------------------------------------------------
 
 bool match(const Var* a, const Var* b) {
-    auto [a_var, _]  = a->binder->lookup(a);
-    auto [b_var, _2]  = b->binder->lookup(b);
+    auto [a_var, _]  = a->binder->lookup_var(a);
+    auto [b_var, _2]  = b->binder->lookup_var(b);
     return a_var == b_var;
 }
 

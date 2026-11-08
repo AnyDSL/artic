@@ -79,12 +79,6 @@ std::tuple<const Var*, const Def*> Scope::lookup_var(const Var* var) const {
     }
 }
 
-std::tuple<const Var*, const Def*> Scope::lookup(const Node* node) const {
-    if (auto def = artic::isa<const Def*>(node))
-        return { nullptr, def };
-    return lookup_var(artic::as_dyn<const Var*>(node));
-}
-
 const Def* Scope::resolve_var(const Var* var) const {
     auto [_, def] = lookup_var(var);
     assert(def);

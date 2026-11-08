@@ -29,7 +29,6 @@ struct Scope {
     const Node* lookup_var_single(const Var*) const;
     /// Resolves N steps of let bindings, returns the last one entered (if any) and its corresponding def
     std::tuple<const Var*, const Def*> lookup_var(const Var*) const;
-    std::tuple<const Var*, const Def*> lookup(const Node*) const;
 
     const Def* resolve_var(const Var* var) const;
 
