@@ -583,11 +583,6 @@ const T* match_type_var(const Scope& scope, const TypeVar* var) {
     return nullptr;
 }
 
-template <typename T = TypeDef>
-const T* match_type_def(const TypeDef* def) {
-    return def->isa<T>();
-}
-
 const TypeDef* resolve_type_var(const Scope&, const TypeVar*);
 
 std::tuple<const TypeVar*, const Scope&> enter_type_expr_generic(const Scope&, TypeExpr);
@@ -604,12 +599,6 @@ std::tuple<const T*, const TypeVar*, const Scope&> match_type_expr(const Scope& 
 }
 
 std::tuple<const TypeApp*, const TypeVar*, const Scope&> match_type_app_unapplied_generic(const Scope&, const TypeVar*);
-
-/*template <typename T = Type>
-std::tuple<const TypeApp*, const T*, const Scope&> match_type_app_unapplied(const Scope& scope, const TypeDef* type) {
-    auto [app, t, s] = match_type_app_unapplied_generic(scope, type);
-    return { app, match_type_var<T>(s, t), s };
-}*/
 
 template <typename T = Type>
 std::tuple<const TypeApp*, const T*, const Scope&> match_type_app_unapplied(const Scope& scope, const TypeVar* type) {
