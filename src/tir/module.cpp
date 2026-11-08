@@ -253,8 +253,8 @@ bool SigVar::is_sub(const SigVar* other) const {
 }
 
 bool signature_implements(const SigVar* s, const SigVar* other, TypeChecker* diagnose) {
-    auto [s_var, t_def] = s->binder->lookup_var(s);
-    auto [o_var, o_def] = other->binder->lookup_var(other);
+    auto [s_var, t_def] = lookup_var(*s->binder, s);
+    auto [o_var, o_def] = lookup_var(*other->binder, other);
 
     if (s_var == o_var)
         return true;
@@ -315,14 +315,14 @@ const Sig* lookup_sig_var_single(const Scope& scope, const SigVar* var) {
 }
 
 const SigDef* lookup_sig_var(const Scope& scope, const SigVar* var) {
-    auto [_, found] = scope.lookup_var(var);
+    auto [_, found] = lookup_var(scope, var);
     if (found)
         return found->as<SigDef>();
     return nullptr;
 }
 
 const SigDef* resolve_sig_var(const Scope& scope, const SigVar* var) {
-    return scope.resolve_var(var)->as<SigDef>();
+    return resolve_var(scope, var)->as<SigDef>();
 }
 
 ModVar::ModVar(Builder& builder, std::optional<ast::Identifier> id, const SigVar* signature)
@@ -455,14 +455,14 @@ bool LetRecMod::equals(const Node* other) const {
 }
 
 const ModDef* lookup_mod_var(const Scope& scope, const ModVar* var) {
-    auto [_, found] = scope.lookup_var(var);
+    auto [_, found] = lookup_var(scope, var);
     if (found)
         return found->as<ModDef>();
     return nullptr;
 }
 
 const ModDef* resolve_mod_var(const Scope& scope, const ModVar* var) {
-    return scope.resolve_var(var)->as<ModDef>();
+    return resolve_var(scope, var)->as<ModDef>();
 }
 
 // Free variables ------------------------------------------------------------------

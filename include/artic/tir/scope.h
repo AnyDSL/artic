@@ -27,11 +27,6 @@ struct Scope {
 
     /// resolves one step of let-binding
     const Node* lookup_var_single(const Var*) const;
-    /// Resolves N steps of let bindings, returns the last one entered (if any) and its corresponding def
-    std::tuple<const Var*, const Def*> lookup_var(const Var*) const;
-
-    const Def* resolve_var(const Var* var) const;
-
 private:
     Scope& new_child(std::string);
     void insert(const Var*, const Node*);
@@ -56,9 +51,14 @@ private:
 
 const Scope* unify_scopes(const Scope*, const Scope*);
 
+/// Resolves N steps of let bindings, returns the last one entered (if any) and its corresponding def
+std::tuple<const Var*, const Def*> lookup_var(const Scope& scope, const Var* var);
+
+const Def* resolve_var(const Scope& scope, const Var* var);
+
 template <typename T = Def>
 const T* match_var(const Scope& scope, const Var* var) {
-    auto [_, def] = scope.lookup_var(var);
+    auto [_, def] = lookup_var(scope, var);
     if (def)
         return def->isa<T>();
     return nullptr;

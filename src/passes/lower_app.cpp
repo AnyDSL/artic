@@ -51,7 +51,7 @@ struct LowerApp : public Rewriter {
     // this ensures we don't accidentally end up with two specialized copies of the same specialization
     bool are_args_known(const Scope& scope, ArrayRef<const Var*> args) const {
         for (auto var : args) {
-            if (!std::get<1>(scope.lookup_var(var)))
+            if (!std::get<1>(lookup_var(scope, var)))
                 return false;
         }
         return true;

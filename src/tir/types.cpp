@@ -608,8 +608,8 @@ size_t EnumType::member_count() const {
 // Misc. ---------------------------------------------------------------------------
 
 bool match(const Var* a, const Var* b) {
-    auto [a_var, _]  = a->binder->lookup_var(a);
-    auto [b_var, _2]  = b->binder->lookup_var(b);
+    auto [a_var, _]  = lookup_var(*a->binder, a);
+    auto [b_var, _2]  = lookup_var(*b->binder, b);
     return a_var == b_var;
 }
 
@@ -906,14 +906,14 @@ const Type* lookup_type_var_single(const Scope& scope, const TypeVar* var) {
 }
 
 std::tuple<const TypeVar*, const TypeDef*> lookup_type_var(const Scope& scope, const TypeVar* var) {
-    auto [var2, found] = scope.lookup_var(var);
+    auto [var2, found] = lookup_var(scope, var);
     if (found)
         return { var2->as<TypeVar>(), found->isa<TypeDef>() };
     return { var2->as<TypeVar>(), nullptr };
 }
 
 const TypeDef* resolve_type_var(const Scope& scope, const TypeVar* var) {
-    return scope.resolve_var(var)->as<TypeDef>();
+    return resolve_var(scope, var)->as<TypeDef>();
 }
 
 std::tuple<const TypeVar*, const Scope&> enter_type_expr_generic(const Scope& scope, TypeExpr expr) {

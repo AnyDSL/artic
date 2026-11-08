@@ -908,14 +908,14 @@ void Control::free_variables(FVSet& vars, Seen& seen) const {
 }
 
 const ValueDef* lookup_value_var(const Scope& scope, const ValueVar* var) {
-    auto [_, def] = scope.lookup_var(var);
+    auto [_, def] = lookup_var(scope, var);
     if (def)
         return def->as<ValueDef>();
     return nullptr;
 }
 
 const ValueDef* resolve_value_var(const Scope& scope, const ValueVar* var) {
-    return scope.resolve_var(var)->as<ValueDef>();
+    return resolve_var(scope, var)->as<ValueDef>();
 }
 
 }

@@ -175,7 +175,7 @@ bool LetRec::equals(const Node* other) const {
 }
 
 const CtorDef* resolve_ctor_var(const Scope& scope, const CtorVar* var) {
-    return scope.resolve_var(var)->as<CtorDef>();
+    return resolve_var(scope, var)->as<CtorDef>();
 }
 
 bool AliasVar::can_bind(const Scope& s, const Node* n) const {

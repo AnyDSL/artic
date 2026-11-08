@@ -1863,7 +1863,7 @@ std::optional<Path::Elem::Inferred> Path::infer_path(TypeChecker& checker, Build
 
         bool instantiate_immediately = false;
         if (auto alias_var = prev->var->isa<AliasVar>()) {
-            auto alias_def = prev->var->binder->resolve_var(alias_var)->as<AliasDef>();
+            auto alias_def = resolve_var(*prev->var->binder, alias_var)->as<AliasDef>();
             instantiate_immediately = true;
             prev->var = alias_def->to;
         }
