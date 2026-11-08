@@ -555,7 +555,7 @@ struct LetRecType : public Type, public LetRec {
     LetRecType(Builder&, Scope&, const ArrayRef<std::tuple<const Var*, const Node*>>&, TypeExpr);
 };
 
-const TypeVar* member_type(LetRecBuilder&, const TypeDef*, std::optional<size_t>);
+const TypeVar* member_type(LetRecBuilder&, const TypeVar*, std::optional<size_t>);
 
 bool is_int_type(const TypeDef*);
 bool is_int_type(const TypeVar*);
@@ -608,6 +608,12 @@ std::tuple<const TypeApp*, const TypeDef*, const Scope&> match_type_app_unapplie
 template <typename T = Type>
 std::tuple<const TypeApp*, const T*, const Scope&> match_type_app_unapplied(const Scope& scope, const TypeDef* type) {
     auto [app, t, s] = match_type_app_unapplied_generic(scope, type);
+    return { app, t ? t->isa<T>() : nullptr, s };
+}
+
+template <typename T = Type>
+std::tuple<const TypeApp*, const T*, const Scope&> match_type_app_unapplied(const Scope& scope, const TypeVar* type) {
+    auto [app, t, s] = match_type_app_unapplied_generic(scope, resolve_type_var(scope, type));
     return { app, t ? t->isa<T>() : nullptr, s };
 }
 

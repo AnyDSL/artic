@@ -325,7 +325,7 @@ void TypeChecker::infer_fn_attrs(const ast::FnDecl* fn_decl, const Function* fn,
                 .symbol = fn_decl->id.name,
                 .is_external = true
             };
-            auto fn_type = resolve_type_var(fn->scope, resolve_value_var(fn->scope, fn_decl->var->as<ValueVar>())->type())->isa<artic::FnType>();
+            auto fn_type = match_type_var<tir::FnType>(fn->scope, resolve_value_var(fn->scope, fn_decl->var->as<ValueVar>())->type());
             if (!fn_type)
                 error(fn_decl->loc, "polymorphic functions cannot be exported");
             // else if (fn_type->Type::order(scope()) > 1)
@@ -1262,7 +1262,7 @@ bool TypeChecker::check_fields(
         }
         seen[*index] = true;
         fields[i]->index = *index;
-        check_fn(*fields[i], member_type(b, resolve_type_var(b.scope, type), *index));
+        check_fn(*fields[i], member_type(b, type, *index));
     }
     // Check that all fields have been specified, unless '...' was used
     if (!has_etc && !std::all_of(seen.begin(), seen.end(), [] (bool b) { return b; })) {
@@ -2472,38 +2472,38 @@ const tir::Var* CallExpr::infer(TypeChecker& checker, ExprBuilder& expr_builder)
 const tir::Var* ProjExpr::infer(TypeChecker& checker, ExprBuilder& expr_builder) {
     auto& b = expr_builder.enclosing_let_rec();
     auto [ref_type, expr_type_var] = remove_ref(expr_builder.scope, checker.infer_expr(expr_builder, *expr)->type());
-    auto expr_type = resolve_type_var(expr_builder.scope, expr_type_var);
-    auto ptr_type = expr_type->isa<artic::PtrType>();
+    //auto expr_type = resolve_type_var(expr_builder.scope, expr_type_var);
+    auto ptr_type = match_type_var<tir::PtrType>(expr_builder.scope, expr_type_var);
     if (ptr_type) {
         // Must dereference references to pointers, such that the pointer offset is computed on the
         // pointer, not on the reference to the pointer (references and pointers are both emitted as
         // pointers).
         if (ref_type)
             checker.deref(expr_builder, expr);
-        expr_type = resolve_type_var(expr_builder.scope, ptr_type->pointee);
+        expr_type_var = ptr_type->pointee;
     }
 
     const artic::Type* result_type = nullptr;
-    auto [type_app, struct_type, _] = match_type_app_unapplied<StructType>(expr_builder.scope, expr_type);
+    auto [type_app, struct_type, _] = match_type_app_unapplied<StructType>(expr_builder.scope, expr_type_var);
     if (std::holds_alternative<Identifier>(field)) {
         // Regular field expressions using identifiers
         if (!struct_type) {
-            checker.type_expected(expr->loc, expr_type, "structure");
+            checker.type_expected(expr->loc, expr_type_var, "structure");
             return b.error_value();
         }
         auto& field_name = std::get<Identifier>(field).name;
         if (auto index = struct_type->find_member(field_name)) {
             this->index = *index;
-            result_type = member_type(b, expr_type, *index);
+            result_type = member_type(b, expr_type_var, *index);
         } else {
             checker.unknown_member(loc, struct_type, field_name);
             return b.error_value();
         }
     } else {
         // Tuple index expression
-        auto tuple_type = expr_type->isa<artic::TupleType>();
+        auto tuple_type = match_type_var<artic::TupleType>(expr_builder.scope, expr_type_var);
         if (!tuple_type && (!struct_type || !struct_type->is_tuple_like())) {
-            checker.type_expected(expr->loc, expr_type, "tuple or tuple-like structure");
+            checker.type_expected(expr->loc, expr_type_var, "tuple or tuple-like structure");
             return b.error_value();
         }
         index = std::get<size_t>(field);
@@ -2512,7 +2512,7 @@ const tir::Var* ProjExpr::infer(TypeChecker& checker, ExprBuilder& expr_builder)
             checker.error(loc, "invalid tuple element index '{}'", index);
             return b.type_error();
         }
-        result_type = tuple_type ? tuple_type->args[index] : member_type(b, expr_type, index);
+        result_type = tuple_type ? tuple_type->args[index] : member_type(b, expr_type_var, index);
     }
 
     auto idx = b.typed_literal(artic::Literal(uint64_t(index)), b.prim_type(ast::PrimType::U64));
@@ -3316,7 +3316,7 @@ const tir::Var* StructDecl::ctor_or_default_value(TypeChecker& checker) const {
         if (member_count > 0) {
             SmallArray<const artic::TypeVar*> tuple_args(member_count);
             for (size_t i = 0, n = member_count; i < n; ++i) {
-                tuple_args[i] = member_type(builder, resolve_type_var(builder.scope, self_type), i);
+                tuple_args[i] = member_type(builder, self_type, i);
             }
             auto dom = member_count == 1
                        ? tuple_args.front()
@@ -3466,7 +3466,7 @@ const tir::Var* OptionDecl::ctor_or_default_value(TypeChecker& checker) const {
         else
             self_type = parent->var->as<TypeVar>();
 
-        auto type = member_type(builder, resolve_type_var(builder.scope, self_type), index);
+        auto type = member_type(builder, self_type, index);
         if (type != builder.unit_type()) {
             auto param = builder.value_var(Identifier { loc, "param" }, type);
 
@@ -3754,7 +3754,7 @@ const tir::Var* CtorPtrn::infer(TypeChecker& checker, LetRecBuilder& b) {
         auto [type_app, enum_type, body_s] = match_type_app_unapplied<EnumType>(b.scope, resolve_type_var(b.scope, inferred_path->option->parent_type));
         if (enum_type) {
             if (arg)
-                checker.check_ptrn(b, *arg, member_type(b, resolve_type_var(b.scope, inferred_path->option->parent_type), inferred_path->option->index));
+                checker.check_ptrn(b, *arg, member_type(b, inferred_path->option->parent_type, inferred_path->option->index));
             return inferred_path->option->parent_type;
         }
         assert(false);
@@ -3824,16 +3824,13 @@ const tir::Var* TuplePtrn::infer(TypeChecker& checker, LetRecBuilder& b) {
 }
 
 const tir::Var* TuplePtrn::check(TypeChecker& checker, LetRecBuilder& b, const artic::TypeVar* expected) {
-    //if (auto [_, tuple_type] = peek_app_type_applied<artic::TupleType>(checker.builder(), expected); tuple_type) {
-    auto [_, expected_def] = lookup_type_var(b.scope, expected);
-    assert(expected_def);
-    if (auto [app, tuple_type, _] = match_type_app_unapplied<tir::TupleType>(b.scope, expected_def); tuple_type) {
+    if (auto [app, tuple_type, _] = match_type_app_unapplied<tir::TupleType>(b.scope, expected); tuple_type) {
         if (args.size() != tuple_type->args.size()) {
             checker.bad_arguments(loc, "tuple pattern", args.size(), tuple_type->args.size());
             return b.error_value(expected);
         }
         for (size_t i = 0, n = args.size(); i < n; ++i)
-            checker.check_ptrn(b, *args[i], member_type(b, expected_def, i));
+            checker.check_ptrn(b, *args[i], member_type(b, expected, i));
         return expected;
     }
     checker.incompatible_type(loc, "tuple pattern", expected);

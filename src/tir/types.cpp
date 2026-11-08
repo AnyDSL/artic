@@ -789,6 +789,11 @@ const TypeVar* member_type(LetRecBuilder& b, const TypeDef* type, std::optional<
     return extractor.extract_member_type(b.scope, type);
 }
 
+const TypeVar* member_type(LetRecBuilder& b, const TypeVar* type, std::optional<size_t> idx) {
+    MemberTypeExtractor extractor(b, idx);
+    return extractor.extract_member_type(b.scope, type);
+}
+
 bool is_int_type(const TypeDef* type) {
     if (auto prim_type = type->isa<PrimType>()) {
         switch (prim_type->tag) {

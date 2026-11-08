@@ -283,9 +283,8 @@ bool Undef::equals(const Def* other) const {
 
 Agg::Agg(Builder& builder, const TypeVar* agg_type, const ArrayRef<const ValueVar*>& args) : ValueDef(builder.arena, agg_type), Node(builder.arena), args(args) {
     auto& s = builder.scope;
-    auto resolved_src_type = resolve_type_var(s, agg_type);
     for (size_t i = 0; i < args.size(); i++) {
-        auto mem_ty = member_type(builder.enclosing_let_rec(), resolved_src_type, i);
+        auto mem_ty = member_type(builder.enclosing_let_rec(), agg_type, i);
         assert(args[i]->type()->subtype(mem_ty));
     }
 }
@@ -312,11 +311,10 @@ bool Agg::equals(const Def* other) const {
 
 Extract::Extract(Builder& builder, const ValueVar* src, const ValueVar* idx) : ValueDef(builder.arena, [&]() -> const TypeVar* {
     auto& s = builder.scope;
-    auto resolved_src_type = resolve_type_var(s, src->type());
     std::optional<size_t> known_idx;
     if (auto lit_idx = match_value_var<TypedLiteral>(s, idx))
         known_idx = lit_idx->value.as_integer();
-    return member_type(builder.enclosing_let_rec(), resolved_src_type, known_idx);
+    return member_type(builder.enclosing_let_rec(), src->type(), known_idx);
 }()), Node(builder.arena), src(src), idx(idx) {}
 
 /*size_t Extract::hash() const {
@@ -333,11 +331,10 @@ bool Extract::equals(const Node* other) const {
 
 Insert::Insert(Builder& builder, const ValueVar* src, const ValueVar* idx, const ValueVar* elem) : ValueDef(builder.arena, [&]() -> const TypeVar* {
     auto& s = builder.scope;
-    auto resolved_src_type = resolve_type_var(s, src->type());
     std::optional<size_t> known_idx;
     if (auto lit_idx = match_value_var<TypedLiteral>(s, idx))
         known_idx = lit_idx->value.as_integer();
-    auto member_ty = member_type(builder.enclosing_let_rec(), resolved_src_type, known_idx);
+    auto member_ty = member_type(builder.enclosing_let_rec(), src->type(), known_idx);
     assert(elem->type()->subtype(member_ty));
     return src->type();
 }()), Node(builder.arena), src(src), idx(idx), elem(elem) {}
@@ -372,8 +369,7 @@ bool VariantIndex::equals(const Node* other) const {
 }*/
 
 VariantExtract::VariantExtract(Builder& builder, const ValueVar* src, size_t idx) : Node(builder.arena), ValueDef(builder.arena, [&]() -> const TypeVar* {
-    auto resolved_src_type = resolve_type_var(builder.scope, src->type());
-    return member_type(builder.enclosing_let_rec(), resolved_src_type, idx);
+    return member_type(builder.enclosing_let_rec(), src->type(), idx);
 }()), src(src), index(idx) {}
 
 /*size_t VariantExtract::hash() const {
@@ -388,8 +384,8 @@ bool VariantExtract::equals(const Node* other) const {
 }*/
 
 Repeat::Repeat(Builder& builder, const TypeVar* type, const ValueVar* elem) : ValueDef(builder.arena, type), Node(builder.arena), elem(elem) {
-    auto peeked_arr_type = resolve_type_var(builder.scope, type);
-    assert(peeked_arr_type->isa<ArrayType>());
+    auto is_array_type = match_type_var<ArrayType>(builder.scope, type);
+    assert(is_array_type);
 }
 
 size_t Repeat::hash() const {
@@ -406,20 +402,20 @@ bool Repeat::equals(const Def* other) const {
 
 Proj::Proj(Builder& builder, const ValueVar* src, const ValueVar* idx) : ValueDef(builder.arena, [&]() -> const TypeVar* {
     auto& s = builder.scope;
-    const TypeDef* resolved_pointee_t = nullptr;
+    const TypeVar* pointee_t = nullptr;
     bool mut;
     size_t as;
 
     //auto peeked_addr_type = resolve_type_def(builder.scope, src->type());
     auto [ref_t, ref_pointee] = remove_ref(builder.scope, src->type());
     if (ref_t) {
-        resolved_pointee_t = resolve_type_var(builder.scope, ref_t->pointee);
+        pointee_t = ref_t->pointee;
         mut = ref_t->is_mut;
         as = ref_t->addr_space;
     } else {
         auto [ptr_t, ptr_pointee] = remove_ptr(builder.scope, src->type());
         assert(ptr_t && "Proj works on Ref or Ptr types.");
-        resolved_pointee_t = resolve_type_var(builder.scope, ptr_t->pointee);
+        pointee_t = ptr_t->pointee;
         mut = ptr_t->is_mut;
         as = ptr_t->addr_space;
     }
@@ -427,7 +423,7 @@ Proj::Proj(Builder& builder, const ValueVar* src, const ValueVar* idx) : ValueDe
     std::optional<size_t> known_idx;
     if (auto lit_idx = match_value_var<TypedLiteral>(s, idx))
         known_idx = lit_idx->value.as_integer();
-    return builder.enclosing_let_rec().ref_type(member_type(builder.enclosing_let_rec(), resolved_pointee_t, known_idx), mut, as);
+    return builder.enclosing_let_rec().ref_type(member_type(builder.enclosing_let_rec(), pointee_t, known_idx), mut, as);
 }()), Node(builder.arena), src(src), idx(idx) {}
 
 /*size_t Proj::hash() const {

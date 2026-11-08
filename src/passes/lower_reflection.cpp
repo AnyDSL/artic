@@ -87,7 +87,7 @@ struct LowerReflection : public Rewriter {
                 case_builder.register_var(case_param);
                 ExprBuilder case_expr_builder(case_builder, "case_expr");
                 auto case_fn = builder.unsafe().function(case_param, case_builder.scope, builder.no_ret_type(), nullptr);
-                auto member_ty = member_type(builder.enclosing_let_rec(), enum_type, i);
+                auto member_ty = member_type(builder.enclosing_let_rec(), type, i);
                 if (is_unit_type(member_ty)) {
                     case_fn->set_body(case_builder, case_expr_builder.finish_tailcall(control_yield, case_expr_builder.typed_literal(Literal(true), builder.bool_type())));
                 } else {
@@ -137,7 +137,7 @@ struct LowerReflection : public Rewriter {
         auto lhs = expr_builder.proj(left, idx);
         auto rhs = expr_builder.proj(right, idx);
         auto tuple = expr_builder.tuple(Array { lhs, rhs });
-        auto cmp = expr_builder.call(comparator(builder, member_type(builder.enclosing_let_rec(), resolve_type_var(builder.scope, type), i)), tuple);
+        auto cmp = expr_builder.call(comparator(builder, member_type(builder.enclosing_let_rec(), type, i)), tuple);
 
         AbstractBuilder if_builder(expr_builder, "if_abs");
         auto if_param = builder.value_var(std::nullopt, builder.unit_type());
