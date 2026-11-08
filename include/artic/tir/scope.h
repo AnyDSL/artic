@@ -57,6 +57,14 @@ private:
 
 const Scope* unify_scopes(const Scope*, const Scope*);
 
+template <typename T = Def>
+const T* match_var(const Scope& scope, const Var* var) {
+    auto [_, def] = scope.lookup_var(var);
+    if (def)
+        return def->isa<T>();
+    return nullptr;
+}
+
 }
 
 #endif

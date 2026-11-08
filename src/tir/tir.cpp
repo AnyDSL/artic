@@ -85,14 +85,11 @@ Constructor::Constructor(LetRecBuilder& builder, Scope& scope, const ArrayRef<co
     }
 }
 
-std::tuple<const Scope&, const Node*> Constructor::peek_body() const {
-    const Scope* s = &scope;
-    const Node* body = body_;
-    while (auto let_rec = artic::isa<const LetRec*>(body)) {
-        s = &let_rec->scope;
-        body = let_rec->body();
+std::tuple<const Var*, const Scope&> Constructor::peek_body() const {
+    if (auto let_rec = artic::isa<const LetRec*>(body_)) {
+        return let_rec->peek_body();
     }
-    return {*s, body};
+    return {artic::as_dyn<const Var*>(body_), scope};
 }
 
 void Constructor::free_variables(FVSet& vars, Seen& seen) const {
@@ -153,6 +150,13 @@ LetRec::LetRec(Scope& scope, const ArrayRef<std::tuple<const Var*, const Node*>>
     }
 }
 
+std::tuple<const Var*, const Scope&> LetRec::peek_body() const {
+    if (auto let_rec = artic::isa<const LetRec*>(body_)) {
+        return let_rec->peek_body();
+    }
+    return {artic::as_dyn<const Var*>(body_), scope};
+}
+
 size_t LetRec::hash() const {
     auto h = fnv::Hash();
     for (auto [var, value] : vars) {
@@ -182,12 +186,13 @@ void AliasDef::free_variables(FVSet& set, Seen& seen) const {
     set.emplace(to);
 }
 
-std::tuple<const App*, const Node*, const Scope&> match_app_unapplied(const Scope& scope, const Def* def) {
-    if (auto app = def->isa<App>()) {
+std::tuple<const App*, const Var*, const Scope&> match_app_unapplied(const Scope& scope, const Var* var) {
+    if (auto app = match_var<App>(scope, var)) {
         auto ctor = resolve_ctor_var(scope, app->applicand());
-        return { app, ctor->as<Constructor>()->body(), scope };
+        auto [body, body_s] = ctor->as<Constructor>()->peek_body();
+        return { app, body, body_s };
     }
-    return { nullptr, def, scope };
+    return { nullptr, var, scope };
 }
 
 }

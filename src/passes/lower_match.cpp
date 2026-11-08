@@ -87,10 +87,10 @@ private:
             enabled[i] = enabled[i] & (cost[i] == min_cost);
     }
 
-    static bool is_complete(const Scope& scope, const TypeDef* type, size_t ctor_count) {
+    static bool is_complete(const Scope& scope, const TypeVar* type, size_t ctor_count) {
         if (is_bool_type(type) && ctor_count == 2)
             return true;
-        else if (
+        if (
             auto [_, enum_type, _2] = match_type_app_unapplied<EnumType>(scope, type);
             enum_type && enum_type->member_count() == ctor_count)
             return true;
@@ -130,8 +130,7 @@ private:
                     ctors.emplace(ctor_index(*row.first[i]));
             }
             // If the match expression is complete, then the default case can be omitted
-            auto [_, t] = lookup_type_var(builder.scope, values[i]->type());
-            return (t && is_complete(builder.scope, t, ctors.size())) ? ctors.size() : ctors.size() + 1;
+            return is_complete(builder.scope, values[i]->type(), ctors.size()) ? ctors.size() : ctors.size() + 1;
         });
         return std::find(enabled.begin(), enabled.end(), true) - enabled.begin();
     }
@@ -159,21 +158,15 @@ private:
     // Transforms the rows such that tuples and structures are completely deconstructed
     void expand(ExprBuilder& expr_builder) {
         for (size_t i = 0; i < values.size();) {
-            auto [_, t] = lookup_type_var(builder.scope, values[i]->type());
-            if (!t) {
-                // Move to the next column
-                i++;
-                continue;
-            }
-            auto [_3, type_def, _2] = match_type_app_unapplied_generic(builder.scope, t);
+            auto [_3, type_var, type_app_s] = match_type_app_unapplied_generic(builder.scope, values[i]->type());
 
             // Can only expand tuples or structures
             size_t member_count = 0;
-            if (auto struct_type = match_type_def<StructType>(type_def))
+            if (auto struct_type = match_type_var<StructType>(type_app_s, type_var))
                 member_count = struct_type->member_count();
-            else if (auto tuple_type = match_type_def<TupleType>(type_def))
+            else if (auto tuple_type = match_type_var<TupleType>(type_app_s, type_var))
                 member_count = tuple_type->args.size();
-            else if (auto sized_array_type = match_type_def<SizedArrayType>(type_def))
+            else if (auto sized_array_type = match_type_var<SizedArrayType>(type_app_s, type_var))
                 member_count = sized_array_type->size;
             else {
                 // Move to the next column
@@ -245,8 +238,8 @@ private:
 
         auto col = pick_col();
         auto og_col_type = values[col]->type();
-        auto [_, col_type, _2] = match_type_app_unapplied_generic(builder.scope, resolve_type_var(builder.scope, og_col_type));
-        auto enum_type = match_type_def<EnumType>(col_type);
+        auto [_, col_type, col_type_s] = match_type_app_unapplied_generic(builder.scope, og_col_type);
+        auto enum_type = match_type_var<EnumType>(col_type_s, col_type);
 
         // First, collect constructors
         for (auto& row : rows) {
@@ -282,7 +275,7 @@ private:
         }
 
         // Generate jumps to each constructor case
-        bool no_default = is_complete(builder.scope, col_type, ctors.size());
+        bool no_default = is_complete(builder.scope, og_col_type, ctors.size());
         if (is_bool_type(col_type)) {
             const Function* match_true = nullptr;
             const Function* match_false = nullptr;

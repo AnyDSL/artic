@@ -603,18 +603,18 @@ std::tuple<const T*, const TypeVar*, const Scope&> match_type_expr(const Scope& 
     return { nullptr, var, scope };
 }
 
-std::tuple<const TypeApp*, const TypeDef*, const Scope&> match_type_app_unapplied_generic(const Scope&, const TypeDef*);
+std::tuple<const TypeApp*, const TypeVar*, const Scope&> match_type_app_unapplied_generic(const Scope&, const TypeVar*);
 
-template <typename T = Type>
+/*template <typename T = Type>
 std::tuple<const TypeApp*, const T*, const Scope&> match_type_app_unapplied(const Scope& scope, const TypeDef* type) {
     auto [app, t, s] = match_type_app_unapplied_generic(scope, type);
-    return { app, t ? t->isa<T>() : nullptr, s };
-}
+    return { app, match_type_var<T>(s, t), s };
+}*/
 
 template <typename T = Type>
 std::tuple<const TypeApp*, const T*, const Scope&> match_type_app_unapplied(const Scope& scope, const TypeVar* type) {
-    auto [app, t, s] = match_type_app_unapplied_generic(scope, resolve_type_var(scope, type));
-    return { app, t ? t->isa<T>() : nullptr, s };
+    auto [app, t, s] = match_type_app_unapplied_generic(scope, type);
+    return { app, match_type_var<T>(s, t), s };
 }
 
 } // namespace tir

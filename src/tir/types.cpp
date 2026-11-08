@@ -920,15 +920,14 @@ std::tuple<const TypeVar*, const Scope&> enter_type_expr_generic(const Scope& sc
     return { std::get<const TypeVar*>(expr), scope };
 }
 
-std::tuple<const TypeApp*, const TypeDef*, const Scope&> match_type_app_unapplied_generic(const Scope& scope, const TypeDef* maybe_type_app) {
-    auto [app, body, body_scope] = match_app_unapplied(scope, maybe_type_app);
+std::tuple<const TypeApp*, const TypeVar*, const Scope&> match_type_app_unapplied_generic(const Scope& scope, const TypeVar* var) {
+    auto [app, body, body_scope] = match_app_unapplied(scope, var);
     if (app) {
-        auto type_app = maybe_type_app->as<TypeApp>();
-        auto [type_var, def_scope] = enter_type_expr_generic(body_scope, as_typeexpr(artic::as_dyn<const Type*>(body)));
-        auto [_, type_def] = lookup_type_var(def_scope, type_var);
-        return { type_app, type_def, def_scope };
+        auto type_app = app->as<TypeApp>();
+        auto [type_var, def_scope] = enter_type_expr_generic(body_scope, as_typeexpr(artic::as_dyn<const TypeVar*>(body)));
+        return { type_app, type_var, def_scope };
     }
-    return { nullptr, maybe_type_app, scope };
+    return { nullptr, var, scope };
 }
 
 } // namespace tir

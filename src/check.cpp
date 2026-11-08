@@ -1528,8 +1528,8 @@ bool TypeChecker::infer_fn_args(
     const TypeVar* arg_type,
     const TypeVar* ret_type,
     std::vector<const Var*>& type_args) {
-    auto [body_scope, body] = fn_ctor->peek_body();
-    const FnType* body_type = resolve_type_var(body_scope, artic::as_dyn<const Value*>(body)->type())->as<FnType>();
+    auto [body, body_scope] = fn_ctor->peek_body();
+    const FnType* body_type = match_type_var<FnType>(body_scope, body->as<ValueVar>()->type());
     auto bounds = body_type->dom->Type::bounds(b, body_scope, arg_type, *arg_type->binder);
     if (ret_type)
         body_type->codom->bounds(b, body_scope, bounds, ret_type, *ret_type->binder, false);
@@ -1556,7 +1556,7 @@ const TypeVar* TypeChecker::infer_record_type(Builder& b, const TypeVar* type, c
             option_decl->parent->options.begin(),
             option_decl->parent->options.end(),
             [&] (auto& option) {
-                if (auto [app, _, _2] = match_type_app_unapplied_generic(b.scope, resolve_type_var(b.scope, type)); app) {
+                if (auto [app, _, _2] = match_type_app_unapplied_generic(b.scope, type); app) {
                     if (app->applicand() == option->var)
                         return true;
                 }
@@ -1745,7 +1745,7 @@ std::optional<Path::Elem::Inferred> Path::Elem::infer(TypeChecker& checker, Buil
     }
 
     if (auto prev_elem_type = prev->var->isa<tir::TypeVar>()) {
-        auto [type_app, enum_type, body_s] = match_type_app_unapplied<EnumType>(b.scope, resolve_type_var(b.scope, prev_elem_type));
+        auto [type_app, enum_type, body_s] = match_type_app_unapplied<EnumType>(b.scope, prev_elem_type);
         if (enum_type) {
             auto index = enum_type->find_member(id.name);
             if (!index) {
@@ -1855,11 +1855,9 @@ std::optional<Path::Elem::Inferred> Path::infer_path(TypeChecker& checker, Build
             }
             if (type) {
                 assert(type_s);
-                if (auto [_, type_def] = lookup_type_var(*type_s, type); type_def) {
-                    if (auto [type_app, struct_type, _] = match_type_app_unapplied<StructType>(*type_s, type_def); struct_type && struct_type->is_tuple_like()) {
-                        auto decl = struct_type->decl->as<StructDecl>();
-                        prev = Elem::Inferred { .var = decl->ctor_or_default_value(checker) };
-                    }
+                if (auto [type_app, struct_type, _] = match_type_app_unapplied<StructType>(*type_s, type); struct_type && struct_type->is_tuple_like()) {
+                    auto decl = struct_type->decl->as<StructDecl>();
+                    prev = Elem::Inferred { .var = decl->ctor_or_default_value(checker) };
                 }
             }
         }
@@ -1890,9 +1888,8 @@ std::optional<Path::Elem::Inferred> Path::infer_path(TypeChecker& checker, Build
                             return std::nullopt;
                         }
 
-                        auto [body_scope, body] = val_ctor->peek_body();
-
-                        auto arg_type = checker.try_coerce(infer_fn_call->callsite_builder, body_scope, infer_fn_call->arg, resolve_type_var(body_scope, artic::as_dyn<const Value*>(body)->type())->as<artic::FnType>()->dom);
+                        auto [body, body_scope] = val_ctor->peek_body();
+                        auto arg_type = checker.try_coerce(infer_fn_call->callsite_builder, body_scope, infer_fn_call->arg, match_type_var<tir::FnType>(body_scope, body->as<ValueVar>()->type())->dom);
                         if (!checker.infer_fn_args(b, loc, val_ctor, arg_type, infer_fn_call->ret_type, type_args))
                             return std::nullopt;
                     } else {
@@ -2192,7 +2189,7 @@ const tir::Var* RecordExpr::infer(TypeChecker& checker, ExprBuilder& expr_builde
     if (!record_type)
         return b.error_value(b.type_error());
 
-    auto [type_app, struct_type, _] = match_type_app_unapplied<artic::StructType>(b.scope, resolve_type_var(expr_builder.scope, record_type));
+    auto [type_app, struct_type, _] = match_type_app_unapplied<artic::StructType>(b.scope, record_type);
     if (!struct_type ||
         struct_type->is_tuple_like()) {
         checker.type_expected(expr ? expr->loc : this->loc, record_type, "record-like structure");
@@ -3734,7 +3731,7 @@ const tir::Var* RecordPtrn::infer(TypeChecker& checker, LetRecBuilder& b) {
         return b.error_value(b.type_error());
 
     //if (path_type->isa<TypeError>())
-    auto [type_app, struct_type, _] = match_type_app_unapplied<artic::StructType>(b.scope, resolve_type_var(b.scope, path_type));
+    auto [type_app, struct_type, _] = match_type_app_unapplied<artic::StructType>(b.scope, path_type);
     if (!struct_type ||
         (struct_type->decl->isa<StructDecl>() &&
          struct_type->decl->as<StructDecl>()->is_tuple_like)) {
@@ -3751,7 +3748,7 @@ const tir::Var* CtorPtrn::infer(TypeChecker& checker, LetRecBuilder& b) {
     auto inferred_path = path.infer_path(checker, b, std::nullopt);
     if (inferred_path->option) {
         variant_index = inferred_path->option->index;
-        auto [type_app, enum_type, body_s] = match_type_app_unapplied<EnumType>(b.scope, resolve_type_var(b.scope, inferred_path->option->parent_type));
+        auto [type_app, enum_type, body_s] = match_type_app_unapplied<EnumType>(b.scope, inferred_path->option->parent_type);
         if (enum_type) {
             if (arg)
                 checker.check_ptrn(b, *arg, member_type(b, inferred_path->option->parent_type, inferred_path->option->index));
@@ -3761,8 +3758,7 @@ const tir::Var* CtorPtrn::infer(TypeChecker& checker, LetRecBuilder& b) {
     }
 
     auto path_type = inferred_path->var->as<tir::TypeVar>();
-    auto peeked_type = resolve_type_var(b.scope, path_type);
-    if (auto [type_app, struct_type, _] = match_type_app_unapplied<StructType>(b.scope, peeked_type); struct_type) {
+    if (auto [type_app, struct_type, _] = match_type_app_unapplied<StructType>(b.scope, path_type); struct_type) {
         if (struct_type->is_tuple_like()) {
             auto decl = struct_type->decl->as<ast::StructDecl>();
             if (struct_type->member_count() == 0 && arg) {

@@ -161,6 +161,7 @@ struct LetRec : virtual Node {
     const Node* body_;
 
     virtual const Node* body() const { return body_; }
+    virtual std::tuple<const Var*, const Scope&> peek_body() const;
 
     size_t hash() const override;
     bool equals(const Node* other) const override;
@@ -194,7 +195,7 @@ struct Constructor : public CtorDef, NominalDef {
     mutable const Node* body_;
 
     virtual const Node* body() const { return body_; }
-    virtual std::tuple<const Scope&, const Node*> peek_body() const;
+    virtual std::tuple<const Var*, const Scope&> peek_body() const;
 
     void print(Printer&) const override;
     void free_variables(FVSet&, Seen&) const override;
@@ -268,7 +269,7 @@ struct AliasDef : virtual public Def, public Alias {
 
 const CtorDef* resolve_ctor_var(const Scope&, const CtorVar*);
 
-std::tuple<const App*, const Node*, const Scope&> match_app_unapplied(const Scope&, const Def*);
+std::tuple<const App*, const Var*, const Scope&> match_app_unapplied(const Scope&, const Var*);
 
 
 }
