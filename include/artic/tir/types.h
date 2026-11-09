@@ -521,7 +521,7 @@ struct ModTypeAccess : public ModAccess, public TypeDef {
     const thorin::Type* convert(Emitter&) const override;
 
     bool equals(const Def*) const override;
-    const ModVar* rewrite(Rewriter&, Builder&) const override;
+    const TypeVar* rewrite(Rewriter&, Builder&) const override;
     void free_variables(FVSet&, Seen&) const override;
 
     ModTypeAccess(Builder&, const ModVar*, const Key*);

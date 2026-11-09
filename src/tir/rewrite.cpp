@@ -187,6 +187,10 @@ const TypeVar* TypeApp::rewrite(Rewriter& r, Builder& b) const {
     return b.type_app(r.instantiate_var(applicand()), r.instantiate_var_array(args));
 }
 
+const TypeVar* ModTypeAccess::rewrite(Rewriter& r, Builder& b) const {
+    return b.mod_type_access(r.instantiate_var(mod), r.instantiate_key(key));
+}
+
 const TypeVar* TypeError::rewrite(Rewriter& r, Builder& b) const {
     return b.type_error();
 }

@@ -207,8 +207,7 @@ const ModVar* Builder::mod_mod_access(const ModVar* src, const Key* key) {
 }
 
 const ModTypeAccess* Builder::Unsafe::mod_type_access(const ModVar* src, const Key* key) {
-    assert(false);
-    //return builder.arena.insert<ModTypeAccess>(builder, src, key);
+    return builder.arena.insert<ModTypeAccess>(builder, src, key);
 }
 
 const TypeVar* Builder::mod_type_access(const ModVar* src, const Key* key) {

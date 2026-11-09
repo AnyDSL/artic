@@ -107,6 +107,8 @@ TypeCtor::TypeCtor(Builder& builder, Scope& scope, bool transparent, const Array
     }
 }
 
+ModTypeAccess::ModTypeAccess(Builder& builder, const ModVar* var, const Key* key) : ModAccess(builder, var, key), Node(builder.arena) {}
+
 LetRecType::LetRecType(Builder& builder, Scope& scope, const ArrayRef<std::tuple<const Var*, const Node*>>& vars, TypeExpr expr)
     : Node(builder.arena), Type(), LetRec(scope, vars, as_type(expr))
 {}
@@ -189,6 +191,12 @@ bool TopType::equals(const Def* other) const {
 bool TypeApp::equals(const Def* other) const {
     if (auto other_type_app = other->isa<TypeApp>())
         return App::equals(other_type_app);
+    return false;
+}
+
+bool ModTypeAccess::equals(const Def* other) const {
+    if (auto other_mta = other->isa<ModTypeAccess>())
+        return ModAccess::equals(other_mta);
     return false;
 }
 
@@ -545,6 +553,11 @@ void TypeApp::free_variables(FVSet& vars, Seen& seen) const {
     applicand()->free_variables(vars, seen);
     for (auto& arg : args)
        arg->free_variables(vars, seen);
+}
+
+void ModTypeAccess::free_variables(FVSet& vars, Seen& seen) const {
+    mod->free_variables(vars, seen);
+    key->free_variables(vars, seen);
 }
 
 void TypeVar::free_variables(FVSet& vars, Seen& seen) const {

@@ -1886,6 +1886,10 @@ const thorin::Type* TypeApp::convert(Emitter&) const {
     assert(false);
 }
 
+const thorin::Type* ModTypeAccess::convert(Emitter&) const {
+    assert(false);
+}
+
 // A read-only buffer from memory, not performing any copy.
 struct MemBuf : public std::streambuf {
     MemBuf(const std::string& str) {
