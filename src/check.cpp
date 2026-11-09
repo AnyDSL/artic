@@ -3375,12 +3375,8 @@ const tir::Var* OptionDecl::infer(TypeChecker& checker, LetRecBuilder& parent_bu
 
     if (param) {
         auto option_type = checker.infer_type(parent_builder, *param);
-        auto var = parent_builder.type_var(id);
-        parent_builder.tie_var(var);
-        this->var = var;
-        parent_builder.bind(var, option_type);
         checker.exit_decl(this);
-        return var;
+        return option_type;
     }
     else if (has_fields) {
         // for struct-like record options, we actually make a sibling definition next to the enum, not inside it!
@@ -3486,19 +3482,21 @@ const tir::Var* TypeDecl::infer(TypeChecker& checker, LetRecBuilder& builder) {
 
     std::optional<Array<const Var*>> params = this->type_params ? std::make_optional(checker.infer(builder, &*this->type_params)) : std::nullopt;
     auto outer_var = checker.maybe_polymorphic(builder, id, params, NodeKind::Type, [&](auto& builder, auto& self, auto& set_head) -> const Var* {
-        auto var = builder.type_var(id);
-        set_head(var);
+        // auto var = builder.type_var(id);
+        // set_head(var);
         // this->var = self;
         if (aliased_type) {
-            builder.tie_var(var);
+            //builder.tie_var(var);
             auto rhs_type = checker.infer_type(builder, *aliased_type);
-            builder.bind(var, rhs_type);
+            //builder.bind(var, rhs_type);
+            return rhs_type;
         } else {
             assert(enclosing_module);
+            auto var = builder.type_var(id);
             enclosing_module->undefined_sig_members.insert({ checker.infer_key(*this), var });
             enclosing_module->signature_incomplete_module_abs->register_var(var);
+            return var;
         }
-        return var;
     });
 
     if (outer_var->kind() != NodeKind::Type) {
