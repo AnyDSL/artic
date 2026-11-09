@@ -301,6 +301,8 @@ void Module::print(Printer& p) const {
 }
 
 void Constructor::print(Printer& p) const {
+    if (transparent)
+        p << log::keyword_style("transparent") << " ";
     p << log::keyword_style("ctor") << "(";
     print_list(p.top(), ", ", params, [&] (auto& s) {
         s->print_head(p);

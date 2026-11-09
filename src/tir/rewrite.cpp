@@ -240,7 +240,7 @@ const Node* TypeCtor::rewrite(Rewriter& r, Builder& builder) const {
     }
     auto body_builder = LetRecBuilder(ctor_builder, "type_ctor_body");
     Rewriter::FrameGuard body_guard(r, body_builder);
-    return r.unsafe_builder().type_ctor(ctor_builder.scope, params, body_builder.finish_type(r.instantiate_expr(body_builder, body_expr())));
+    return r.unsafe_builder().type_ctor(ctor_builder.scope, transparent, params, body_builder.finish_type(r.instantiate_expr(body_builder, body_expr())));
 }
 
 const Node* ValueCtor::rewrite(Rewriter& r, Builder& builder) const {

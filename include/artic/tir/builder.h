@@ -117,7 +117,7 @@ public:
     const TypeVar* top_type();
     const TypeVar* no_ret_type();
     const TypeVar* type_error();
-    const CtorVar* type_ctor(Scope&, const ArrayRef<const Var*>&, TypeExpr);
+    const CtorVar* type_ctor(Scope&, bool, const ArrayRef<const Var*>&, TypeExpr);
 
     // Values
     const ValueVar* value_var(std::optional<ast::Identifier> id, const TypeVar*);
@@ -207,7 +207,7 @@ public:
 
         const ModTypeAccess* mod_type_access(const ModVar*, const Key*);
         const LetRecType* type_let_rec(const ArrayRef<std::tuple<const Var*, const Node*>>&, TypeExpr);
-        const TypeCtor* type_ctor(Scope&, const ArrayRef<const Var*>&, TypeExpr);
+        const TypeCtor* type_ctor(Scope&, bool, const ArrayRef<const Var*>&, TypeExpr);
         const TypeApp* type_app(const CtorVar*, const ArrayRef<const Var*>&);
 
         const ModSignature* mod_signature(std::unordered_map<const Key*, const SigVar*>&&);

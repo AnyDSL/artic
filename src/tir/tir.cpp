@@ -72,14 +72,14 @@ void Ctor::free_variables(FVSet& vars, Seen& seen) const {
     ctor_sig->free_variables(vars, seen);
 }
 
-Constructor::Constructor(LetRecBuilder& builder, Scope& scope, const ArrayRef<const Var*>& params, const Node* body)
+Constructor::Constructor(LetRecBuilder& builder, Scope& scope, bool transparent, const ArrayRef<const Var*>& params, const Node* body)
 : CtorDef([&]() -> const SigVar* {
     Array<const SigVar*> dom(params.size());
     for (size_t i = 0; i < params.size(); i++) {
         dom[i] = Sig::from_node(builder, params[i], false);
     }
     return builder.ctor_signature(dom, body->kind());
-}()), scope(scope), params(params), body_(body) {
+}()), scope(scope), params(params), body_(body), transparent(transparent) {
     for (size_t i = 0; i < params.size(); i++) {
         assert(scope.is_in_scope(params[i]));
     }
@@ -125,9 +125,33 @@ void CtorVar::free_variables(FVSet& vars, Seen& seen) const {
     Var::free_variables(vars, seen);
 }
 
-App::App(const CtorVar* applicand, const ArrayRef<const Var*>& args)
-    : applicand_(applicand), args(args)
-{}
+struct Specializer : public Rewriter {
+    LetRecBuilder& b;
+    Scope& s;
+
+    FrameGuard root_frame;
+    Specializer(Arena&, Scope& s, LetRecBuilder& b) : Rewriter(b.arena, b.arena), b(b), s(s), root_frame(*this, b) {}
+
+    const Var* lookup(const Var* var) const override {
+        if (!var->binder->is_child_of(&s) && &s != var->binder)
+            return var;
+        return Rewriter::lookup(var);
+    }
+
+    const tir::Node* rewrite(Builder& b, const Def* old) override {
+        return old->rewrite(*this, b);
+    }
+};
+
+App::App(Builder& builder, const CtorVar* applicand, const ArrayRef<const Var*>& args)
+    : applicand_(applicand), args(args) {
+    if (auto ctor = match_ctor_var<Constructor>(builder.scope, applicand)) {
+        if (ctor->transparent) {
+            auto& dst = builder.enclosing_let_rec();
+            applied_ = dst.maybe_schedule(ctor->instantiate_with<Specializer>(dst, args, dst));
+        }
+    }
+}
 
 void App::free_variables(FVSet& vars, Seen& seen) const {
     applicand_->free_variables(vars, seen);

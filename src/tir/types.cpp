@@ -95,11 +95,11 @@ EnumType::EnumType(Arena& arena, const ast::EnumDecl* decl)
 void EnumType::validate() const {}
 
 TypeApp::TypeApp(Builder& builder, const CtorVar* applicand, const ArrayRef<const Var*>& args)
-    : TypeDef(), Node(builder.arena), App(applicand, args)
+    : TypeDef(), Node(builder.arena), App(builder, applicand, args)
 {}
 
-TypeCtor::TypeCtor(Builder& builder, Scope& scope, const ArrayRef<const Var*>& params, TypeExpr body)
-    : Node(builder.arena), Constructor(builder.enclosing_let_rec(), scope, params, as_type(body)) {
+TypeCtor::TypeCtor(Builder& builder, Scope& scope, bool transparent, const ArrayRef<const Var*>& params, TypeExpr body)
+    : Node(builder.arena), Constructor(builder.enclosing_let_rec(), scope, transparent, params, as_type(body)) {
     // assert(signature_->elem_kind == NodeKind::Ctor);
     // assert(signature->dom.size() == params.size());
     for (size_t i = 0; i < params.size(); i++) {
@@ -681,7 +681,16 @@ bool is_subtype(const TypeVar* t, const TypeVar* other) {
                     return true;
             }
         }
+
+        if (type_app->applied()) {
+            if (is_subtype(type_app->applied(), other))
+                return true;
+        }
     }
+
+    if (auto other_type_app = match_type_var<TypeApp>(*other->binder, other))
+        if (is_subtype(t, other_type_app->applied()))
+            return true;
 
     return false;
 }

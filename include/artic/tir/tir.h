@@ -191,6 +191,7 @@ struct CtorDef : public Ctor, virtual public Def {
 
 struct Constructor : public CtorDef, NominalDef {
     Scope& scope;
+    bool transparent;
     Array<const Var*> params;
     mutable const Node* body_;
 
@@ -206,7 +207,7 @@ struct Constructor : public CtorDef, NominalDef {
         return instantiate_into(s, builder, args);
     }
 
-    Constructor(LetRecBuilder&, Scope&, const ArrayRef<const Var*>&, const Node*);
+    Constructor(LetRecBuilder&, Scope&, bool, const ArrayRef<const Var*>&, const Node*);
 
 private:
     const Node* instantiate_into(Rewriter&, Builder&, ArrayRef<const Var*> args) const;
@@ -230,15 +231,16 @@ struct App : public PrimDef {
     Array<const Var*> args;
 
     const CtorVar* applicand() const { return applicand_; };
+    virtual const Var* applied() const { return applied_; }
 
     size_t hash() const override;
     bool equals(const Def* other) const override;
     void print(Printer&) const override;
     void free_variables(FVSet&, Seen&) const override;
 
-    App(const CtorVar*, const ArrayRef<const Var*>&);
+    App(Builder&, const CtorVar*, const ArrayRef<const Var*>&);
 private:
-    mutable const Node* instantiated_ = nullptr;
+    const Var* applied_ = nullptr;
 };
 
 struct Alias : virtual public Node {

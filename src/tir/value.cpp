@@ -124,7 +124,7 @@ const TypeVar* extract_value_app_type(LetRecBuilder& builder, const CtorVar* cto
 }
 
 ValueApp::ValueApp(Builder& builder, const CtorVar* ctor_var, const ArrayRef<const Var*>& args)
-    : Node(builder.arena), App(ctor_var, args), ValueDef(builder.arena, [&]() -> const TypeVar* {
+    : Node(builder.arena), App(builder, ctor_var, args), ValueDef(builder.arena, [&]() -> const TypeVar* {
         return extract_value_app_type(builder.enclosing_let_rec(), ctor_var, args);
         // TypeExtractor replacer(builder.enclosing_let_rec(), ctor->scope, ctor->body()->as<Value>());
         // for (size_t i = 0; i < args.size(); i++) {
@@ -146,7 +146,7 @@ bool ValueApp::equals(const Def* other) const {
 }
 
 ValueCtor::ValueCtor(Builder& builder, Scope& scope, const ArrayRef<const Var*>& params, ValueExpr body)
-    : Node(builder.arena), Constructor(builder.enclosing_let_rec(), scope, params, as_value(body))
+    : Node(builder.arena), Constructor(builder.enclosing_let_rec(), scope, false, params, as_value(body))
 {}
 
 const Value* as_value(const ValueExpr& expr) {

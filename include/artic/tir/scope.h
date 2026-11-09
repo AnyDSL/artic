@@ -64,6 +64,14 @@ const T* match_var(const Scope& scope, const Var* var) {
     return nullptr;
 }
 
+template <typename T = CtorDef>
+const T* match_ctor_var(const Scope& scope, const CtorVar* var) {
+    auto [_, def] = lookup_var(scope, var);
+    if (def)
+        return def->isa<T>();
+    return nullptr;
+}
+
 }
 
 #endif

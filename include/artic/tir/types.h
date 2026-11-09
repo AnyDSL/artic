@@ -490,6 +490,12 @@ struct TypeApp : public TypeDef, public App {
     // const UserType* applied;
     // Array<const Type*> type_args;
 
+    const TypeVar* applied() const override {
+        if (App::applied())
+            return App::applied()->as<TypeVar>();
+        return nullptr;
+    }
+
     void print(Printer&) const override;
     bool equals(const Def*) const override;
     //size_t hash() const override;
@@ -534,7 +540,7 @@ struct TypeCtor : public Constructor {
     void print(Printer&) const override;
     const Node* rewrite(Rewriter&, Builder&) const override;
 
-    TypeCtor(Builder&, Scope&, const ArrayRef<const Var*>&, TypeExpr);
+    TypeCtor(Builder&, Scope&, bool, const ArrayRef<const Var*>&, TypeExpr);
 };
 
 struct LetRecType : public Type, public LetRec {
@@ -578,8 +584,14 @@ std::tuple<const TypeVar*, const TypeDef*> lookup_type_var(const Scope&, const T
 template <typename T = TypeDef>
 const T* match_type_var(const Scope& scope, const TypeVar* var) {
     auto [_, def] = lookup_type_var(scope, var);
-    if (def)
-        return def->isa<T>();
+    if (def) {
+        const T* is_t = def->isa<T>();
+        if (is_t)
+            return is_t;
+        if (auto type_app = def->isa<TypeApp>(); type_app && type_app->applied()) {
+            return match_type_var<T>(scope, type_app->applied());
+        }
+    }
     return nullptr;
 }
 

@@ -122,7 +122,7 @@ public:
     const Function* build_fn(Builder&, const ValueVar* param, const std::function<ValueExpr(AbstractBuilder&)>&);
     const Function* build_fn(Builder&, const std::function<ValueExpr(AbstractBuilder&, const std::function<void(const ValueVar*)>&)>&);
 
-    const Var* maybe_polymorphic(LetRecBuilder&, const ast::Identifier&, std::optional<Array<const Var*>>&, NodeKind, const std::function<const Var*(LetRecBuilder&, const Var*&, const std::function<void(const Var*)>&)>&);
+    const Var* maybe_polymorphic(LetRecBuilder&, bool, const ast::Identifier&, std::optional<Array<const Var*>>&, NodeKind, const std::function<const Var*(LetRecBuilder&, const Var*&, const std::function<void(const Var*)>&)>&);
     Array<const Var*> duplicate_params(Builder&, const ArrayRef<const Var*>&);
 
     template <typename CheckFn, typename Fields>

@@ -381,7 +381,7 @@ bool ModModAccess::equals(const Def* other) const {
 }*/
 
 ModCtor::ModCtor(Builder& builder, Scope& scope, const ArrayRef<const Var*>& params, ModExpr expr)
-    : Node(builder.arena), Constructor(builder.enclosing_let_rec(), scope, params, as_mod(expr)) {
+    : Node(builder.arena), Constructor(builder.enclosing_let_rec(), scope, false, params, as_mod(expr)) {
     // assert(signature_->elem_kind == NodeKind::Ctor);
     // assert(signature->dom.size() == params.size());
     for (size_t i = 0; i < params.size(); i++) {
@@ -400,7 +400,7 @@ ModApp::ModApp(Builder& builder, const CtorVar* applicand, const ArrayRef<const 
     }
     signature_ = ctor_sig->codom;
     return signature_->elem_kind;
-}())*/, Node(builder.arena), App(applicand,args), signature_(extract_mod_app_signature(builder.enclosing_let_rec(), applicand, args)) {}
+}())*/, Node(builder.arena), App(builder, applicand,args), signature_(extract_mod_app_signature(builder.enclosing_let_rec(), applicand, args)) {}
 
 size_t ModApp::hash() const {
     auto h = fnv::Hash().combine(applicand_);
