@@ -14,6 +14,12 @@ struct TypeVar;
 struct Module;
 struct ModCtor;
 
+struct LetRecSig;
+
+using SigExpr = std::variant<const LetRecSig*, const SigVar*>;
+const Sig* as_sig(const SigExpr&);
+SigExpr as_sigexpr(const Sig*);
+
 struct LetRecMod;
 
 using ModExpr = std::variant<const LetRecMod*, const ModVar*>;
@@ -123,6 +129,51 @@ struct CtorSignature : public SigDef, PrimDef {
     //NodeKind element_kind() const override { return NodeKind::Ctor; }
 
     CtorSignature(Builder&, const ArrayRef<const SigVar*>&, NodeKind);
+};
+
+struct SignatureConstructor : public Constructor {
+    void print(Printer&) const override;
+    const SignatureConstructor* rewrite(Rewriter&, Builder&) const override;
+    void free_variables(FVSet&, Seen&) const override;
+
+    const Sig* body() const override {
+        return as_dyn<const Sig*>(Constructor::body());
+    }
+
+    SigExpr body_expr() const {
+        return as_sigexpr(body());
+    }
+
+    SignatureConstructor(Builder&, Scope&, const ArrayRef<const Var*>&, SigExpr);
+};
+
+struct LetRecSig : public Sig, public LetRec {
+    const Sig* body() const override {
+        return as_dyn<const Sig*>(LetRec::body());
+    }
+
+    SigExpr body_expr() const {
+        return as_sigexpr(body());
+    }
+
+    bool equals(const Node* other) const override;
+    const Sig* rewrite(Rewriter&, Builder&) const override;
+
+    void free_variables(FVSet&, Seen&) const override;
+
+    LetRecSig(Builder&, Scope&, const ArrayRef<std::tuple<const Var*, const Node*>>&, SigExpr);
+};
+
+struct IncompleteSignature : public SigDef, NominalDef {
+    const CtorVar* ctor;
+
+    // size_t hash() const override;
+    // bool equals(const Def*) const override;
+    void print(Printer& p) const override;
+    const SigVar* rewrite(Rewriter&, Builder&) const override;
+    void free_variables(FVSet&, Seen&) const override;
+
+    IncompleteSignature(Builder&, const CtorVar*);
 };
 
 struct SigError : public SigDef, public PrimDef {

@@ -563,7 +563,7 @@ struct LetRecType : public Type, public LetRec {
 
     bool equals(const Node* other) const override;
     const Type* rewrite(Rewriter&, Builder&) const override;
-    ;
+
     const thorin::Type* convert_head(Emitter&) const override;
     const thorin::Type* convert(Emitter&) const override;
 

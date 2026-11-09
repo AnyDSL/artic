@@ -664,6 +664,22 @@ const SigVar* Builder::ctor_signature(const ArrayRef<const SigVar*>& dom, NodeKi
     return schedule_sig(unsafe().ctor_signature(dom, codom_kind));
 }
 
+const SignatureConstructor* Builder::Unsafe::sig_ctor(Scope& scope, const ArrayRef<const Var*>& params, SigExpr expr) {
+    return builder.arena.insert<SignatureConstructor>(builder, scope, params, expr);
+}
+
+const CtorVar* Builder::sig_ctor(Scope& scope, const ArrayRef<const Var*>& params, SigExpr expr) {
+    return schedule_ctor(unsafe().sig_ctor(scope, params, expr));
+}
+
+const IncompleteSignature* Builder::Unsafe::incomplete_sig(const CtorVar* var) {
+    return builder.arena.insert<IncompleteSignature>(builder, var);
+}
+
+const SigVar* Builder::incomplete_sig(const CtorVar* var) {
+    return schedule_sig(unsafe().incomplete_sig(var));
+}
+
 LetRecBuilder& Builder::enclosing_let_rec() {
     for (Builder* b = this; b; b = b->parent) {
         if (auto mb = b->isa<LetRecBuilder>()) {
@@ -942,6 +958,10 @@ const ModVar* Builder::maybe_schedule_mod(const Mod* type) {
     return maybe_schedule(type)->as<ModVar>();
 }
 
+const CtorVar* Builder::schedule_ctor(const CtorDef* def, std::optional<ast::Identifier> id) {
+    return schedule(def, id)->as<CtorVar>();
+}
+
 const SigVar* Builder::schedule_sig(const SigDef* node, std::optional<ast::Identifier> id) {
     return schedule(node, id)->as<SigVar>();
 }
@@ -977,6 +997,18 @@ ModExpr LetRecBuilder::finish_module(ModExpr expr) {
     if (contents.empty())
         return expr;
     return unsafe().mod_let_rec(expand_contents(), expr);
+}
+
+const LetRecSig* Builder::Unsafe::sig_let_rec(const ArrayRef<std::tuple<const Var*, const Node*>>& contents, SigExpr expr) {
+    return builder.arena.insert<LetRecSig>(builder, builder.scope, contents, expr);
+}
+
+SigExpr LetRecBuilder::finish_signature(SigExpr expr) {
+    assert(!finished);
+    finished = true;
+    if (contents.empty())
+        return expr;
+    return unsafe().sig_let_rec(expand_contents(), expr);
 }
 
 const LetRecValue* Builder::Unsafe::value_let_rec(const ArrayRef<std::tuple<const Var*, const Node*>>& contents, ValueExpr expr) {

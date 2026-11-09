@@ -339,6 +339,13 @@ ModExpr Rewriter::instantiate_expr(Builder& b, ModExpr old) {
     return as_modexpr(instantiate_var(std::get<const ModVar*>(old)));
 }
 
+SigExpr Rewriter::instantiate_expr(Builder& b, SigExpr old) {
+    if (auto is_letrec = std::get_if<const LetRecSig*>(&old)) {
+        return as_sigexpr((*is_letrec)->rewrite(*this, b));
+    }
+    return as_sigexpr(instantiate_var(std::get<const SigVar*>(old)));
+}
+
 const ValueVar* ValueApp::rewrite(Rewriter& r, Builder& b) const {
     return b.value_app(r.instantiate_var(applicand()), r.instantiate_var_array(args));
 }
@@ -550,6 +557,20 @@ const SigVar* CtorSignature::rewrite(Rewriter& rewriter, Builder& b) const {
         new_dom[i] = rewriter.instantiate_var(dom[i]);
     }
     return b.ctor_signature(new_dom, codom_kind);
+}
+
+const SignatureConstructor* SignatureConstructor::rewrite(Rewriter&, Builder&) const {
+
+}
+
+const SigVar* IncompleteSignature::rewrite(Rewriter&, Builder&) const {
+
+}
+
+const Sig* LetRecSig::rewrite(Rewriter& r, Builder& b) const {
+    LetRecBuilder& builder = *b.as<LetRecBuilder>();
+    r.record_letrec(builder, this);
+    return as_sig(r.instantiate_expr(builder, body_expr()));
 }
 
 }

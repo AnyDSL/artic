@@ -1570,6 +1570,7 @@ struct ModDecl : public NamedDecl {
     mutable const tir::SigVar* sig_var = nullptr;
     mutable const tir::ModVar* mod_var = nullptr;
     mutable tir::LetRecBuilder* infer_decls_in_this_builder = nullptr;
+    mutable tir::LetRecBuilder* build_body_there = nullptr;
 
     mutable tir::AbstractBuilder* signature_incomplete_module_abs = nullptr;
     mutable tir::LetRecBuilder* signature_incomplete_module_letrec = nullptr;

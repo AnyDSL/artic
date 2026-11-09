@@ -383,6 +383,16 @@ void CtorSignature::print(Printer& p) const {
     //p.print(*codom);
 }
 
+void SignatureConstructor::print(Printer& p) const {
+    p << log::keyword_style("sig") << " ";
+    Constructor::print(p);
+}
+
+void IncompleteSignature::print(Printer& p) const {
+    p << log::keyword_style("sig incomplete") << " ";
+    p.print(*ctor);
+}
+
 void ModAccess::print(Printer& p) const {
     p.print(*mod);
     p << " :: ";

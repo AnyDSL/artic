@@ -88,6 +88,8 @@ public:
     const SigVar* value_signature(const TypeVar*);
     const SigVar* type_signature(const TypeVar*);
     const SigVar* ctor_signature(const ArrayRef<const SigVar*>&, NodeKind);
+    const CtorVar* sig_ctor(Scope&, const ArrayRef<const Var*>&, SigExpr);
+    const SigVar* incomplete_sig(const CtorVar*);
     const SigVar* sig_error();
 
     // Modules
@@ -212,6 +214,9 @@ public:
         const ValueSignature* value_signature(const TypeVar*);
         const TypeSignature* type_signature(const TypeVar*);
         const CtorSignature* ctor_signature(const ArrayRef<const SigVar*>&, NodeKind);
+        const SignatureConstructor* sig_ctor(Scope&, const ArrayRef<const Var*>&, SigExpr);
+        const IncompleteSignature* incomplete_sig(const CtorVar*);
+        const LetRecSig* sig_let_rec(const ArrayRef<std::tuple<const Var*, const Node*>>&, SigExpr);
 
         const Value* mod_value_access(const ModVar*, const Key*);
         const LetRecValue* value_let_rec(const ArrayRef<std::tuple<const Var*, const Node*>>&, ValueExpr);
@@ -284,6 +289,7 @@ struct LetRecBuilder : public Builder {
     TypeExpr finish_type(TypeExpr);
     ModExpr finish_module(ModExpr);
     ValueExpr finish_value(ValueExpr);
+    SigExpr finish_signature(SigExpr);
 
 private:
     std::vector<std::tuple<const Var*, const Node*>> expand_contents();

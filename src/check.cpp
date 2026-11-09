@@ -3470,7 +3470,7 @@ const tir::Var* TypeDecl::infer(TypeChecker& checker, LetRecBuilder& builder) {
 }
 
 const tir::Var* ModDecl::infer_head(TypeChecker& checker, LetRecBuilder& parent_builder) {
-    LetRecBuilder* build_body_there = &parent_builder;
+    build_body_there = &parent_builder;
     const CtorVar* ctor_var = nullptr;
     if (type_params) {
         auto type_params = checker.infer(parent_builder, &*this->type_params);
@@ -3554,14 +3554,21 @@ const tir::Var* ModDecl::infer(TypeChecker& checker, LetRecBuilder& builder) {
 
     if (is_sig) {
         auto unbound_mod = infer_decls_in_this_builder->module(std::move(decls), this);
-        ModExpr mod_expr = infer_decls_in_this_builder->finish_module(unbound_mod);
+
+        //ModExpr mod_expr = infer_decls_in_this_builder->finish_module(unbound_mod);
+        SigExpr sig_expr = infer_decls_in_this_builder->finish_signature(unbound_mod->signature());
+
+        //auto incomplete_mod_ctor = infer_decls_in_this_builder->unsafe().mod_ctor(signature_incomplete_module_abs->scope, ctor_vars, mod_expr);
+        auto sig_ctor = infer_decls_in_this_builder->sig_ctor(signature_incomplete_module_abs->scope, ctor_vars, sig_expr);
+
+        //infer_decls_in_this_builder->bind(sig_var, )
+
+        delete signature_incomplete_module_abs;
         delete signature_incomplete_module_letrec;
 
-        auto incomplete_mod_ctor = infer_decls_in_this_builder->unsafe().mod_ctor(signature_incomplete_module_abs->scope, ctor_vars, mod_expr);
-        delete signature_incomplete_module_abs;
-
-        auto imported_sig = Sig::import_sig(*infer_decls_in_this_builder, incomplete_mod_ctor);
-        infer_decls_in_this_builder->bind(sig_var, imported_sig);
+        // auto imported_sig = Sig::import_sig(*infer_decls_in_this_builder, incomplete_mod_ctor);
+        // infer_decls_in_this_builder->bind(sig_var, imported_sig);
+        build_body_there->bind(sig_var, builder.incomplete_sig(sig_ctor));
     } else {
         auto unbound_mod = infer_decls_in_this_builder->module(std::move(decls), this);
         infer_decls_in_this_builder->bind(sig_var, unbound_mod->signature());

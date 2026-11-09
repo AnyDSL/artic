@@ -13,6 +13,20 @@ Module::Module(Builder& builder, std::unordered_map<const Key*, const Var*>&& de
     assert(ms);
 }
 
+const Sig* as_sig(const SigExpr& expr) {
+    if (auto letrec = std::get_if<const LetRecSig*>(&expr)) {
+        return *letrec;
+    }
+    return std::get<const SigVar*>(expr);
+}
+
+SigExpr as_sigexpr(const Sig* sig) {
+    assert(sig);
+    if (auto letrec = artic::isa<const LetRecSig*>(sig))
+        return letrec;
+    return artic::as_dyn<const SigVar*>(sig);
+}
+
 const Mod* as_mod(const ModExpr& expr) {
     if (auto letrec = std::get_if<const LetRecMod*>(&expr)) {
         return *letrec;
@@ -146,6 +160,31 @@ bool SigVar::can_bind(const Scope& scope, const Node* other) const {
     return false;
 }
 
+IncompleteSignature::IncompleteSignature(Builder& builder, const CtorVar* var) : SigDef(), Node(builder.arena), ctor(var) {}
+
+void IncompleteSignature::free_variables(FVSet& vars, Seen& seen) const {
+    ctor->free_variables(vars, seen);
+}
+
+LetRecSig::LetRecSig(Builder& builder, Scope& scope, const ArrayRef<std::tuple<const Var*, const Node*>>& vars, SigExpr expr) : LetRec(scope, vars, as_sig(expr)), Node(builder.arena), Sig() {}
+
+bool LetRecSig::equals(const Node* other) const {
+    if (auto other_lrt = artic::isa<const LetRecSig*>(other)) {
+        return LetRec::equals(other_lrt);
+    }
+    return false;
+}
+
+void LetRecSig::free_variables(FVSet& vars, Seen& seen) const {
+    LetRec::free_variables(vars, seen);
+}
+
+SignatureConstructor::SignatureConstructor(Builder& builder, Scope& scope, const ArrayRef<const Var*>& params, SigExpr expr) : Constructor(builder.enclosing_let_rec(), scope, false, params, as_sig(expr)), Node(builder.arena) {}
+
+void SignatureConstructor::free_variables(FVSet& vars, Seen& seen) const {
+    Constructor::free_variables(vars, seen);
+}
+
 SigError::SigError(Arena& arena) : Node(arena), SigDef(), PrimDef() {}
 
 const SigVar* Sig::from_node(Builder& builder, const Var* node, bool public_interface) {
@@ -217,6 +256,7 @@ const SigVar* Sig::import_sig(LetRecBuilder& dst, const ModCtor* ctor) {
     // }
     return extractor.extract_sig(ctor->body_expr());
 }
+
 const SigVar* extract_mod_app_signature(LetRecBuilder& builder, const CtorVar* ctor_var, const ArrayRef<const Var*>& args) {
     Node::FVSet set;
     set.insert(ctor_var);
