@@ -1842,13 +1842,6 @@ std::optional<Path::Elem::Inferred> Path::infer_path(TypeChecker& checker, Build
             }
         }
 
-        // bool instantiate_immediately = false;
-        // if (auto alias_var = prev->var->isa<AliasVar>()) {
-        //     auto alias_def = resolve_var(*prev->var->binder, alias_var)->as<AliasDef>();
-        //     instantiate_immediately = true;
-        //     prev->var = alias_def->to;
-        // }
-
         if (auto ctor = prev->var->isa<CtorVar>()) {
             auto ctor_sig = resolve_sig_var(b.scope, ctor->ctor_sig)->as<CtorSignature>();
             const size_t type_param_count = ctor_sig->dom.size();
@@ -1877,16 +1870,6 @@ std::optional<Path::Elem::Inferred> Path::infer_path(TypeChecker& checker, Build
                         return std::nullopt;
                     }
                 }
-
-                // if (instantiate_immediately) {
-                //     LetRecBuilder& dst = b.enclosing_let_rec();
-                //     auto ctor_def = resolve_ctor_var(b.scope, ctor)->as<Constructor>();
-                //     auto instantiated = dst.maybe_schedule(ctor_def->instantiate_with<Specializer>(dst, type_args, dst));
-                //     prev = Elem::Inferred {
-                //         .var = instantiated,
-                //     };
-                //     break;
-                // }
 
                 // wrap the previously inferred stuff with a new type application
                 switch (ctor_sig->codom_kind) {
@@ -3480,12 +3463,6 @@ const tir::Var* TypeDecl::infer(TypeChecker& checker, LetRecBuilder& builder) {
         }
     });
 
-    // if (outer_var->kind() != NodeKind::Type) {
-    //     this->var = builder.alias_var(id);
-    //     builder.bind(this->var, builder.unsafe().alias_def(outer_var));
-    // } else {
-    //     this->var = outer_var;
-    // }
     this->var = outer_var;
 
     checker.exit_decl(this);
@@ -3565,8 +3542,6 @@ const tir::Var* ModDecl::infer(TypeChecker& checker, LetRecBuilder& builder) {
         if (auto use = decl->isa<UseDecl>(); use && use->is_alias())
             continue;
         auto var = checker.infer_mod_decl(*decl);
-        if (var->kind() == NodeKind::Alias)
-            continue;
         if (auto named_decl = decl->isa<NamedDecl>()) {
             auto key = checker.infer_key(*named_decl);
             decls.emplace(key, var);

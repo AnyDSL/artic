@@ -21,8 +21,6 @@ std::string Printer::unique_name(const Node& node) {
         prefix = "%";
     if (artic::isa<const SigVar*>(&node))
         prefix = "*";
-    if (artic::isa<const AliasVar*>(&node))
-        prefix = "#";
     if (auto var = artic::isa<const Var*>(&node); var && var->id)
         return prefix + var->id->name + "_" + std::to_string(node.gid);
     return prefix + std::to_string(node.gid);
@@ -244,10 +242,6 @@ void Key::print(Printer& p) const {
 }
 
 void CtorVar::print(Printer& p) const {
-    p << p.unique_name(*this);
-}
-
-void AliasVar::print(Printer& p) const {
     p << p.unique_name(*this);
 }
 
@@ -478,16 +472,6 @@ void CtorVar::print_head(Printer& p) const {
     p << p.unique_name(*this);
     p << " : ";
     p.print(*ctor_sig);
-}
-
-void AliasVar::print_head(Printer& p) const {
-    p << log::keyword_style("alias") << ' ' << log::keyword_style("var") << " ";
-    p << p.unique_name(*this);
-}
-
-void AliasDef::print(Printer& p) const {
-    p << log::keyword_style("alias_def") << ' ' << log::keyword_style("to") << " ";
-    p.print(*to);
 }
 
 void Call::print(Printer& p) const {

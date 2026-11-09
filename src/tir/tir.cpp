@@ -202,14 +202,6 @@ const CtorDef* resolve_ctor_var(const Scope& scope, const CtorVar* var) {
     return resolve_var(scope, var)->as<CtorDef>();
 }
 
-bool AliasVar::can_bind(const Scope& s, const Node* n) const {
-    return true;
-}
-
-void AliasDef::free_variables(FVSet& set, Seen& seen) const {
-    set.emplace(to);
-}
-
 std::tuple<const App*, const Var*, const Scope&> match_app_unapplied(const Scope& scope, const Var* var) {
     if (auto app = match_var<App>(scope, var)) {
         auto ctor = resolve_ctor_var(scope, app->applicand());
