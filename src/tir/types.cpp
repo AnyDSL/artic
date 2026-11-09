@@ -264,32 +264,74 @@ size_t TopType::hash() const {
 
 // Contains ------------------------------------------------------------------------
 
-bool TupleType::contains(const Type* type) const {
-    return
-        type == this ||
-        std::any_of(args.begin(), args.end(), [type] (auto a) {
-            return a->contains(type);
+bool Type::contains_type_error() const {
+    return visit([&](const Type* t) -> bool {
+        if (auto def = artic::isa<const TypeDef*>(t)) {
+            if (def && def->isa<TypeError>())
+                return true;
+        }
+        return false;
+    });
+}
+
+bool Type::visits(const VisitTypeFn& fn, std::unordered_set<const Var*>& seen) const {
+    return fn(this);
+}
+
+bool TypeVar::visits(const VisitTypeFn& fn, std::unordered_set<const Var*>& seen) const {
+    if (seen.contains(this))
+        return false;
+    if (fn(this))
+        return true;
+    seen.insert(this);
+    if (binder) {
+        auto next = lookup_type_var_single(*binder, this);
+        if (next)
+            return next->visits(fn, seen);
+    }
+    return false;
+}
+
+bool TupleType::visits(const VisitTypeFn& fn, std::unordered_set<const Var*>& seen) const {
+    if (fn(this))
+        return true;
+    return std::any_of(args.begin(), args.end(), [&] (auto a) {
+        return a->visits(fn, seen);
+    });
+}
+
+bool ArrayType::visits(const VisitTypeFn& fn, std::unordered_set<const Var*>& seen) const {
+    if (fn(this))
+        return true;
+    return elem->visits(fn, seen);
+}
+
+bool AddrType::visits(const VisitTypeFn& fn, std::unordered_set<const Var*>& seen) const {
+    if (fn(this))
+        return true;
+    return pointee->visits(fn, seen);
+}
+
+bool ImplicitParamType::visits(const VisitTypeFn& fn, std::unordered_set<const Var*>& seen) const {
+    if (fn(this))
+        return true;
+    return underlying->visits(fn, seen);
+}
+
+bool FnType::visits(const VisitTypeFn& fn, std::unordered_set<const Var*>& seen) const {
+    if (fn(this))
+        return true;
+    return dom->visits(fn, seen) || codom->visits(fn, seen);
+}
+
+bool TypeApp::visits(const VisitTypeFn& fn, std::unordered_set<const Var*>& seen) const {
+    if (fn(this))
+        return true;
+    return std::any_of(args.begin(), args.end(), [&] (auto a) {
+            if (auto at = a->template isa<TypeVar>())
+                return at->visits(fn, seen);
+            return false;
         });
-}
-
-bool ArrayType::contains(const Type* type) const {
-    return type == this || elem->contains(type);
-}
-
-bool AddrType::contains(const Type* type) const {
-    return type == this || pointee->contains(type);
-}
-
-bool ImplicitParamType::contains(const Type* type) const {
-    return type == this || underlying->contains(type);
-}
-
-bool FnType::contains(const Type* type) const {
-    return type == this || dom->contains(type) || codom->contains(type);
-}
-
-bool TypeApp::contains(const Type* type) const {
-    assert(false);
     /*return
         type == this ||
         applicand()->contains(type) ||
@@ -298,6 +340,13 @@ bool TypeApp::contains(const Type* type) const {
                 return at->contains(type);
             return false;
         });*/
+}
+
+bool ModTypeAccess::visits(const VisitTypeFn& fn, std::unordered_set<const Var *>& seen) const {
+    if (fn(this))
+        return true;
+    //assert(false);
+    return false;
 }
 
 // Order ---------------------------------------------------------------------------

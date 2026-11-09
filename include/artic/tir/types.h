@@ -71,7 +71,13 @@ struct Type : virtual public Node {
 
     NodeKind kind() const override { return NodeKind::Type; }
 
-    virtual bool contains(const Type* type) const { return this == type; }
+    using VisitTypeFn = std::function<bool(const Type*)>;
+    virtual bool visits(const VisitTypeFn& fn, std::unordered_set<const Var*>& seen) const;
+    bool visit(const VisitTypeFn& fn) const {
+        std::unordered_set<const Var*> seen;
+        return visits(fn, seen);
+    }
+    bool contains_type_error() const;
 
     /// Converts this type to a Thorin type
     // virtual const thorin::Type* convert(Emitter& emitter, LazyEmitDef*) const {
@@ -137,6 +143,7 @@ struct TypeVar final : public Type, public Var {
     const thorin::Type* convert(Emitter&) const override;
     std::string stringify(Emitter&) const override;
 
+    bool visits(const VisitTypeFn& fn, std::unordered_set<const Var*>& seen) const override;
     void variance(const Scope&, TypeVarMap<TypeVariance>&, bool) const override;
     void bounds(Builder&, const Scope&, TypeVarMap<TypeBounds>&, const TypeVar*, const Scope&, bool) const override;
     size_t order(const Scope&, std::unordered_set<const Type*>&) const override;
@@ -181,7 +188,7 @@ struct TupleType : public TypeDef, PrimDef {
     void print(Printer&) const override;
     bool equals(const Def*) const override;
     size_t hash() const override;
-    bool contains(const Type*) const override;
+    bool visits(const VisitTypeFn& fn, std::unordered_set<const Var*>& seen) const override;
     const TypeVar* rewrite(Rewriter&, Builder&) const override;
     void free_variables(FVSet&, Seen&) const override;
 
@@ -207,7 +214,7 @@ struct ArrayType : public TypeDef, PrimDef {
         : TypeDef(), PrimDef(), elem(elem)
     {}
 
-    bool contains(const Type*) const override;
+    bool visits(const VisitTypeFn& fn, std::unordered_set<const Var*>& seen) const override;
     void free_variables(FVSet&, Seen&) const override;
 
     size_t order(const Scope&, std::unordered_set<const Type*>&) const override;
@@ -265,7 +272,7 @@ struct AddrType : public TypeDef, PrimDef {
     size_t hash() const override;
     void free_variables(FVSet&, Seen&) const override;
 
-    bool contains(const Type*) const override;
+    bool visits(const VisitTypeFn& fn, std::unordered_set<const Var*>& seen) const override;
     bool is_compatible_with(const AddrType* other) const;
 
     const thorin::Type* convert(Emitter&) const override;
@@ -310,7 +317,7 @@ struct ImplicitParamType : public TypeDef, PrimDef {
     void print(Printer&) const override;
     bool equals(const Def*) const override;
     size_t hash() const override;
-    bool contains(const Type*) const override;
+    virtual bool visits(const VisitTypeFn& fn, std::unordered_set<const Var*>& seen) const;
     const TypeVar* rewrite(Rewriter&, Builder&) const override;
     void free_variables(FVSet&, Seen&) const override;
 
@@ -335,7 +342,7 @@ struct FnType : public TypeDef, PrimDef {
     void print(Printer&) const override;
     bool equals(const Def*) const override;
     size_t hash() const override;
-    bool contains(const Type*) const override;
+    bool visits(const VisitTypeFn& fn, std::unordered_set<const Var*>& seen) const override;
     const TypeVar* rewrite(Rewriter&, Builder&) const override;
     void free_variables(FVSet&, Seen&) const override;
 
@@ -499,7 +506,7 @@ struct TypeApp : public TypeDef, public App {
     void print(Printer&) const override;
     bool equals(const Def*) const override;
     //size_t hash() const override;
-    bool contains(const Type*) const override;
+    bool visits(const VisitTypeFn& fn, std::unordered_set<const Var*>& seen) const override;
     const TypeVar* rewrite(Rewriter&, Builder&) const override;
     void free_variables(FVSet&, Seen&) const override;
 
@@ -519,6 +526,8 @@ private:
 
 struct ModTypeAccess : public ModAccess, public TypeDef {
     const thorin::Type* convert(Emitter&) const override;
+
+    bool visits(const VisitTypeFn& fn, std::unordered_set<const Var*>& seen) const override;
 
     bool equals(const Def*) const override;
     const TypeVar* rewrite(Rewriter&, Builder&) const override;

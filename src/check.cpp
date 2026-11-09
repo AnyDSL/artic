@@ -682,7 +682,7 @@ ValueVar* TypeChecker::summon_value(const TypeVar*, const artic::Loc& at) {
 // Error messages ------------------------------------------------------------------
 
 bool TypeChecker::should_report_error(const Type* type) {
-    return !type->contains(root_builder->type_error());
+    return !type->contains_type_error();
 }
 
 void TypeChecker::incompatible_types(const Loc& loc, const Type* type, const Type* expected, const std::string_view& what) {
