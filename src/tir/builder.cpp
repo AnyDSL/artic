@@ -206,17 +206,27 @@ const ModVar* Builder::mod_mod_access(const ModVar* src, const Key* key) {
     return maybe_schedule_mod(unsafe().mod_mod_access(src, key));
 }
 
-const Type* Builder::Unsafe::mod_type_access(const ModVar* src, const Key* key) {
-    auto mod = lookup_mod_var(builder.scope, src)->isa<Module>();
-    if (mod) {
-        if (auto found = mod->lookup(key))
-            return artic::as_dyn<const TypeVar*>(found);
-    }
+const ModTypeAccess* Builder::Unsafe::mod_type_access(const ModVar* src, const Key* key) {
     assert(false);
     //return builder.arena.insert<ModTypeAccess>(builder, src, key);
 }
 
 const TypeVar* Builder::mod_type_access(const ModVar* src, const Key* key) {
+    auto mod = lookup_mod_var(scope, src)->isa<Module>();
+    if (mod) {
+        if (auto found = mod->lookup(key))
+            return artic::as_dyn<const TypeVar*>(found);
+    }
+    if (auto known_mod_sig = match_sig_var<ModSignature>(scope, src->signature())) {
+        auto member = known_mod_sig->lookup(key);
+        assert(member);
+        if (auto sig_type = match_sig_var<TypeSignature>(scope, member)) {
+            if (sig_type->type) {
+                assert(scope.is_in_scope(sig_type->type));
+                return sig_type->type;
+            }
+        }
+    }
     return maybe_schedule_type(unsafe().mod_type_access(src, key));
 }
 

@@ -205,7 +205,7 @@ public:
         const Mod* mod_mod_access(const ModVar*, const Key*);
         const LetRecMod* mod_let_rec(const ArrayRef<std::tuple<const Var*, const Node*>>&, ModExpr);
 
-        const Type* mod_type_access(const ModVar*, const Key*);
+        const ModTypeAccess* mod_type_access(const ModVar*, const Key*);
         const LetRecType* type_let_rec(const ArrayRef<std::tuple<const Var*, const Node*>>&, TypeExpr);
         const TypeCtor* type_ctor(Scope&, const ArrayRef<const Var*>&, TypeExpr);
         const TypeApp* type_app(const CtorVar*, const ArrayRef<const Var*>&);
