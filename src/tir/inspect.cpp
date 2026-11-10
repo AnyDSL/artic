@@ -28,6 +28,13 @@ const Def* resolve_var(const Scope& scope, const Var* var) {
 // Constructors
 // ---------------------------------------------------------------------------------------------------------------------
 
+const CtorDef* lookup_ctor_var(const Scope& scope, const CtorVar* var) {
+    auto [_, found] = lookup_var(scope, var);
+    if (found)
+        return found->as<CtorDef>();
+    return nullptr;
+}
+
 const CtorDef* resolve_ctor_var(const Scope& scope, const CtorVar* var) {
     return resolve_var(scope, var)->as<CtorDef>();
 }
