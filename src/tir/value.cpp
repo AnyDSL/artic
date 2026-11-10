@@ -600,9 +600,10 @@ Builtin::Builtin(Builder& builder, Tag tag, const ArrayRef<const Var*>& args) : 
         case Tag::Compare: {
             auto t = args[0]->as<TypeVar>();
             return builder.fn_type(builder.tuple_type(Array { builder.ptr_type(t, false, 0), builder.ptr_type(t, false, 0) }), builder.bool_type());
-            break;
         }
     }
+    assert(false && "unhandled builtin");
+    return nullptr;
 }()), Node(builder.arena), tag(tag), args(args) {}
 
 /*size_t Builtin::hash() const {

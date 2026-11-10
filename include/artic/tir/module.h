@@ -171,7 +171,7 @@ struct IncompleteSignature : public SigDef, NominalDef {
     // size_t hash() const override;
     // bool equals(const Def*) const override;
     void print(Printer& p) const override;
-    const SigVar* rewrite(Rewriter&, Builder&) const override;
+    const IncompleteSignature* rewrite(Rewriter&, Builder&) const override;
     void free_variables(FVSet&, Seen&) const override;
 
     IncompleteSignature(Builder&, const CtorVar*);

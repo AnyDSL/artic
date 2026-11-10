@@ -559,12 +559,21 @@ const SigVar* CtorSignature::rewrite(Rewriter& rewriter, Builder& b) const {
     return b.ctor_signature(new_dom, codom_kind);
 }
 
-const SignatureConstructor* SignatureConstructor::rewrite(Rewriter&, Builder&) const {
-
+const SignatureConstructor* SignatureConstructor::rewrite(Rewriter& r, Builder& b) const {
+    AbstractBuilder ctor_builder(b, "sig_ctor_abs");
+    Rewriter::FrameGuard ctor_guard(r, ctor_builder);
+    Array<const Var*> params(this->params.size());
+    for (size_t i = 0; i < params.size(); i++) {
+        r.frame().insert(this->params[i], params[i] = r.rebuild_var(b, this->params[i]));
+        ctor_builder.register_var(params[i]);
+    }
+    auto body_builder = LetRecBuilder(ctor_builder, "sig_ctor_body");
+    Rewriter::FrameGuard body_guard(r, body_builder);
+    return r.unsafe_builder().sig_ctor(ctor_builder.scope, params, body_builder.finish_signature(r.instantiate_expr(body_builder, body_expr())));
 }
 
-const SigVar* IncompleteSignature::rewrite(Rewriter&, Builder&) const {
-
+const IncompleteSignature* IncompleteSignature::rewrite(Rewriter& r, Builder& b) const {
+    return b.unsafe().incomplete_sig(r.instantiate_var(ctor));
 }
 
 const Sig* LetRecSig::rewrite(Rewriter& r, Builder& b) const {
