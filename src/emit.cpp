@@ -1,6 +1,6 @@
 #include "artic/emit.h"
-#include "artic/tir/types.h"
-#include "artic/tir/builder.h"
+#include "artic/tir/type.h"
+#include "artic/tir/inspect.h"
 #include "artic/tir/passes.h"
 #include "artic/ast.h"
 #include "artic/print.h"

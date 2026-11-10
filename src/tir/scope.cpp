@@ -1,7 +1,7 @@
 #include "artic/tir/scope.h"
 
-#include "artic/tir/values.h"
-#include "artic/tir/types.h"
+#include "artic/tir/value.h"
+#include "artic/tir/type.h"
 #include "artic/tir/module.h"
 
 namespace artic::tir {
@@ -117,24 +117,6 @@ int Scope::depth() const {
         s = s->parent;
     }
     return depth;
-}
-
-std::tuple<const Var*, const Def*> lookup_var(const Scope& scope, const Var* var) {
-    while (true) {
-        auto resolved = scope.lookup_var_single(var);
-        if (!resolved)
-            return { var, nullptr };
-        if (auto another_var = artic::isa<const Var*>(resolved))
-            var = another_var;
-        else
-            return { var, artic::as_dyn<const Def*>(resolved) };
-    }
-}
-
-const Def* resolve_var(const Scope& scope, const Var* var) {
-    auto [_, def] = lookup_var(scope, var);
-    assert(def);
-    return def;
 }
 
 }

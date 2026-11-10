@@ -1,11 +1,12 @@
 #include <typeinfo>
 #include <algorithm>
 
-#include "artic/tir/types.h"
+#include "artic/tir/type.h"
 #include "artic/tir/builder.h"
 #include "artic/tir/scope.h"
 #include "artic/tir/module.h"
 #include "artic/tir/rewrite.h"
+#include "artic/tir/inspect.h"
 
 namespace artic {
 
@@ -967,42 +968,6 @@ std::pair<const RefType*, const TypeVar*> remove_ref(const Scope& scope, const T
     if (auto ref_type = match_type_var<RefType>(scope, type))
         return std::make_pair(ref_type, ref_type->pointee);
     return std::make_pair(nullptr, type);
-}
-
-const Type* lookup_type_var_single(const Scope& scope, const TypeVar* var) {
-    auto found = scope.lookup_var_single(var);
-    if (found)
-        return artic::as_dyn<const Type*>(found);
-    return nullptr;
-}
-
-std::tuple<const TypeVar*, const TypeDef*> lookup_type_var(const Scope& scope, const TypeVar* var) {
-    auto [var2, found] = lookup_var(scope, var);
-    if (found)
-        return { var2->as<TypeVar>(), found->isa<TypeDef>() };
-    return { var2->as<TypeVar>(), nullptr };
-}
-
-const TypeDef* resolve_type_var(const Scope& scope, const TypeVar* var) {
-    return resolve_var(scope, var)->as<TypeDef>();
-}
-
-std::tuple<const TypeVar*, const Scope&> enter_type_expr_generic(const Scope& scope, TypeExpr expr) {
-    if (auto is_letrec = std::get_if<const LetRecType*>(&expr)) {
-        auto letrec = *is_letrec;
-        return enter_type_expr_generic(letrec->scope, letrec->body_expr());
-    }
-    return { std::get<const TypeVar*>(expr), scope };
-}
-
-std::tuple<const TypeApp*, const TypeVar*, const Scope&> match_type_app_unapplied_generic(const Scope& scope, const TypeVar* var) {
-    auto [app, body, body_scope] = match_app_unapplied(scope, var);
-    if (app) {
-        auto type_app = app->as<TypeApp>();
-        auto [type_var, def_scope] = enter_type_expr_generic(body_scope, as_typeexpr(artic::as_dyn<const TypeVar*>(body)));
-        return { type_app, type_var, def_scope };
-    }
-    return { nullptr, var, scope };
 }
 
 } // namespace tir

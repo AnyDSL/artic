@@ -1,6 +1,7 @@
+#include "artic/tir/type.h"
 #include "artic/tir/passes.h"
 #include "artic/tir/rewrite.h"
-#include "artic/tir/rewrite.h"
+#include "artic/tir/inspect.h"
 
 namespace artic::tir {
 

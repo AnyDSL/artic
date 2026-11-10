@@ -2,6 +2,7 @@
 #define ARTIC_TIR_MODULE_H
 
 #include "artic/tir/tir.h"
+#include "artic/tir/constructor.h"
 
 namespace artic::tir {
 
@@ -339,17 +340,6 @@ struct ModError : public ModDef, PrimDef {
 
     ModError(Builder&);
 };
-
-const ModDef* lookup_mod_var(const Scope&, const ModVar*);
-const ModDef* resolve_mod_var(const Scope&, const ModVar*);
-
-template <typename T = ModDef>
-const T* match_mod_var(const Scope& scope, const ModVar* var) {
-    auto def = lookup_mod_var(scope, var);
-    if (def)
-        return def->isa<T>();
-    return nullptr;
-}
 
 }
 

@@ -1,8 +1,8 @@
 #include "artic/tir/rewrite.h"
 
 #include "artic/tir/scope.h"
-#include "artic/tir/types.h"
-#include "artic/tir/values.h"
+#include "artic/tir/type.h"
+#include "artic/tir/value.h"
 
 namespace artic {
 

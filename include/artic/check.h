@@ -5,7 +5,7 @@
 #include <optional>
 
 #include "artic/ast.h"
-#include "artic/tir/types.h"
+#include "artic/tir/type.h"
 #include "artic/tir/builder.h"
 #include "artic/tir/passes.h"
 #include "artic/log.h"

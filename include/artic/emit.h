@@ -12,8 +12,8 @@
 #include "artic/hash.h"
 
 #include "tir/tir.h"
-#include "tir/types.h"
-#include "tir/values.h"
+#include "tir/type.h"
+#include "tir/value.h"
 #include "tir/module.h"
 #include "tir/passes.h"
 

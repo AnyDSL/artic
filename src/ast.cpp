@@ -2,8 +2,9 @@
 #include <algorithm>
 
 #include "artic/ast.h"
-#include "artic/tir/types.h"
-#include "artic/tir/values.h"
+#include "artic/tir/type.h"
+#include "artic/tir/value.h"
+#include "artic/tir/inspect.h"
 
 namespace artic::ast {
 

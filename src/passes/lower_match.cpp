@@ -1,8 +1,7 @@
 #include "artic/tir/passes.h"
 #include "artic/tir/rewrite.h"
+#include "artic/tir/inspect.h"
 #include "artic/tir/print.h"
-
-#include "artic/arena.h"
 
 namespace artic::tir {
 

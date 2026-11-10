@@ -2,6 +2,7 @@
 
 #include "artic/tir/rewrite.h"
 #include "artic/tir/scope.h"
+#include "artic/tir/inspect.h"
 
 namespace artic::tir {
 

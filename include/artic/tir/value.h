@@ -1,7 +1,8 @@
 #ifndef ARTIC_TIR_VALUES_H
 #define ARTIC_TIR_VALUES_H
 
-#include "artic/tir/types.h"
+#include "artic/tir/type.h"
+#include "artic/tir/constructor.h"
 
 #include "thorin/continuation.h"
 
@@ -726,17 +727,6 @@ struct Control : public ValueDef, NominalDef {
 
     Control(Builder&, const Function*);
 };
-
-const ValueDef* lookup_value_var(const Scope&, const ValueVar*);
-const ValueDef* resolve_value_var(const Scope&, const ValueVar*);
-
-template <typename T = ValueDef>
-const T* match_value_var(const Scope& scope, const ValueVar* var) {
-    auto def = lookup_value_var(scope, var);
-    if (def)
-        return def->isa<T>();
-    return nullptr;
-}
 
 }
 

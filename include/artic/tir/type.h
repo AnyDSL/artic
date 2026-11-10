@@ -1,18 +1,17 @@
 #ifndef ARTIC_TYPES_H
 #define ARTIC_TYPES_H
 
-#include <cstddef>
-#include <optional>
-#include <string_view>
-#include <ostream>
+#include "artic/tir/tir.h"
+#include "artic/tir/constructor.h"
+#include "artic/tir/module.h"
 
 #include "artic/cast.h"
 #include "artic/ast.h"
 #include "artic/array.h"
 #include "artic/hash.h"
 
-#include "artic/tir/tir.h"
-#include "artic/tir/module.h"
+#include <optional>
+#include <string_view>
 
 namespace thorin {
 
@@ -586,46 +585,6 @@ bool is_unit_type(const TypeDef*);
 bool is_unit_type(const TypeVar*);
 inline bool is_bool_type(const TypeDef* type) { return is_prim_type(type, ast::PrimType::Bool); }
 inline bool is_bool_type(const TypeVar* type) { return is_prim_type(type, ast::PrimType::Bool); }
-
-const Type* lookup_type_var_single(const Scope&, const TypeVar*);
-std::tuple<const TypeVar*, const TypeDef*> lookup_type_var(const Scope&, const TypeVar*);
-
-template <typename T = TypeDef>
-const T* match_type_var(const Scope& scope, const TypeVar* var) {
-    auto [_, def] = lookup_type_var(scope, var);
-    if (def) {
-        const T* is_t = def->isa<T>();
-        if (is_t)
-            return is_t;
-        if (auto type_app = def->isa<TypeApp>(); type_app && type_app->applied()) {
-            return match_type_var<T>(scope, type_app->applied());
-        }
-    }
-    return nullptr;
-}
-
-const TypeDef* resolve_type_var(const Scope&, const TypeVar*);
-
-std::tuple<const TypeVar*, const Scope&> enter_type_expr_generic(const Scope&, TypeExpr);
-
-template <typename T = TypeDef>
-std::tuple<const T*, const TypeVar*, const Scope&> match_type_expr(const Scope& s, TypeExpr expr) {
-    auto [var1, scope] = enter_type_expr_generic(s, expr);
-    auto [var, def] = lookup_type_var(scope, var1);
-    if (def) {
-        if (auto t = def->isa<T>())
-            return { t, var, scope };
-    }
-    return { nullptr, var, scope };
-}
-
-std::tuple<const TypeApp*, const TypeVar*, const Scope&> match_type_app_unapplied_generic(const Scope&, const TypeVar*);
-
-template <typename T = Type>
-std::tuple<const TypeApp*, const T*, const Scope&> match_type_app_unapplied(const Scope& scope, const TypeVar* type) {
-    auto [app, t, s] = match_type_app_unapplied_generic(scope, type);
-    return { app, match_type_var<T>(s, t), s };
-}
 
 } // namespace tir
 

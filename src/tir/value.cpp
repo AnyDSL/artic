@@ -1,7 +1,6 @@
-#include "artic/tir/values.h"
+#include "artic/tir/value.h"
+#include "artic/tir/inspect.h"
 #include "artic/tir/builder.h"
-#include "artic/tir/scope.h"
-#include "artic/tir/module.h"
 #include "artic/tir/rewrite.h"
 
 #include "artic/hash.h"
@@ -905,17 +904,6 @@ void Switch::free_variables(FVSet& vars, Seen& seen) const {
 void Control::free_variables(FVSet& vars, Seen& seen) const {
     type()->free_variables(vars, seen);
     body->free_variables(vars, seen);
-}
-
-const ValueDef* lookup_value_var(const Scope& scope, const ValueVar* var) {
-    auto [_, def] = lookup_var(scope, var);
-    if (def)
-        return def->as<ValueDef>();
-    return nullptr;
-}
-
-const ValueDef* resolve_value_var(const Scope& scope, const ValueVar* var) {
-    return resolve_var(scope, var)->as<ValueDef>();
 }
 
 }

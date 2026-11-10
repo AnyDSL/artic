@@ -13,10 +13,12 @@ add_library(libartic
     ../include/artic/symbol.h
     ../include/artic/token.h
     ../include/artic/tir/tir.h
+    ../include/artic/tir/constructor.h
     ../include/artic/tir/builder.h
-    ../include/artic/tir/types.h
-    ../include/artic/tir/values.h
+    ../include/artic/tir/type.h
+    ../include/artic/tir/value.h
     ../include/artic/tir/module.h
+    ../include/artic/tir/inspect.h
     ../include/artic/tir/scope.h
     ../include/artic/tir/rewrite.h
     ../include/artic/tir/passes.h
@@ -30,11 +32,13 @@ add_library(libartic
     parser.cpp
     print.cpp
     tir/tir.cpp
+    tir/constructor.cpp
     tir/print.cpp
     tir/rewrite.cpp
     tir/value.cpp
-    tir/types.cpp
+    tir/type.cpp
     tir/module.cpp
+    tir/inspect.cpp
     tir/scope.cpp
     tir/builder.cpp
     passes/lower_match.cpp

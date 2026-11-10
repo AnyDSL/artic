@@ -4,6 +4,7 @@
 #include "artic/tir/builder.h"
 #include "artic/tir/scope.h"
 #include "artic/tir/rewrite.h"
+#include "artic/tir/inspect.h"
 
 namespace artic::tir {
 
@@ -492,17 +493,6 @@ bool LetRecMod::equals(const Node* other) const {
         return LetRec::equals(other_lrm);
     }
     return false;
-}
-
-const ModDef* lookup_mod_var(const Scope& scope, const ModVar* var) {
-    auto [_, found] = lookup_var(scope, var);
-    if (found)
-        return found->as<ModDef>();
-    return nullptr;
-}
-
-const ModDef* resolve_mod_var(const Scope& scope, const ModVar* var) {
-    return resolve_var(scope, var)->as<ModDef>();
 }
 
 // Free variables ------------------------------------------------------------------
