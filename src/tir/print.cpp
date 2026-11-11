@@ -393,6 +393,11 @@ void IncompleteSignature::print(Printer& p) const {
     p.print(*ctor);
 }
 
+void SigApp::print(Printer& p) const {
+    p << log::keyword_style("sig") << " ";
+    App::print(p);
+}
+
 void ModAccess::print(Printer& p) const {
     p.print(*mod);
     p << " :: ";

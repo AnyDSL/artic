@@ -27,6 +27,8 @@ const T* match_var(const Scope& scope, const Var* var) {
     return nullptr;
 }
 
+std::tuple<const SigVar*, const Scope&> enter_sig_expr_generic(const Scope&, SigExpr);
+
 // ---------------------------------------------------------------------------------------------------------------------
 // Constructors
 // ---------------------------------------------------------------------------------------------------------------------

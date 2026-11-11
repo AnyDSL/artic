@@ -167,6 +167,8 @@ void IncompleteSignature::free_variables(FVSet& vars, Seen& seen) const {
     ctor->free_variables(vars, seen);
 }
 
+SigApp::SigApp(Builder& builder, const CtorVar* applicand, const ArrayRef<const Var*>& args) : App(builder, applicand, args), SigDef(), Node(builder.arena) {}
+
 LetRecSig::LetRecSig(Builder& builder, Scope& scope, const ArrayRef<std::tuple<const Var*, const Node*>>& vars, SigExpr expr) : LetRec(scope, vars, as_sig(expr)), Node(builder.arena), Sig() {}
 
 bool LetRecSig::equals(const Node* other) const {
@@ -293,16 +295,85 @@ bool SigVar::is_sub(const SigVar* other) const {
     return signature_implements(this, other);
 }
 
-bool signature_implements(const SigVar* s, const SigVar* other, TypeChecker* diagnose) {
+using UnifyMap = std::unordered_map<const Var*, const Var*>;
+
+/*template <typename T = SigDef>
+std::tuple<const T*,  match_sig_var_collect_unbound(const Scope& scope, const SigVar* var) {
+    auto def = lookup_sig_var(scope, var);
+    if (def)
+        return def->isa<T>();
+    return nullptr;
+}*/
+
+struct UnifyFrame {
+    const SignatureConstructor* ctor;
+    Array<const Var*> unified;
+};
+
+struct UnifyState {
+    Builder& builder;
+    std::vector<UnifyFrame*> frames;
+};
+
+bool unify_type_variables(const TypeVar* sub, const TypeVar* super, UnifyState* us) {
+    if (sub->subtype(super))
+        return true;
+
+    auto [other_var, def] = lookup_type_var(*super->binder, super);
+    if (us) {
+        for (auto& frame : us->frames) {
+            for (size_t i = 0; i < frame->ctor->params.size(); i++) {
+                auto param = frame->ctor->params[i];
+                if (param == other_var) {
+                    if (!frame->unified[i]) {
+                        frame->unified[i] = sub;
+                        return true;
+                    } else if (sub->subtype(frame->unified[i]->as<TypeVar>())) {
+                        return true;
+                    } else {
+                        return false;
+                    }
+                }
+            }
+        }
+    }
+    return false;
+}
+
+bool unify_signatures_(const SigVar*& s, const SigVar*& other, UnifyState* us) {
     auto [s_var, t_def] = lookup_var(*s->binder, s);
     auto [o_var, o_def] = lookup_var(*other->binder, other);
 
     if (s_var == o_var)
         return true;
 
+    if (auto incomplete = match_sig_var<IncompleteSignature>(*other->binder, other); incomplete && us) {
+        auto ctor = match_ctor_var<SignatureConstructor>(*incomplete->ctor->binder, incomplete->ctor);
+        assert(ctor);
+        auto [body, body_s] = ctor->peek_body();
+        auto body_sig = body->as<SigVar>();
+        UnifyFrame frame {
+            .ctor = ctor,
+            .unified = Array<const Var*>(ctor->params.size()),
+        };
+        for (size_t i = 0; i < ctor->params.size(); i++) {
+            frame.unified[i] = nullptr;
+        }
+        us->frames.push_back(&frame);
+        auto unified = unify_signatures_(s, body_sig, us);
+        us->frames.pop_back();
+        if (!unified)
+            return false;
+        for (size_t i = 0; i < ctor->params.size(); i++) {
+            assert(frame.unified[i] && "unification failed");
+        }
+        other = us->builder.sig_app(incomplete->ctor, frame.unified);
+        return true;
+    }
+
     if (auto vs = match_sig_var<ValueSignature>(*s->binder, s)) {
         if (auto other_vs = match_sig_var<ValueSignature>(*other->binder, other)) {
-            return vs->value_type->subtype(other_vs->value_type);
+            return unify_type_variables(vs->value_type, other_vs->value_type, us);
         }
     } else if (auto ts = match_sig_var<TypeSignature>(*s->binder, s)) {
         if (auto other_ts = match_sig_var<TypeSignature>(*other->binder, other)) {
@@ -310,18 +381,18 @@ bool signature_implements(const SigVar* s, const SigVar* other, TypeChecker* dia
                 return true;
             if (!ts->type)
                 return false;
-            return ts->type->subtype(other_ts->type);
+            return unify_type_variables(ts->type, other_ts->type, us);
         }
     } else if (auto ms = match_sig_var<ModSignature>(*s->binder, s)) {
         if (auto other_ms = match_sig_var<ModSignature>(*other->binder, other)) {
             for (auto [key, super_elem] : other_ms->elems) {
                 auto sig = ms->lookup(key);
                 if (!sig) {
-                    if (diagnose) diagnose->note("missing member '{}'", key->name);
+                    // if (diagnose) diagnose->note("missing member '{}'", key->name);
                     return false;
                 }
                 // and we must fit their types
-                if (!sig->is_sub(super_elem))
+                if (!unify_signatures_(sig, super_elem, us))
                     return false;
             }
             return true;
@@ -342,6 +413,21 @@ bool signature_implements(const SigVar* s, const SigVar* other, TypeChecker* dia
     }
 
     return false;
+}
+
+bool signature_implements(const SigVar* s, const SigVar* other) {
+    return unify_signatures_(s, other, nullptr);
+}
+
+bool unify_signatures(Builder& b, const SigVar*& s, const SigVar*& other) {
+    UnifyState us {
+        .builder = b,
+    };
+    return unify_signatures_(s, other, &us);
+}
+
+bool can_unify_signatures(Builder& b, const SigVar* s, const SigVar* other) {
+    return unify_signatures(b, s, other);
 }
 
 const SigVar* Module::signature() const {

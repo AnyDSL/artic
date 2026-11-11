@@ -54,7 +54,9 @@ struct Sig : virtual Node {
     static const SigVar* import_sig(LetRecBuilder&, const ModCtor*);
 };
 
-bool signature_implements(const SigVar*, const SigVar*, TypeChecker* = nullptr);
+bool signature_implements(const SigVar*, const SigVar*);
+bool unify_signatures(Builder&, const SigVar*&, const SigVar*&);
+bool can_unify_signatures(Builder&, const SigVar*, const SigVar*);
 
 struct SigVar : public Sig, public Var {
     void print_head(Printer&) const override;
@@ -175,6 +177,13 @@ struct IncompleteSignature : public SigDef, NominalDef {
     void free_variables(FVSet&, Seen&) const override;
 
     IncompleteSignature(Builder&, const CtorVar*);
+};
+
+struct SigApp : public SigDef, App {
+    void print(Printer& p) const override;
+    const Var* rewrite(Rewriter&, Builder&) const override;
+
+    SigApp(Builder&, const CtorVar*, const ArrayRef<const Var*>&);
 };
 
 struct SigError : public SigDef, public PrimDef {

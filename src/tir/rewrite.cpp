@@ -576,6 +576,10 @@ const IncompleteSignature* IncompleteSignature::rewrite(Rewriter& r, Builder& b)
     return b.unsafe().incomplete_sig(r.instantiate_var(ctor));
 }
 
+const Var* SigApp::rewrite(Rewriter& r, Builder& b) const {
+    return b.sig_app(r.instantiate_var(applicand()), r.instantiate_var_array(args));
+}
+
 const Sig* LetRecSig::rewrite(Rewriter& r, Builder& b) const {
     LetRecBuilder& builder = *b.as<LetRecBuilder>();
     r.record_letrec(builder, this);

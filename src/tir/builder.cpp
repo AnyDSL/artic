@@ -681,6 +681,14 @@ const SigVar* Builder::incomplete_sig(const CtorVar* var) {
     return schedule_sig(unsafe().incomplete_sig(var));
 }
 
+const SigApp* Builder::Unsafe::sig_app(const CtorVar* applicand, const ArrayRef<const Var*>& args) {
+    return builder.arena.insert<SigApp>(builder, applicand, args);
+}
+
+const SigVar* Builder::sig_app(const CtorVar* applicand, const ArrayRef<const Var*>& args) {
+    return schedule_sig(unsafe().sig_app(applicand, args));
+}
+
 LetRecBuilder& Builder::enclosing_let_rec() {
     for (Builder* b = this; b; b = b->parent) {
         if (auto mb = b->isa<LetRecBuilder>()) {

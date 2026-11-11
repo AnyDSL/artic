@@ -3575,9 +3575,9 @@ const tir::Var* ModDecl::infer(TypeChecker& checker, LetRecBuilder& builder) {
 
         for (size_t i = 0; i < must_implement.size(); i++) {
             auto must_impl = must_implement[i];
-            if (!signature_implements(sig_var, must_impl)) {
+            if (!can_unify_signatures(*infer_decls_in_this_builder, sig_var, must_impl)) {
                 checker.error(loc, "module '{}' does not implement signature '{}'", id.name, implements->signatures[i]);
-                signature_implements(sig_var, must_impl, &checker);
+                // signature_implements(sig_var, must_impl);
             }
         }
 

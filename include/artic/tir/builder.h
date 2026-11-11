@@ -90,6 +90,7 @@ public:
     const SigVar* ctor_signature(const ArrayRef<const SigVar*>&, NodeKind);
     const CtorVar* sig_ctor(Scope&, const ArrayRef<const Var*>&, SigExpr);
     const SigVar* incomplete_sig(const CtorVar*);
+    const SigVar* sig_app(const CtorVar*, const ArrayRef<const Var*>&);
     const SigVar* sig_error();
 
     // Modules
@@ -216,6 +217,7 @@ public:
         const CtorSignature* ctor_signature(const ArrayRef<const SigVar*>&, NodeKind);
         const SignatureConstructor* sig_ctor(Scope&, const ArrayRef<const Var*>&, SigExpr);
         const IncompleteSignature* incomplete_sig(const CtorVar*);
+        const SigApp* sig_app(const CtorVar*, const ArrayRef<const Var*>&);
         const LetRecSig* sig_let_rec(const ArrayRef<std::tuple<const Var*, const Node*>>&, SigExpr);
 
         const Value* mod_value_access(const ModVar*, const Key*);
