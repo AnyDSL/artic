@@ -5,6 +5,7 @@
 #include "artic/tir/scope.h"
 #include "artic/tir/module.h"
 #include "artic/tir/inspect.h"
+#include "artic/tir/unify.h"
 
 namespace artic {
 
@@ -792,7 +793,7 @@ void TypeChecker::unsized_type(const Loc& loc, const Type* type) {
 // Helpers -------------------------------------------------------------------------
 
 const TypeVar* TypeChecker::expect(const Loc& loc, const TypeVar* type, const TypeVar* expected) {
-    if (!type->subtype(expected)) {
+    if (!is_subtype(type, expected)) {
         incompatible_types(loc, type, expected);
         return root_builder->type_error();
     }
@@ -868,7 +869,7 @@ const ValueVar* TypeChecker::coerce(ExprBuilder& expr_builder, ast::Expr* expr, 
 
     const ValueVar*& tir = expr->value;
     if (tir->type() != expected) {
-        if (tir->type()->subtype(expected)) {
+        if (is_subtype(tir->type(), expected)) {
             tir = expr_builder.implicit_cast(tir, expected);
         } else {
             incompatible_types(expr->loc, tir->type(), expected);
@@ -909,7 +910,7 @@ const TypeVar* TypeChecker::try_coerce(ExprBuilder& expr_builder, const Scope& s
 const TypeVar* TypeChecker::join(Builder& b, Ptr<ast::Expr>& left, Ptr<ast::Expr>& right, ExprBuilder& left_builder, ExprBuilder& right_builder) {
     auto left_type  = deref(left_builder, left)->type();
     auto right_type = deref(right_builder, right)->type();
-    auto type_var = left_type->join(b, right_type);
+    auto type_var = join_types(b, left_type, right_type);
     if (match_type_var<TopType>(b.scope, type_var)) {
         incompatible_types(right->loc, right_type, left_type);
         return b.type_error();
@@ -1216,7 +1217,7 @@ const tir::ValueVar* TypeChecker::check(Builder& b, const Loc& loc, const Litera
         return b.typed_literal(lit, expected);
     } else if (lit.is_string()) {
         auto typed_lit = infer(b, loc, lit);
-        if (!typed_lit->type()->subtype(expected)) {
+        if (!is_subtype(typed_lit->type(), expected)) {
             incompatible_type(loc, "string literal", expected);
             return b.error_value(expected);
         }
@@ -1468,8 +1469,8 @@ bool TypeChecker::try_infer_type_args(
         // Check that the provided arguments are compatible with the computed bounds
         if (args[index]) {
             if (auto type_arg = args[index]->isa<TypeVar>()) {
-                if (!type_arg->subtype(bound.second.upper) ||
-                    !bound.second.lower->subtype(type_arg)) {
+                if (!is_subtype(type_arg, bound.second.upper) ||
+                    !is_subtype(bound.second.lower, type_arg)) {
                     if (diagnose_failure_as_error)
                         invalid_constraint(loc, bound.first, type_arg, bound.second.lower, bound.second.upper);
                     return false;
@@ -1481,7 +1482,7 @@ bool TypeChecker::try_infer_type_args(
             return false;
         }
 
-        if (!bound.second.lower->subtype(bound.second.upper) ||
+        if (!is_subtype(bound.second.lower, bound.second.upper) ||
             match_type_var<TopType>(*bound.second.lower->binder, bound.second.lower) ||
             match_type_var<BottomType>(*bound.second.upper->binder, bound.second.upper)) {
             if (diagnose_failure_as_error)
@@ -1641,7 +1642,7 @@ const tir::Var* Ptrn::check(TypeChecker& checker, LetRecBuilder& b, const artic:
     // is assumed to be the type of the expression bound by the pattern, and thus
     // must be a subtype of the pattern type.
     auto type = checker.infer_ptrn(b, *this);
-    if (!expected->subtype(type)) {
+    if (!is_subtype(expected, type)) {
         checker.incompatible_types(loc, type, expected);
         return b.type_error();
     }

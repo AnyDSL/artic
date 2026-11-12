@@ -55,8 +55,6 @@ struct Sig : virtual Node {
 };
 
 bool signature_implements(const SigVar*, const SigVar*);
-bool unify_signatures(Builder&, const SigVar*&, const SigVar*&);
-bool can_unify_signatures(Builder&, const SigVar*, const SigVar*);
 
 struct SigVar : public Sig, public Var {
     void print_head(Printer&) const override;
@@ -64,7 +62,6 @@ struct SigVar : public Sig, public Var {
     const SigVar* rebuild(Rewriter&, Builder&) const override;
 
     bool can_bind(const Scope&, const Node*) const override;
-    bool is_sub(const SigVar*) const;
 
     SigVar(Builder&, std::optional<ast::Identifier> id);
 };

@@ -20,6 +20,7 @@ add_library(libartic
     ../include/artic/tir/module.h
     ../include/artic/tir/inspect.h
     ../include/artic/tir/scope.h
+    ../include/artic/tir/unify.h
     ../include/artic/tir/rewrite.h
     ../include/artic/tir/passes.h
     arena.cpp
@@ -40,6 +41,7 @@ add_library(libartic
     tir/module.cpp
     tir/inspect.cpp
     tir/scope.cpp
+    tir/unify.cpp
     tir/builder.cpp
     passes/lower_match.cpp
     passes/lower_reflection.cpp

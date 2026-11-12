@@ -252,7 +252,7 @@ const thorin::Def* Emitter::cast_pointers(
     const thorin::Def* addr = def;
     if (!is_compatible(from_type, to_type)) {
         // We have to downcast the value pointed at
-        assert(from_addr_type->pointee->subtype(to_addr_type->pointee));
+        assert(is_subtype(from_addr_type->pointee, to_addr_type->pointee));
         auto casted_val = down_cast(load(def, debug), from_addr_type->pointee, to_addr_type->pointee, debug);
         addr = addr_of(casted_val, debug);
     }
@@ -261,7 +261,7 @@ const thorin::Def* Emitter::cast_pointers(
 
 const thorin::Def* Emitter::down_cast(const thorin::Def* def, const TypeVar* from, const TypeVar* to, thorin::Debug debug) {
     // This function mirrors the subtyping relation and thus should be kept in sync
-    assert(from->subtype(to));
+    assert(is_subtype(from, to));
 
     auto [from_var, from_def] = lookup_type_var(*from->binder, from);
     auto [to_var, to_def] = lookup_type_var(*to->binder, to);
@@ -280,11 +280,11 @@ const thorin::Def* Emitter::down_cast(const thorin::Def* def, const TypeVar* fro
     if (to_ptr_type &&
         !to_ptr_type->is_mut &&
         to_ptr_type->addr_space == 0 &&
-        from->subtype(to_ptr_type->pointee))
+        is_subtype(from, to_ptr_type->pointee))
         return world.bitcast(to->convert(*this), addr_of(down_cast(def, from, to_ptr_type->pointee, debug)), debug);
 
     if (auto from_ref_type = match_type_var<RefType>(*from->binder, from)) {
-        if (to_ptr_type && from_ref_type->is_compatible_with(to_ptr_type) && from_ref_type->pointee->subtype(to_ptr_type->pointee))
+        if (to_ptr_type && from_ref_type->is_compatible_with(to_ptr_type) && is_subtype(from_ref_type->pointee, to_ptr_type->pointee))
             return cast_pointers(def, from, from_ref_type, to, to_ptr_type, debug);
         return down_cast(load(def, debug), from_ref_type->pointee, to, debug);
     } else if (auto from_ptr_type = match_type_var<PtrType>(*from->binder, from); from_ptr_type && to_ptr_type) {

@@ -16,7 +16,7 @@ const TypeDef* Value::resolve_type(const Scope& s) const {
 GlobalVariable::GlobalVariable(Builder& builder, const TypeVar* value_type, bool is_mut, std::optional<ValueExpr>&& init, const ast::StaticDecl* decl)
     : ValueDef(builder.arena, builder.enclosing_let_rec().ref_type(value_type, is_mut, 0)), Node(builder.arena), allocated_type(value_type), is_mut(is_mut), init(init), decl(decl) {
     if (this->init)
-        assert(as_value(*this->init)->type()->subtype(value_type));
+        assert(is_subtype(as_value(*this->init)->type(), value_type));
 }
 
 LocalVariable::LocalVariable(Builder& builder, const TypeVar* allocated_type)
@@ -31,14 +31,14 @@ Function::Function(Builder& builder, Scope& scope, const ValueVar* param, const 
 void Function::set_body(Builder& builder, ValueExpr body) const {
     assert(!this->body_ && "can't set the body twice!");
     auto fn_t = resolve_type(builder.scope);
-    assert(as_value(body)->type()->subtype(fn_t->codom));
+    assert(is_subtype(as_value(body)->type(), fn_t->codom));
     this->body_ = body;
 }
 
 void Function::set_filter(Builder& builder, ValueExpr filter) const {
     assert(!this->filter_ && "can't set the filer twice!");
     auto fn_t = resolve_type(builder.scope);
-    assert(as_value(filter)->type()->subtype(builder.enclosing_let_rec().prim_type(ast::PrimType::Bool)));
+    assert(is_subtype(as_value(filter)->type(), builder.enclosing_let_rec().prim_type(ast::PrimType::Bool)));
     this->filter_ = filter;
 }
 
@@ -58,7 +58,7 @@ size_t ErrorValue::hash() const {
 
 bool ErrorValue::equals(const Def* n) const {
     if (auto other_error = n->isa<ErrorValue>())
-        return other_error->type()->subtype(type());
+        return is_subtype(other_error->type(), type());
     return false;
 }
 
@@ -68,7 +68,7 @@ ValueVar::ValueVar(Arena& arena, std::optional<ast::Identifier> id, const TypeVa
 
 bool ValueVar::can_bind(const Scope& scope, const Node* other) const {
     if (auto value = artic::isa<const Value*>(other)) {
-        return value->type()->subtype(type());
+        return is_subtype(value->type(), type());
     }
     return false;
 }
@@ -199,7 +199,7 @@ bool Call::equals(const Node* other) const {
 }*/
 
 ImplicitCast::ImplicitCast(Builder& builder, const ValueVar* src, const TypeVar* dst) : ValueDef(builder.arena, dst), Node(builder.arena), src(src), dst(dst) {
-    assert(src->type()->subtype(dst));
+    assert(is_subtype(src->type(), dst));
 }
 
 /*size_t ImplicitCast::hash() const {
@@ -275,7 +275,7 @@ size_t Undef::hash() const {
 
 bool Undef::equals(const Def* other) const {
     if (auto other_undef = other->isa<Undef>()) {
-        if (other_undef->type()->subtype(type()))
+        if (is_subtype(other_undef->type(), type()))
             return true;
     }
     return false;
@@ -285,7 +285,7 @@ Agg::Agg(Builder& builder, const TypeVar* agg_type, const ArrayRef<const ValueVa
     auto& s = builder.scope;
     for (size_t i = 0; i < args.size(); i++) {
         auto mem_ty = member_type(builder.enclosing_let_rec(), agg_type, i);
-        assert(args[i]->type()->subtype(mem_ty));
+        assert(is_subtype(args[i]->type(), mem_ty));
     }
 }
 
@@ -335,7 +335,7 @@ Insert::Insert(Builder& builder, const ValueVar* src, const ValueVar* idx, const
     if (auto lit_idx = match_value_var<TypedLiteral>(s, idx))
         known_idx = lit_idx->value.as_integer();
     auto member_ty = member_type(builder.enclosing_let_rec(), src->type(), known_idx);
-    assert(elem->type()->subtype(member_ty));
+    assert(is_subtype(elem->type(), member_ty));
     return src->type();
 }()), Node(builder.arena), src(src), idx(idx), elem(elem) {}
 
@@ -348,7 +348,7 @@ size_t Variant::hash() const {
 
 bool Variant::equals(const Def* other) const {
     if (auto other_variant = other->isa<Variant>()) {
-        if (other_variant->type()->subtype(type()) && other_variant->elem == elem && other_variant->index == index)
+        if (is_subtype(other_variant->type(), type()) && other_variant->elem == elem && other_variant->index == index)
             return true;
     }
     return false;
@@ -394,7 +394,7 @@ size_t Repeat::hash() const {
 
 bool Repeat::equals(const Def* other) const {
     if (auto other_rep = other->isa<Repeat>()) {
-        if (other_rep->type()->subtype(type()) && other_rep->elem == elem)
+        if (is_subtype(other_rep->type(), type()) && other_rep->elem == elem)
             return true;
     }
     return false;
@@ -567,7 +567,7 @@ MemOp::MemOp(Builder& builder, Tag tag, const ValueVar* ptr, const ArrayRef<cons
             case Tag::Load: return addr_type->pointee;
             case Tag::Store: {
                 assert(ops.size() == 1);
-                assert(ops[0]->type()->subtype(addr_type->pointee));
+                assert(is_subtype(ops[0]->type(), addr_type->pointee));
                 return builder.unit_type();
             }
         }

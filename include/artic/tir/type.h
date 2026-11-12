@@ -119,12 +119,6 @@ struct Type : virtual public Node {
         return is_sized(scope, seen);
     }
 
-    /// Returns true if this type is a sub-type of another.
-    // bool subtype(const Type*) const;
-
-    /// Returns the least upper bound between this type and another.
-    // const Type* join(LetRecBuilder&, const Scope& scope, const Type*) const;
-
 protected:
     mutable const thorin::Type* emitted = nullptr;
     friend Emitter;
@@ -147,9 +141,6 @@ struct TypeVar final : public Type, public Var {
     void bounds(Builder&, const Scope&, TypeVarMap<TypeBounds>&, const TypeVar*, const Scope&, bool) const override;
     size_t order(const Scope&, std::unordered_set<const Type*>&) const override;
     bool is_sized(const Scope&, std::unordered_set<const Type*>&) const override;
-
-    bool subtype(const TypeVar*) const;
-    const TypeVar* join(Builder&, const TypeVar*) const;
 
     bool can_bind(const Scope&, const Node*) const override;
 private:
