@@ -1494,6 +1494,7 @@ bool TypeChecker::try_infer_type_args(
         // See "Local Type Inference", by B. Pierce and D. Turner.
         switch (variance[bound.first]) {
             case TypeVariance::Constant:
+                assert(false);
             case TypeVariance::Covariant:
                 args[index] = bound.second.lower;
                 break;

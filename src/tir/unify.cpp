@@ -13,7 +13,78 @@ const TypeVar* join_types(Builder& b, const TypeVar* lhs, const TypeVar* other) 
     return b.top_type();
 }
 
+UnifyTypeVar::UnifyTypeVar(Builder& builder, const TypeVar* subject) : subject(subject) {
+    bounds = {
+        .lower = builder.top_type(),
+        .upper = builder.bottom_type(),
+    };
+}
+
+bool UnifyTypeVar::constraint(const TypeVar* var, TypeVariance variance) {
+    if (result) {
+        switch (variance) {
+            case TypeVariance::Covariant: {
+                if (!is_subtype(result, var)) {
+                    return false;
+                }
+                break;
+            }
+            case TypeVariance::Contravariant: {
+                if (!is_subtype(var, result)) {
+                    return false;
+                }
+                break;
+            }
+            default: assert(false);
+        }
+        result = var;
+    } else {
+        result = var;
+    }
+    return true;
+}
+
+const TypeVar* UnifyTypeVar::resolve() {
+    return result;
+}
+
+std::unique_ptr<UnifyVar> create_unifier(Builder& builder, const Var* var) {
+    switch (var->kind()) {
+        case NodeKind::Type: return std::make_unique<UnifyTypeVar>(builder, var->as<TypeVar>());
+        default: assert(false);
+    }
+}
+
+UnifyFrame::UnifyFrame(Builder& builder, const Constructor* ctor) : ctor(ctor), unified(Array<std::unique_ptr<UnifyVar>>(ctor->params.size())) {
+    for (size_t i = 0; i < ctor->params.size(); i++) {
+        unified[i] = create_unifier(builder, ctor->params[i]);
+    }
+}
+
+Array<const Var*> UnifyFrame::resolve() {
+    Array<const Var*> resolved(unified.size());
+    for (size_t i = 0; i < ctor->params.size(); i++) {
+        resolved[i] = unified[i]->resolve();
+        assert(resolved[i] && "unification failed");
+    }
+    return resolved;
+}
+
+template<typename T>
+T* is_unifiable_variable(const Var* var, std::vector<UnifyFrame*>& frames) {
+    for (auto& frame : frames) {
+        for (size_t i = 0; i < frame->ctor->params.size(); i++) {
+            auto param = frame->ctor->params[i];
+            if (param == var) {
+                return frame->unified[i]->isa<T>();
+            }
+        }
+    }
+    return nullptr;
+}
+
 bool unify_vars(const Var* a, const Var* b) {
+    assert(a->kind() == b->kind());
     auto [a_var, _]  = lookup_var(*a->binder, a);
     auto [b_var, _2]  = lookup_var(*b->binder, b);
     return a_var == b_var;
@@ -72,9 +143,14 @@ bool unify_types(const TypeVar* t, const TypeVar* other, UnifyState* us) {
     } else if (auto fn_type = match_type_var<FnType>(*t->binder, t)) {
         if (auto other_fn_type = match_type_var<FnType>(*other->binder, other)) {
             // fn (V) -> W <: fn (T) -> U if T <: V and W <: U
-            return
-                unify_types(other_fn_type->dom, fn_type->dom, us) &&
-                unify_types(fn_type->codom, other_fn_type->codom, us);
+            if (us) {
+                UnifyState inverted_us = *us;
+                std::swap(inverted_us.sub, inverted_us.super);
+                if (!unify_types(other_fn_type->dom, fn_type->dom, &inverted_us))
+                    return false;
+            } else if (!unify_types(other_fn_type->dom, fn_type->dom, nullptr))
+                return false;
+            return unify_types(fn_type->codom, other_fn_type->codom, us);
         }
     } else if (auto type_app = match_type_var<TypeApp>(*t->binder, t)) {
         if (auto other_type_app = match_type_var<TypeApp>(*other->binder, other)) {
@@ -99,34 +175,22 @@ bool unify_types(const TypeVar* t, const TypeVar* other, UnifyState* us) {
             return true;
 
     if (us) {
-        for (auto& frame : us->frames) {
-            for (size_t i = 0; i < frame->ctor->params.size(); i++) {
-                auto param = frame->ctor->params[i];
-                if (param == o_var) {
-                    if (!frame->unified[i]) {
-                        frame->unified[i] = t_var;
-                        return true;
-                    } else if (unify_types(t_var, frame->unified[i]->as<TypeVar>(), us)) {
-                        return true;
-                    } else {
-                        return false;
-                    }
-                }
-            }
+        bool unification_ok = true;
+        bool has_unified = false;
+        if (auto unify_t = is_unifiable_variable<UnifyTypeVar>(t, us->sub)) {
+            has_unified |= true;
+            unification_ok &= unify_t->constraint(other, TypeVariance::Covariant);
         }
+        if (auto unify_other = is_unifiable_variable<UnifyTypeVar>(other, us->super)) {
+            has_unified |= true;
+            unification_ok &= unify_other->constraint(t, TypeVariance::Contravariant);
+        }
+        if (has_unified && unification_ok)
+            return true;
     }
 
     return false;
 }
-
-/*bool unify_type_variables(const TypeVar* sub, const TypeVar* super, UnifyState* us) {
-    if (sub->subtype(super))
-        return true;
-
-    auto [other_var, def] = lookup_type_var(*super->binder, super);
-
-    return false;
-}*/
 
 bool unify_signatures(const SigVar* s, const SigVar* other, UnifyState* us) {
     auto [s_var, t_def] = lookup_var(*s->binder, s);
@@ -187,7 +251,7 @@ bool signature_implements(const SigVar* s, const SigVar* other) {
     return unify_signatures(s, other, nullptr);
 }
 
-    bool can_unify_signatures(Builder& b, const SigVar* s, const SigVar* other) {
+bool can_unify_signatures(Builder& b, const SigVar* s, const SigVar* other) {
     UnifyState us {
         .builder = b,
     };
@@ -197,22 +261,14 @@ bool signature_implements(const SigVar* s, const SigVar* other) {
         assert(ctor);
         auto [body, body_s] = ctor->peek_body();
         auto body_sig = body->as<SigVar>();
-        UnifyFrame frame {
-            .ctor = ctor,
-            .unified = Array<const Var*>(ctor->params.size()),
-        };
-        for (size_t i = 0; i < ctor->params.size(); i++) {
-            frame.unified[i] = nullptr;
-        }
-        us.frames.push_back(&frame);
+        UnifyFrame frame(b, ctor);
+        us.super.push_back(&frame);
         auto unified = unify_signatures(s, body_sig, &us);
-        us.frames.pop_back();
+        us.super.pop_back();
         if (!unified)
             return false;
-        for (size_t i = 0; i < ctor->params.size(); i++) {
-            assert(frame.unified[i] && "unification failed");
-        }
-        other = us.builder.sig_app(incomplete->ctor, frame.unified);
+        Array<const Var*> resolved = frame.resolve();
+        // other = b.sig_app(incomplete->ctor, resolved);
         return true;
     }
 
