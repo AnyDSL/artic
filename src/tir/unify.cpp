@@ -20,7 +20,12 @@ UnifyTypeVar::UnifyTypeVar(Builder& builder, const TypeVar* subject) : subject(s
     };
 }
 
-bool UnifyTypeVar::constraint(const TypeVar* var, TypeVariance variance) {
+bool UnifyTypeVar::constrain(const Var* var) {
+    auto type_var = var->as<TypeVar>();
+    return constrain_with_variance(type_var, TypeVariance::Invariant);
+}
+
+bool UnifyTypeVar::constrain_with_variance(const TypeVar* var, TypeVariance variance) {
     if (result) {
         switch (variance) {
             case TypeVariance::Covariant: {
@@ -31,6 +36,12 @@ bool UnifyTypeVar::constraint(const TypeVar* var, TypeVariance variance) {
             }
             case TypeVariance::Contravariant: {
                 if (!is_subtype(var, result)) {
+                    return false;
+                }
+                break;
+            }
+            case TypeVariance::Invariant: {
+                if (!is_subtype(var, result) || !is_subtype(result, var)) {
                     return false;
                 }
                 break;
@@ -61,13 +72,15 @@ UnifyFrame::UnifyFrame(Builder& builder, const Constructor* ctor) : ctor(ctor), 
     }
 }
 
-Array<const Var*> UnifyFrame::resolve() {
+std::tuple<bool, Array<const Var*>> UnifyFrame::resolve() {
+    bool ok = true;
     Array<const Var*> resolved(unified.size());
     for (size_t i = 0; i < ctor->params.size(); i++) {
         resolved[i] = unified[i]->resolve();
-        assert(resolved[i] && "unification failed");
+        ok &= (resolved[i] != nullptr);
+        // assert(resolved[i] && "unification failed");
     }
-    return resolved;
+    return std::make_tuple<bool, Array<const Var*>>(std::move(ok), std::move(resolved));
 }
 
 template<typename T>
@@ -83,8 +96,11 @@ T* is_unifiable_variable(const Var* var, std::vector<UnifyFrame*>& frames) {
     return nullptr;
 }
 
-bool unify_vars(const Var* a, const Var* b) {
+bool unify_vars(const Var* a, const Var* b, UnifyState* us) {
     assert(a->kind() == b->kind());
+    if (a->kind() == NodeKind::Type) {
+        return unify_types(a->as<TypeVar>(), b->as<TypeVar>(), us);
+    }
     auto [a_var, _]  = lookup_var(*a->binder, a);
     auto [b_var, _2]  = lookup_var(*b->binder, b);
     return a_var == b_var;
@@ -111,7 +127,7 @@ bool unify_types(const TypeVar* t, const TypeVar* other, UnifyState* us) {
     if (other_ptr_type &&
         !other_ptr_type->is_mut &&
         other_ptr_type->addr_space == 0 &&
-        unify_types(t, other_ptr_type->pointee, us))
+        !us && unify_types(t, other_ptr_type->pointee, us))
         return true;
 
     if (auto ref_type = match_type_var<RefType>(*t->binder, t)) {
@@ -154,10 +170,10 @@ bool unify_types(const TypeVar* t, const TypeVar* other, UnifyState* us) {
         }
     } else if (auto type_app = match_type_var<TypeApp>(*t->binder, t)) {
         if (auto other_type_app = match_type_var<TypeApp>(*other->binder, other)) {
-            if (unify_vars(type_app->applicand(), other_type_app->applicand()) && type_app->args.size() == other_type_app->args.size()) {
+            if (unify_vars(type_app->applicand(), other_type_app->applicand(), us) && type_app->args.size() == other_type_app->args.size()) {
                 bool ok = true;
                 for (size_t i = 0, n = type_app->args.size(); i < n; i++) {
-                    ok &= unify_vars(type_app->args[i], other_type_app->args[i]);
+                    ok &= unify_vars(type_app->args[i], other_type_app->args[i], us);
                 }
                 if (ok)
                     return true;
@@ -171,7 +187,7 @@ bool unify_types(const TypeVar* t, const TypeVar* other, UnifyState* us) {
     }
 
     if (auto other_type_app = match_type_var<TypeApp>(*other->binder, other))
-        if (unify_types(t, other_type_app->applied(), us))
+        if (other_type_app->applied() && unify_types(t, other_type_app->applied(), us))
             return true;
 
     if (us) {
@@ -179,11 +195,11 @@ bool unify_types(const TypeVar* t, const TypeVar* other, UnifyState* us) {
         bool has_unified = false;
         if (auto unify_t = is_unifiable_variable<UnifyTypeVar>(t, us->sub)) {
             has_unified |= true;
-            unification_ok &= unify_t->constraint(other, TypeVariance::Covariant);
+            unification_ok &= unify_t->constrain_with_variance(other, TypeVariance::Covariant);
         }
         if (auto unify_other = is_unifiable_variable<UnifyTypeVar>(other, us->super)) {
             has_unified |= true;
-            unification_ok &= unify_other->constraint(t, TypeVariance::Contravariant);
+            unification_ok &= unify_other->constrain_with_variance(t, TypeVariance::Contravariant);
         }
         if (has_unified && unification_ok)
             return true;
@@ -267,9 +283,9 @@ bool can_unify_signatures(Builder& b, const SigVar* s, const SigVar* other) {
         us.super.pop_back();
         if (!unified)
             return false;
-        Array<const Var*> resolved = frame.resolve();
+        auto [ok, resolved] = frame.resolve();
         // other = b.sig_app(incomplete->ctor, resolved);
-        return true;
+        return ok;
     }
 
     return unify_signatures(s, other, &us);

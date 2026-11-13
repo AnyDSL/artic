@@ -1516,7 +1516,7 @@ bool TypeChecker::try_infer_type_args(
     for (size_t i = 0, n = args.size(); i < n; ++i) {
         if (!args[i]) {
             if (diagnose_failure_as_error)
-                error(loc, "cannot infer {} argument for {} parameter '{}'", kind2str(params[i]->kind()), kind2str(params[i]->kind()), params[i]);
+                error(loc, "cannot infer {} argument for {} parameter '{}'", kind2str(params[i]->kind()), kind2str(params[i]->kind()), params[i]->id->name);
             return false;
         }
     }
@@ -1536,7 +1536,36 @@ bool TypeChecker::infer_fn_args(
     if (ret_type)
         body_type->codom->bounds(b, body_scope, bounds, ret_type, *ret_type->binder, false);
     auto variance = body_type->Type::variance(body_scope, false);
-    return try_infer_type_args(loc, fn_ctor->params, bounds, variance, type_args, true);
+    UnifyState us {
+        .builder = b,
+    };
+    UnifyFrame uf(b, fn_ctor);
+    for (size_t i = 0, n = type_args.size(); i < n; ++i) {
+        if (type_args[i]) {
+            uf.unified[i]->constrain(type_args[i]);
+        }
+    }
+    us.super.push_back(&uf);
+    bool unify_ok = true;
+    unify_ok &= unify_types(arg_type, body_type->dom, &us);
+    if (ret_type)
+        unify_ok &= unify_types(ret_type, body_type->codom, &us);
+    auto [ok2, resolved] = uf.resolve();
+    unify_ok &= ok2;
+    bool ok = try_infer_type_args(loc, fn_ctor->params, bounds, variance, type_args, true);
+    assert(ok == unify_ok);
+    if (ok) {
+        for (size_t i = 0, n = type_args.size(); i < n; ++i) {
+            assert(resolved[i] == type_args[i]);
+        }
+    }
+    for (size_t i = 0, n = type_args.size(); i < n; ++i) {
+        if (!type_args[i]) {
+            error(loc, "cannot infer {} argument for {} parameter '{}'", kind2str(fn_ctor->params[i]->kind()), kind2str(fn_ctor->params[i]->kind()), fn_ctor->params[i]->id->name);
+            return false;
+        }
+    }
+    return ok;
 }
 
 bool TypeChecker::try_infer_implicit_args(

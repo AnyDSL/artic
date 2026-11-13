@@ -7,13 +7,15 @@
 namespace artic::tir {
 
 struct UnifyVar : public artic::Cast<UnifyVar> {
+    virtual bool constrain(const Var*) = 0;
     virtual const Var* resolve() = 0;
 };
 
 struct UnifyTypeVar : public UnifyVar {
     UnifyTypeVar(Builder&, const TypeVar*);
 
-    bool constraint(const TypeVar*, TypeVariance);
+    bool constrain(const Var*) override;
+    bool constrain_with_variance(const TypeVar*, TypeVariance);
 
     const TypeVar* resolve() override;
 private:
@@ -26,7 +28,7 @@ struct UnifyFrame {
     UnifyFrame(Builder&, const CtorVar*);
     UnifyFrame(Builder&, const Constructor*);
 
-    Array<const Var*> resolve();
+    std::tuple<bool, Array<const Var*>> resolve();
 
     const Constructor* ctor;
     Array<std::unique_ptr<UnifyVar>> unified;
@@ -43,6 +45,8 @@ const TypeVar* join_types(Builder&, const TypeVar*, const TypeVar*);
 // bool unify_signatures(Builder&, const SigVar*, const SigVar*&);
 bool can_unify_signatures(Builder&, const SigVar*, const SigVar*);
 
+bool unify_types(const TypeVar* t, const TypeVar* other, UnifyState* us);
+bool unify_signatures(const SigVar* s, const SigVar* other, UnifyState* us);
 
 }
 
