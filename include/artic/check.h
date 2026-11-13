@@ -87,13 +87,13 @@ public:
     const tir::ValueVar* infer_ptrn_decl(LetRecBuilder&, ast::PtrnDecl& ast);
     const tir::ValueVar* check_ptrn_decl(LetRecBuilder&, ast::PtrnDecl& ast, const TypeVar*);
 
-    const tir::TypeVar* infer_type_param(Builder&, ast::TypeParam& ast);
+    const tir::Var* infer_poly_param(Builder&, ast::PolyParam& ast);
     // const tir::ModVar* check_type_param(ast::TypeParam& ast, const Type*);
 
     const tir::ValueVar* infer(Builder&, const Loc&, const Literal&);
     const tir::ValueVar* check(Builder&, const Loc&, const Literal&, const TypeVar*);
 
-    Array<const Var*> infer(Builder&, ast::TypeParamList*);
+    Array<const Var*> infer(Builder&, ast::PolyParamList*);
 
     /// Explores a pattern recursively and makes sure the body is wrapped in Bind nodes that extract the value of each sub-pattern
     void bind_ptrn_params(Builder&, ExprBuilder&, ast::Ptrn&, const ValueVar*, bool = true);

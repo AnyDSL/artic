@@ -64,9 +64,9 @@ Ptr<ast::FnDecl> Parser::parse_fn_decl() {
         filter = parse_filter();
 
     auto id = parse_id();
-    Ptr<ast::TypeParamList> type_params;
+    Ptr<ast::PolyParamList> type_params;
     if (ahead().tag() == Token::LBracket)
-        type_params = parse_type_params();
+        type_params = parse_poly_params();
 
     Ptr<ast::Ptrn> param;
     if (ahead().tag() == Token::LParen)
@@ -117,9 +117,9 @@ Ptr<ast::StructDecl> Parser::parse_struct_decl() {
     eat(Token::Struct);
     auto id = parse_id();
 
-    Ptr<ast::TypeParamList> type_params;
+    Ptr<ast::PolyParamList> type_params;
     if (ahead().tag() == Token::LBracket)
-        type_params = parse_type_params();
+        type_params = parse_poly_params();
 
     PtrVector<ast::FieldDecl> fields;
     bool is_tuple_like = accept(Token::LParen);
@@ -161,9 +161,9 @@ Ptr<ast::EnumDecl> Parser::parse_enum_decl() {
     eat(Token::Enum);
     auto id = parse_id();
 
-    Ptr<ast::TypeParamList> type_params;
+    Ptr<ast::PolyParamList> type_params;
     if (ahead().tag() == Token::LBracket)
-        type_params = parse_type_params();
+        type_params = parse_poly_params();
 
     PtrVector<ast::OptionDecl> options;
     expect(Token::LBrace);
@@ -180,9 +180,9 @@ Ptr<ast::TypeDecl> Parser::parse_type_decl(bool allow_incomplete) {
     eat(Token::Type);
     auto id = parse_id();
 
-    Ptr<ast::TypeParamList> type_params;
+    Ptr<ast::PolyParamList> type_params;
     if (ahead().tag() == Token::LBracket)
-        type_params = parse_type_params();
+        type_params = parse_poly_params();
 
     if (allow_incomplete && accept(Token::Semi)) {
         return _arena.make_ptr<ast::TypeDecl>(tracker(), std::move(id), std::move(type_params), nullptr);
@@ -198,9 +198,9 @@ Ptr<ast::ImplicitDecl> Parser::parse_implicit_decl() {
     Tracker tracker(this);
     eat(Token::Implicit);
 
-    Ptr<ast::TypeParamList> type_params = nullptr;
+    Ptr<ast::PolyParamList> type_params = nullptr;
     if (ahead().tag() == Token::LBracket)
-        type_params = parse_type_params();
+        type_params = parse_poly_params();
 
     Ptr<ast::Type> type = nullptr;
     if (ahead().tag() != Token::Eq)
@@ -235,21 +235,35 @@ Ptr<ast::StaticDecl> Parser::parse_static_decl() {
 
 Ptr<ast::TypeParam> Parser::parse_type_param() {
     Tracker tracker(this);
+    accept(Token::Type);
     auto id = parse_id();
     return _arena.make_ptr<ast::TypeParam>(tracker(), std::move(id));
 }
 
-Ptr<ast::TypeParamList> Parser::parse_type_params() {
+Ptr<ast::ModParam> Parser::parse_module_param() {
     Tracker tracker(this);
-    eat(Token::LBracket);
-    PtrVector<ast::TypeParam> type_params;
-    parse_list(Token::RBracket, Token::Comma, [&] {
-        type_params.emplace_back(parse_type_param());
-    });
-    return _arena.make_ptr<ast::TypeParamList>(tracker(), std::move(type_params));
+    eat(Token::Mod);
+    auto id = parse_id();
+    expect(Token::Colon);
+    auto sig = parse_path();
+    return _arena.make_ptr<ast::ModParam>(tracker(), std::move(id), false, std::move(sig));
 }
 
-Ptr<ast::ImplementsSignatureList> Parser::parse_implements() {
+Ptr<ast::PolyParamList> Parser::parse_poly_params() {
+    Tracker tracker(this);
+    eat(Token::LBracket);
+    PtrVector<ast::PolyParam> type_params;
+    parse_list(Token::RBracket, Token::Comma, [&] {
+        // bool implicit = accept(Token::Implicit);
+        if (ahead().tag() == Token::Mod)
+            type_params.emplace_back(parse_module_param());
+        else
+            type_params.emplace_back(parse_type_param());
+    });
+    return _arena.make_ptr<ast::PolyParamList>(tracker(), std::move(type_params));
+}
+
+Ptr<ast::SignaturesList> Parser::parse_signatures_list() {
     Tracker tracker(this);
     eat(Token::Colon);
     std::vector<ast::Path> paths;
@@ -265,22 +279,22 @@ Ptr<ast::ImplementsSignatureList> Parser::parse_implements() {
     // parse_list(Token::LBrace, Token::Comma, [&] {
     //     paths.emplace_back(parse_path());
     // });
-    return _arena.make_ptr<ast::ImplementsSignatureList>(tracker(), std::move(paths));
+    return _arena.make_ptr<ast::SignaturesList>(tracker(), std::move(paths));
 }
 
 Ptr<ast::ModDecl> Parser::parse_mod_decl(bool sig) {
     Tracker tracker(this);
     eat(sig ? Token::Sig : Token::Mod);
     auto id = parse_id();
-    Ptr<ast::TypeParamList> type_params = nullptr;
+    Ptr<ast::PolyParamList> type_params = nullptr;
     if (ahead().tag() == Token::LBracket)
-        type_params = parse_type_params();
-    Ptr<ast::ImplementsSignatureList> implements;
+        type_params = parse_poly_params();
+    Ptr<ast::SignaturesList> implements;
     if (ahead().tag() == Token::Colon) {
         if (sig)
             error(tracker(), "signatures cannot extend other signatures for now.");
         else
-            implements = parse_implements();
+            implements = parse_signatures_list();
     }
     PtrVector<ast::Decl> decls;
     expect(Token::LBrace);

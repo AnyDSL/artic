@@ -1263,25 +1263,48 @@ struct CtorDecl : public NamedDecl {
     {}
 };
 
-/// Type parameter, introduced by the operator [].
-struct TypeParam : public NamedDecl {
+/// Polymorphic definition parameter, introduced by the operator [].
+struct PolyParam : public NamedDecl {
+    PolyParam(const Loc& loc, Identifier&& id, bool implicit) : NamedDecl(loc, std::move(id)), implicit(implicit) {}
+
+    virtual const tir::Var* infer(TypeChecker&, tir::Builder&) = 0;
+
+    bool implicit;
+};
+
+/// Type form of polymorphic parameters
+/// Introduced by an identifier, optionally preceded by `type`
+struct TypeParam : public PolyParam {
     TypeParam(const Loc& loc, Identifier&& id)
-        : NamedDecl(loc, std::move(id))
+        : PolyParam(loc, std::move(id), false)
     {}
 
     // Set during type-checking. Contains the type variable
     mutable const tir::TypeVar* type = nullptr;
 
-    const tir::Var* infer(TypeChecker&, tir::Builder&);
+    const tir::Var* infer(TypeChecker&, tir::Builder&) override;
     void bind(NameBinder&) override;
     void print(Printer&) const override;
 };
 
-/// Type parameter list, of the form [T, U, ...]
-struct TypeParamList : public Node {
-    PtrVector<TypeParam> params;
+struct ModParam : public PolyParam {
+    ModParam(const Loc& loc, Identifier&& id, bool implicit, Path&& signature) : PolyParam(loc, std::move(id), implicit), signature(std::move(signature)) {}
 
-    TypeParamList(const Loc& loc, PtrVector<TypeParam>&& params)
+    Path signature;
+
+    // Set during type-checking. Contains the module variable
+    mutable const tir::ModVar* module = nullptr;
+
+    const tir::Var* infer(TypeChecker&, tir::Builder&) override;
+    void bind(NameBinder&) override;
+    void print(Printer&) const override;
+};
+
+/// Polymorphic parameter list, of the form [T, U, ...]
+struct PolyParamList : public Node {
+    PtrVector<PolyParam> params;
+
+    PolyParamList(const Loc& loc, PtrVector<PolyParam>&& params)
         : Node(loc), params(std::move(params))
     {}
 
@@ -1308,18 +1331,18 @@ struct PtrnDecl : public ValueDecl {
 /// Declaration that introduces an implicit value, or implicit value generator in the scope
 struct ImplicitDecl : public Decl {
     Ptr<Type> type_annotation;
-    Ptr<TypeParamList> type_params;
+    Ptr<PolyParamList> poly_params;
     Ptr<Ptrn> dependencies;
     Ptr<Expr> body;
 
     ImplicitDecl(const Loc& loc,
                  Ptr<Type>&& type_annotation,
-                 Ptr<TypeParamList>&& type_params,
+                 Ptr<PolyParamList>&& poly_params,
                  Ptr<Ptrn>&& dependencies,
                  Ptr<Expr>&& value)
             : Decl(loc)
             , type_annotation(std::move(type_annotation))
-            , type_params(std::move(type_params))
+            , poly_params(std::move(poly_params))
             , dependencies(std::move(dependencies))
             , body(std::move(value))
     {}
@@ -1372,16 +1395,16 @@ struct StaticDecl : public ValueDecl {
 /// Function declaration.
 struct FnDecl : public ValueDecl {
     Ptr<FnExpr> fn;
-    Ptr<TypeParamList> type_params;
+    Ptr<PolyParamList> poly_params;
 
     FnDecl(
         const Loc& loc,
         Identifier&& id,
         Ptr<FnExpr>&& fn,
-        Ptr<TypeParamList>&& type_params)
+        Ptr<PolyParamList>&& poly_params)
         : ValueDecl(loc, std::move(id))
         , fn(std::move(fn))
-        , type_params(std::move(type_params))
+        , poly_params(std::move(poly_params))
     {}
 
     const tir::Var* infer(TypeChecker&, tir::LetRecBuilder&) override;
@@ -1436,17 +1459,17 @@ struct RecordDecl : public CtorDecl {
 
 /// Structure type declarations.
 struct StructDecl : public RecordDecl {
-    Ptr<TypeParamList> type_params;
+    Ptr<PolyParamList> poly_params;
     bool is_tuple_like;
 
     StructDecl(
         const Loc& loc,
         Identifier&& id,
-        Ptr<TypeParamList>&& type_params,
+        Ptr<PolyParamList>&& poly_params,
         PtrVector<FieldDecl>&& fields,
         bool is_tuple_like)
         : RecordDecl(loc, std::move(id), std::move(fields))
-        , type_params(std::move(type_params))
+        , poly_params(std::move(poly_params))
         , is_tuple_like(is_tuple_like)
     {}
 
@@ -1498,16 +1521,16 @@ struct OptionDecl : public RecordDecl {
 
 /// Enumeration declaration.
 struct EnumDecl : public CtorDecl {
-    Ptr<TypeParamList> type_params;
+    Ptr<PolyParamList> poly_params;
     PtrVector<OptionDecl> options;
 
     EnumDecl(
         const Loc& loc,
         Identifier&& id,
-        Ptr<TypeParamList>&& type_params,
+        Ptr<PolyParamList>&& poly_params,
         PtrVector<OptionDecl>&& options)
         : CtorDecl(loc, std::move(id))
-        , type_params(std::move(type_params))
+        , poly_params(std::move(poly_params))
         , options(std::move(options))
     {}
 
@@ -1523,16 +1546,16 @@ struct EnumDecl : public CtorDecl {
 
 /// Type alias declaration.
 struct TypeDecl : public NamedDecl {
-    Ptr<TypeParamList> type_params;
+    Ptr<PolyParamList> poly_params;
     Ptr<Type> aliased_type;
 
     TypeDecl(
         const Loc& loc,
         Identifier&& id,
-        Ptr<TypeParamList>&& type_params,
+        Ptr<PolyParamList>&& poly_params,
         Ptr<Type>&& aliased_type)
         : NamedDecl(loc, std::move(id))
-        , type_params(std::move(type_params))
+        , poly_params(std::move(poly_params))
         , aliased_type(std::move(aliased_type))
     {}
 
@@ -1543,10 +1566,10 @@ struct TypeDecl : public NamedDecl {
 };
 
 /// List of signatures implemented by a module
-struct ImplementsSignatureList : public Node {
+struct SignaturesList : public Node {
     std::vector<Path> signatures;
 
-    ImplementsSignatureList(const Loc& loc, std::vector<Path>&& signatures)
+    SignaturesList(const Loc& loc, std::vector<Path>&& signatures)
         : Node(loc), signatures(std::move(signatures))
     {}
 
@@ -1557,9 +1580,9 @@ struct ImplementsSignatureList : public Node {
 /// Module definition.
 struct ModDecl : public NamedDecl {
     bool is_sig;
-    Ptr<TypeParamList> type_params;
+    Ptr<PolyParamList> poly_params;
     PtrVector<Decl> decls;
-    Ptr<ImplementsSignatureList> implements;
+    Ptr<SignaturesList> implements;
     ModDecl* super = nullptr;
 
     // Created in infer_head
@@ -1585,8 +1608,8 @@ struct ModDecl : public NamedDecl {
     {}
 
     /// Constructor for a regular module declaration.
-    ModDecl(const Loc& loc, bool is_sig, Identifier&& id, Ptr<TypeParamList>&& type_params, PtrVector<Decl>&& decls, Ptr<ImplementsSignatureList>&& implements)
-        : NamedDecl(loc, std::move(id)), is_sig(is_sig), type_params(std::move(type_params)), decls(std::move(decls)), implements(std::move(implements))
+    ModDecl(const Loc& loc, bool is_sig, Identifier&& id, Ptr<PolyParamList>&& poly_params, PtrVector<Decl>&& decls, Ptr<SignaturesList>&& implements)
+        : NamedDecl(loc, std::move(id)), is_sig(is_sig), poly_params(std::move(poly_params)), decls(std::move(decls)), implements(std::move(implements))
     {
         set_super();
     }

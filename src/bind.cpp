@@ -406,7 +406,12 @@ void TypeParam::bind(NameBinder& binder) {
     binder.insert_symbol(*this);
 }
 
-void TypeParamList::bind(NameBinder& binder) {
+void ModParam::bind(NameBinder& binder) {
+    signature.bind(binder);
+    binder.insert_symbol(*this);
+}
+
+void PolyParamList::bind(NameBinder& binder) {
     for (auto& param : params) binder.bind(*param);
 }
 
@@ -416,7 +421,7 @@ void PtrnDecl::bind(NameBinder& binder) {
 
 void ImplicitDecl::bind(artic::NameBinder& binder) {
     binder.push_scope();
-    if (type_params) binder.bind(*type_params);
+    if (poly_params) binder.bind(*poly_params);
     if (type_annotation) type_annotation->bind(binder);
     if (dependencies) dependencies->bind(binder);
     body->bind(binder);
@@ -476,8 +481,8 @@ void FnDecl::bind_head(NameBinder& binder) {
 
 void FnDecl::bind(NameBinder& binder) {
     binder.push_scope();
-    if (type_params)
-        binder.bind(*type_params);
+    if (poly_params)
+        binder.bind(*poly_params);
 
     if (fn->body)
         binder.bind(*fn);
@@ -501,7 +506,7 @@ void StructDecl::bind_head(NameBinder& binder) {
 
 void StructDecl::bind(NameBinder& binder) {
     binder.push_scope();
-    if (type_params) binder.bind(*type_params);
+    if (poly_params) binder.bind(*poly_params);
     for (auto& field : fields) {
         field->parent = this;
         binder.bind(*field);
@@ -526,7 +531,7 @@ void EnumDecl::bind_head(NameBinder& binder) {
 
 void EnumDecl::bind(NameBinder& binder) {
     binder.push_scope();
-    if (type_params) binder.bind(*type_params);
+    if (poly_params) binder.bind(*poly_params);
     size_t i = 0;
     for (auto& option : options) {
         option->parent = this;
@@ -542,12 +547,12 @@ void TypeDecl::bind_head(NameBinder& binder) {
 
 void TypeDecl::bind(NameBinder& binder) {
     binder.push_scope();
-    if (type_params) binder.bind(*type_params);
+    if (poly_params) binder.bind(*poly_params);
     if (aliased_type) binder.bind(*aliased_type);
     binder.pop_scope();
 }
 
-void ImplementsSignatureList::bind(NameBinder& binder) {
+void SignaturesList::bind(NameBinder& binder) {
     for (auto& sig : signatures) {
         sig.bind(binder);
     }
@@ -560,7 +565,7 @@ void ModDecl::bind_head(NameBinder& binder) {
 
 void ModDecl::bind(NameBinder& binder) {
     binder.push_scope();
-    if (type_params) binder.bind(*type_params);
+    if (poly_params) binder.bind(*poly_params);
     if (implements)
         implements->bind(binder);
 

@@ -462,10 +462,15 @@ void ErrorPtrn::print(Printer& p) const {
 }
 
 void TypeParam::print(Printer& p) const {
-    p << id.name;
+    p << log::keyword_style("type") << " " << id.name;
 }
 
-void TypeParamList::print(Printer& p) const {
+void ModParam::print(Printer& p) const {
+    p << log::keyword_style("mod") << " " << id.name << " : ";
+    signature.print(p);
+}
+
+void PolyParamList::print(Printer& p) const {
     if (!params.empty()) {
         p << '[';
         print_list(p, ", ", params, [&] (auto& param) {
@@ -532,7 +537,7 @@ void FnDecl::print(Printer& p) const {
        fn->filter->print(p);
     p << id.name;
 
-    if (type_params) type_params->print(p);
+    if (poly_params) poly_params->print(p);
     print_parens(p, fn->param);
 
     if (fn->ret_type) {
@@ -581,7 +586,7 @@ inline void print_fields(Printer& p, const PtrVector<FieldDecl>& fields, bool is
 void StructDecl::print(Printer& p) const {
     if (attrs) attrs->print(p);
     p << log::keyword_style("struct") << ' ' << id.name;
-    if (type_params) type_params->print(p);
+    if (poly_params) poly_params->print(p);
     if (!is_tuple_like || !fields.empty())
         print_fields(p, fields, is_tuple_like);
     if (is_tuple_like)
@@ -599,7 +604,7 @@ void OptionDecl::print(Printer& p) const {
 void EnumDecl::print(Printer& p) const {
     if (attrs) attrs->print(p);
     p << log::keyword_style("enum") << ' ' << id.name;
-    if (type_params) type_params->print(p);
+    if (poly_params) poly_params->print(p);
     p << " {";
     if (!options.empty()) {
         p << p.indent();
@@ -615,7 +620,7 @@ void EnumDecl::print(Printer& p) const {
 void TypeDecl::print(Printer& p) const {
     if (attrs) attrs->print(p);
     p << log::keyword_style("type") << ' ' <<  id.name;
-    if (type_params) type_params->print(p);
+    if (poly_params) poly_params->print(p);
     if (aliased_type) {
         p << " = ";
         aliased_type->print(p);
@@ -623,8 +628,7 @@ void TypeDecl::print(Printer& p) const {
     p << ';';
 }
 
-void ImplementsSignatureList::print(Printer& p) const {
-    p << " : ";
+void SignaturesList::print(Printer& p) const {
     print_list(p, ", ", signatures, [&] (auto& sig) {
         sig.print(p);
     });
@@ -635,8 +639,10 @@ void ModDecl::print(Printer& p) const {
     bool anon = id.name == "";
     if (!anon) {
         p << log::keyword_style(is_sig ? "sig" : "mod") << ' ' << id.name;
-        if (implements)
+        if (implements) {
+            p << " : ";
             implements->print(p);
+        }
         p << " {" << p.indent() << p.endl();
     }
     print_list(p, p.endl(), decls, [&] (auto& decl) {
