@@ -9,6 +9,8 @@ namespace artic::tir {
 struct UnifyVar : public artic::Cast<UnifyVar> {
     virtual bool constrain(const Var*) = 0;
     virtual const Var* resolve() = 0;
+
+    virtual ~UnifyVar() {}
 };
 
 struct UnifyTypeVar : public UnifyVar {
