@@ -121,6 +121,14 @@ struct ValueCtor : public Constructor {
     ValueCtor(Builder&, Scope&, const ArrayRef<const Var*>&, ValueExpr);
 };
 
+struct ModValueAccess : public ModAccess, public ValueDef {
+    bool equals(const Def*) const override;
+    const ValueVar* rewrite(Rewriter&, Builder&) const override;
+    void free_variables(FVSet&, Seen&) const override;
+
+    ModValueAccess(Builder&, const ModVar*, const Key*);
+};
+
 struct LetRecValue : public Value, public LetRec {
     const Value* body() const override {
         return as_dyn<const Value*>(LetRec::body());

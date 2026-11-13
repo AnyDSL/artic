@@ -364,6 +364,10 @@ const Node* LocalVariable::rewrite(Rewriter& r, Builder&) const {
     return r.unsafe_builder().local_variable(r.instantiate_var(allocated_type));
 }
 
+const ValueVar* ModValueAccess::rewrite(Rewriter& r, Builder& b) const {
+    return b.mod_value_access(r.instantiate_var(mod), r.instantiate_key(key));
+}
+
 const Node* Function::rewrite(Rewriter& r, Builder& b) const {
     auto nparam = r.rebuild_var(b, param)->as<ValueVar>();
     auto ncodom = r.instantiate_var(codom);

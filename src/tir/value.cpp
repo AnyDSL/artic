@@ -172,6 +172,29 @@ LetRecValue::LetRecValue(Builder& builder, Scope& scope, const ArrayRef<std::tup
     : Node(builder.arena), Value(builder.arena, as_value(expr)->type()), LetRec(scope, vars, as_value(expr))
 {}
 
+ModValueAccess::ModValueAccess(Builder& builder, const ModVar* mod, const Key* key) : ModAccess(builder, mod, key), Node(builder.arena), ValueDef(builder.arena, [&]() -> const TypeVar* {
+    if (auto mod_sig = match_sig_var<ModSignature>(*mod->signature()->binder, mod->signature())) {
+        auto member_sig = mod_sig->lookup(key);
+        if (auto value_sig = match_sig_var<ValueSignature>(*member_sig->binder, member_sig)) {
+            return value_sig->value_type;
+        }
+    }
+    assert(false);
+}()) {
+
+}
+
+bool ModValueAccess::equals(const Def* other) const {
+    if (auto mva = other->isa<ModValueAccess>()) {
+        return ModAccess::equals(mva);
+    }
+    return false;
+}
+
+void ModValueAccess::free_variables(FVSet& vars, Seen& seen) const {
+    ModAccess::free_variables(vars, seen);
+}
+
 void LetRecValue::free_variables(FVSet& vars, Seen& seen) const {
     LetRec::free_variables(vars, seen);
     // type()->free_variables(vars, seen);

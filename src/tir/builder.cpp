@@ -236,8 +236,7 @@ const Value* Builder::Unsafe::mod_value_access(const ModVar* src, const Key* key
         if (auto found = mod->lookup(key))
             return artic::as_dyn<const ValueVar*>(found);
     }
-    assert(false);
-    //return builder.arena.insert<ModModAccess>(builder, src, key);
+    return builder.arena.insert<ModValueAccess>(builder, src, key);
 }
 
 const ValueVar* Builder::mod_value_access(const ModVar* src, const Key* key) {
