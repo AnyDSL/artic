@@ -192,19 +192,6 @@ struct SigError : public SigDef, public PrimDef {
     SigError(Arena&);
 };
 
-const Sig* lookup_sig_var_single(const Scope&, const SigVar*);
-const SigDef* lookup_sig_var(const Scope&, const SigVar*);
-
-const SigDef* resolve_sig_var(const Scope&, const SigVar*);
-
-template <typename T = SigDef>
-const T* match_sig_var(const Scope& scope, const SigVar* var) {
-    auto def = lookup_sig_var(scope, var);
-    if (def)
-        return def->isa<T>();
-    return nullptr;
-}
-
 struct Mod : virtual public Node {
     NodeKind kind() const override { return NodeKind::Module; }
 

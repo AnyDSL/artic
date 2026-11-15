@@ -295,24 +295,6 @@ const SigVar* Module::signature() const {
     return signature_;
 }
 
-const Sig* lookup_sig_var_single(const Scope& scope, const SigVar* var) {
-    auto found = scope.lookup_var_single(var);
-    if (found)
-        return artic::as_dyn<const Sig*>(found);
-    return nullptr;
-}
-
-const SigDef* lookup_sig_var(const Scope& scope, const SigVar* var) {
-    auto [_, found] = lookup_var(scope, var);
-    if (found)
-        return found->as<SigDef>();
-    return nullptr;
-}
-
-const SigDef* resolve_sig_var(const Scope& scope, const SigVar* var) {
-    return resolve_var(scope, var)->as<SigDef>();
-}
-
 ModVar::ModVar(Builder& builder, std::optional<ast::Identifier> id, const SigVar* signature)
     : Node(builder.arena), Var(id), signature_(signature) {}
 

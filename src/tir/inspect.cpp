@@ -49,6 +49,28 @@ std::tuple<const App*, const Var*, const Scope&> match_app_unapplied(const Scope
 }
 
 // ---------------------------------------------------------------------------------------------------------------------
+// Signatures
+// ---------------------------------------------------------------------------------------------------------------------
+
+const Sig* lookup_sig_var_single(const Scope& scope, const SigVar* var) {
+    auto found = scope.lookup_var_single(var);
+    if (found)
+        return artic::as_dyn<const Sig*>(found);
+    return nullptr;
+}
+
+const SigDef* lookup_sig_var(const Scope& scope, const SigVar* var) {
+    auto [_, found] = lookup_var(scope, var);
+    if (found)
+        return found->as<SigDef>();
+    return nullptr;
+}
+
+const SigDef* resolve_sig_var(const Scope& scope, const SigVar* var) {
+    return resolve_var(scope, var)->as<SigDef>();
+}
+
+// ---------------------------------------------------------------------------------------------------------------------
 // Modules
 // ---------------------------------------------------------------------------------------------------------------------
 
