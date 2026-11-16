@@ -44,11 +44,11 @@ bool LetRec::can_be_bound() const {
     return true;
 }
 
-LetRec::LetRec(Scope& scope, const ArrayRef<std::tuple<const Var*, const Node*>>& vars, const Node* in)
+LetRec::LetRec(Builder& builder, Scope& scope, const ArrayRef<std::tuple<const Var*, const Node*>>& vars, const Node* in)
     : scope(scope), vars(vars), body_(in) {
     //assert(in->is_var() || in->isa<LetRec>());
     for (auto [var, def] : vars) {
-        assert(var->can_bind(scope, def));
+        assert(var->can_bind(builder, def));
     }
 }
 

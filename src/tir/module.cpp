@@ -5,6 +5,7 @@
 #include "artic/tir/scope.h"
 #include "artic/tir/rewrite.h"
 #include "artic/tir/inspect.h"
+#include "artic/tir/unify.h"
 
 namespace artic::tir {
 
@@ -155,7 +156,7 @@ bool CtorSignature::equals(const Def* other) const {
 
 SigVar::SigVar(Builder& builder, std::optional<ast::Identifier> id) : Node(builder.arena), Var(id), Sig() {}
 
-bool SigVar::can_bind(const Scope& scope, const Node* other) const {
+bool SigVar::can_bind(Builder&, const Node* other) const {
     if (artic::isa<const Sig*>(other))
         return true;
     return false;
@@ -169,7 +170,7 @@ void IncompleteSignature::free_variables(FVSet& vars, Seen& seen) const {
 
 SigApp::SigApp(Builder& builder, const CtorVar* applicand, const ArrayRef<const Var*>& args) : App(builder, applicand, args), SigDef(), Node(builder.arena) {}
 
-LetRecSig::LetRecSig(Builder& builder, Scope& scope, const ArrayRef<std::tuple<const Var*, const Node*>>& vars, SigExpr expr) : LetRec(scope, vars, as_sig(expr)), Node(builder.arena), Sig() {}
+LetRecSig::LetRecSig(Builder& builder, Scope& scope, const ArrayRef<std::tuple<const Var*, const Node*>>& vars, SigExpr expr) : LetRec(builder, scope, vars, as_sig(expr)), Node(builder.arena), Sig() {}
 
 bool LetRecSig::equals(const Node* other) const {
     if (auto other_lrt = artic::isa<const LetRecSig*>(other)) {
@@ -303,9 +304,13 @@ const SigVar* ModVar::signature() const {
     return signature_;
 }
 
-bool ModVar::can_bind(const Scope& scope, const Node* other) const {
+bool ModVar::can_bind(Builder& builder, const Node* other) const {
     if (auto mod = artic::isa<const Mod*>(other)) {
-        return signature_implements(mod->signature(), signature());
+        // if (auto impl = match_sig_var<IncompleteSignature>(scope, mod->signature())) {
+        //
+        // }
+        // return signature_implements(mod->signature(), signature());
+        return can_unify_signatures(builder, mod->signature(), signature());
     }
     return false;
 }
@@ -414,7 +419,7 @@ const SigVar* ModError::signature() const {
 }
 
 LetRecMod::LetRecMod(Builder& builder, Scope& scope, const ArrayRef<std::tuple<const Var*, const Node*>>& vars, ModExpr expr)
-    : Node(builder.arena), Mod(), LetRec(scope, vars, as_mod(expr))
+    : Node(builder.arena), Mod(), LetRec(builder, scope, vars, as_mod(expr))
 {}
 
 bool LetRecMod::equals(const Node* other) const {

@@ -66,7 +66,7 @@ ValueVar::ValueVar(Arena& arena, std::optional<ast::Identifier> id, const TypeVa
     : Value(arena, type), Var(id), Node(arena)
 {}
 
-bool ValueVar::can_bind(const Scope& scope, const Node* other) const {
+bool ValueVar::can_bind(Builder&, const Node* other) const {
     if (auto value = artic::isa<const Value*>(other)) {
         return is_subtype(value->type(), type());
     }
@@ -169,7 +169,7 @@ ValueExpr as_valueexpr(const Value* value) {
 
 LetRecValue::LetRecValue(Builder& builder, Scope& scope, const ArrayRef<std::tuple<const Var*, const Node*>>& vars, ValueExpr expr)
     // TODO: make the type opaque if it leaks ?
-    : Node(builder.arena), Value(builder.arena, as_value(expr)->type()), LetRec(scope, vars, as_value(expr))
+    : Node(builder.arena), Value(builder.arena, as_value(expr)->type()), LetRec(builder, scope, vars, as_value(expr))
 {}
 
 ModValueAccess::ModValueAccess(Builder& builder, const ModVar* mod, const Key* key) : ModAccess(builder, mod, key), Node(builder.arena), ValueDef(builder.arena, [&]() -> const TypeVar* {

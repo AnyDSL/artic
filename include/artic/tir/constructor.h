@@ -47,7 +47,7 @@ struct CtorVar : public Ctor, public Var {
 
     const CtorVar* rebuild(Rewriter&, Builder&) const override;
 
-    bool can_bind(const Scope&, const Node*) const override;
+    bool can_bind(Builder&, const Node*) const override;
 
     void print(Printer&) const override;
     void free_variables(FVSet&, Seen&) const override;

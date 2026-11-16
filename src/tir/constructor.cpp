@@ -75,7 +75,7 @@ void Constructor::free_variables(FVSet& vars, Seen& seen) const {
 CtorVar::CtorVar(Arena& arena, std::optional<ast::Identifier> id, const SigVar* sig)
     : Node(arena), Var(id), Ctor(sig) {}
 
-bool CtorVar::can_bind(const Scope& scope, const Node* node) const {
+bool CtorVar::can_bind(Builder&, const Node* node) const {
     if (auto ctor = artic::isa<const Ctor*>(node)) {
         return signature_implements(ctor->ctor_sig, ctor_sig);
     }
@@ -112,6 +112,12 @@ App::App(Builder& builder, const CtorVar* applicand, const ArrayRef<const Var*>&
             auto& dst = builder.enclosing_let_rec();
             applied_ = dst.maybe_schedule(ctor->instantiate_with<Specializer>(dst, args, dst));
         }
+
+        for (size_t i = 0; i < ctor->params.size(); i++) {
+            assert(ctor->params[i]->can_bind(builder, args[i]));
+        }
+    } else {
+        // assert(false);
     }
 }
 

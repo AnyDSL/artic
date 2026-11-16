@@ -195,8 +195,7 @@ const ModVar* Builder::module(std::unordered_map<const Key*, const Var*>&& decls
 }
 
 const Mod* Builder::Unsafe::mod_mod_access(const ModVar* src, const Key* key) {
-    auto mod = lookup_mod_var(builder.scope, src)->isa<Module>();
-    if (mod) {
+    if (auto mod = match_mod_var<Module>(builder.scope, src)) {
         if (auto found = mod->lookup(key))
             return artic::as_dyn<const ModVar*>(found);
     }
@@ -212,8 +211,7 @@ const ModTypeAccess* Builder::Unsafe::mod_type_access(const ModVar* src, const K
 }
 
 const TypeVar* Builder::mod_type_access(const ModVar* src, const Key* key) {
-    auto mod = lookup_mod_var(scope, src)->isa<Module>();
-    if (mod) {
+    if (auto mod = match_mod_var<Module>(scope, src)) {
         if (auto found = mod->lookup(key))
             return artic::as_dyn<const TypeVar*>(found);
     }
@@ -231,8 +229,7 @@ const TypeVar* Builder::mod_type_access(const ModVar* src, const Key* key) {
 }
 
 const Value* Builder::Unsafe::mod_value_access(const ModVar* src, const Key* key) {
-    auto mod = lookup_mod_var(builder.scope, src)->isa<Module>();
-    if (mod) {
+    if (auto mod = match_mod_var<Module>(builder.scope, src)) {
         if (auto found = mod->lookup(key))
             return artic::as_dyn<const ValueVar*>(found);
     }
@@ -252,10 +249,11 @@ const ValueVar* Builder::value_app(const CtorVar* applied, const ArrayRef<const 
 }
 
 const Var* Builder::mod_access(const ModVar* src, const Key* key) {
-    auto mod_sig = resolve_sig_var(scope, src->signature()->as<SigVar>())->as<ModSignature>();
+    auto [mod_sig, mod_sig_scope] = match_sig_var_enter_incomplete<ModSignature>(scope, src->signature()->as<SigVar>());
+    assert(mod_sig);
     auto sig_var = mod_sig->lookup(key);
     assert(sig_var);
-    auto sig = resolve_sig_var(scope, sig_var);
+    auto sig = resolve_sig_var(mod_sig_scope, sig_var);
     if (sig->isa<ModSignature>()) {
         return mod_mod_access(src, key);
     } else if (sig->isa<TypeSignature>()) {

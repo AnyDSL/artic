@@ -45,7 +45,7 @@ struct ValueVar : public Value, public Var {
     const ValueVar* rebuild(Rewriter&, Builder&) const override;
     void free_variables(FVSet&, Seen&) const override;
 
-    bool can_bind(const Scope&, const Node*) const override;
+    bool can_bind(Builder&, const Node*) const override;
 
     const thorin::Def* emit(Emitter&) const override;
     mutable const thorin::Def* emitted = nullptr;

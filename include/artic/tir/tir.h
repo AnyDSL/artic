@@ -111,7 +111,7 @@ struct Var : virtual public Node, public DynCast<Var> {
     void print(Printer&) const override;
     virtual void print_head(Printer&) const = 0;
 
-    virtual bool can_bind(const Scope&, const Node*) const = 0;
+    virtual bool can_bind(Builder&, const Node*) const = 0;
 
     Var(std::optional<ast::Identifier> id) : id(id) {}
 };
@@ -171,7 +171,7 @@ struct LetRec : virtual Node {
 
     bool can_be_bound() const override;
 
-    LetRec(Scope&, const ArrayRef<std::tuple<const Var*, const Node*>>&, const Node*);
+    LetRec(Builder&, Scope&, const ArrayRef<std::tuple<const Var*, const Node*>>&, const Node*);
 };
 
 }

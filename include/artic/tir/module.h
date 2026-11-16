@@ -61,7 +61,7 @@ struct SigVar : public Sig, public Var {
 
     const SigVar* rebuild(Rewriter&, Builder&) const override;
 
-    bool can_bind(const Scope&, const Node*) const override;
+    bool can_bind(Builder&, const Node*) const override;
 
     SigVar(Builder&, std::optional<ast::Identifier> id);
 };
@@ -211,7 +211,7 @@ struct ModVar : public Mod, public Var {
     const SigVar* signature() const override;
     void emit(Emitter&) const override;
 
-    bool can_bind(const Scope&, const Node*) const override;
+    bool can_bind(Builder&, const Node*) const override;
 
     ModVar(Builder&, std::optional<ast::Identifier> id, const SigVar*);
 };

@@ -1099,6 +1099,11 @@ const TypeVar* TypeChecker::infer_type(LetRecBuilder& b, ast::Type& node) {
     return node.type;
 }
 
+const ModVar* TypeChecker::infer_module(LetRecBuilder& b, ast::Type& node) {
+    auto app = node.as<ast::TypeApp>();
+    return app->path.infer(*this, b, NodeKind::Module)->as<ModVar>();
+}
+
 const TypeVar* TypeChecker::infer_field(ast::FieldDecl& node) {
     if (node.field_type)
         return node.field_type->as<TypeVar>();
@@ -1758,7 +1763,7 @@ std::optional<Path::Elem::Inferred> Path::Elem::infer(TypeChecker& checker, Buil
         if (match_sig_var<SigError>(*prev_mod_var->signature()->binder, prev_mod_var->signature()))
             return std::nullopt;
 
-        if (auto mod_sig = match_sig_var<ModSignature>(b.scope, prev_mod_var->signature())) {
+        if (auto [mod_sig, _] = match_sig_var_enter_incomplete<ModSignature>(b.scope, prev_mod_var->signature()); mod_sig) {
             if (auto key = mod_sig->lookup_key(id))
                 return Inferred { .var = b.mod_access(prev_mod_var, key) };
 
@@ -1879,9 +1884,16 @@ std::optional<Path::Elem::Inferred> Path::infer_path(TypeChecker& checker, Build
             auto ctor_sig = resolve_sig_var(b.scope, ctor->ctor_sig)->as<CtorSignature>();
             const size_t type_param_count = ctor_sig->dom.size();
             if (type_param_count == elem.args.size() || (infer_fn_call && type_param_count >= elem.args.size())) {
-                std::vector<const artic::Var*> type_args(type_param_count);
-                for (size_t i = 0, n = elem.args.size(); i < n; ++i)
-                    type_args[i] = checker.infer_type(b.enclosing_let_rec(), *elem.args[i]);
+                std::vector<const artic::Var*> poly_args(type_param_count);
+                for (size_t i = 0, n = elem.args.size(); i < n; ++i) {
+                    if (match_sig_var<TypeSignature>(b.scope, ctor_sig->dom[i]))
+                        poly_args[i] = checker.infer_type(b.enclosing_let_rec(), *elem.args[i]);
+                    else if (auto [ms, _] = match_sig_var_enter_incomplete<ModSignature>(b.scope, ctor_sig->dom[i]); ms)
+                        poly_args[i] = checker.infer_module(b.enclosing_let_rec(), *elem.args[i]);
+                    else {
+                        assert(false);
+                    }
+                }
 
                 // Infer type arguments when not all type arguments are given
                 if (type_param_count != elem.args.size()) {
@@ -1896,7 +1908,7 @@ std::optional<Path::Elem::Inferred> Path::infer_path(TypeChecker& checker, Build
 
                         auto [body, body_scope] = val_ctor->peek_body();
                         auto arg_type = checker.try_coerce(infer_fn_call->callsite_builder, body_scope, infer_fn_call->arg, match_type_var<tir::FnType>(body_scope, body->as<ValueVar>()->type())->dom);
-                        if (!checker.infer_fn_args(b, loc, val_ctor, arg_type, infer_fn_call->ret_type, type_args))
+                        if (!checker.infer_fn_args(b, loc, val_ctor, arg_type, infer_fn_call->ret_type, poly_args))
                             return std::nullopt;
                     } else {
                         checker.error(elem.loc, "expected {} type argument(s), but got {}", type_param_count, elem.args.size());
@@ -1907,15 +1919,15 @@ std::optional<Path::Elem::Inferred> Path::infer_path(TypeChecker& checker, Build
                 // wrap the previously inferred stuff with a new type application
                 switch (ctor_sig->codom_kind) {
                     case NodeKind::Type: prev = Elem::Inferred {
-                            .var = prev->var ? b.enclosing_let_rec().type_app(prev->var->as<CtorVar>(), type_args) : nullptr,
+                            .var = prev->var ? b.enclosing_let_rec().type_app(prev->var->as<CtorVar>(), poly_args) : nullptr,
                         };
                         break;
                     case NodeKind::Value: prev = Elem::Inferred {
-                            .var = prev->var ? b.enclosing_let_rec().value_app(prev->var->as<CtorVar>(), type_args) : nullptr,
+                            .var = prev->var ? b.enclosing_let_rec().value_app(prev->var->as<CtorVar>(), poly_args) : nullptr,
                         };
                         break;
                     case NodeKind::Module: prev = Elem::Inferred {
-                            .var = prev->var ? b.enclosing_let_rec().mod_app(prev->var->as<CtorVar>(), type_args) : nullptr,
+                            .var = prev->var ? b.enclosing_let_rec().mod_app(prev->var->as<CtorVar>(), poly_args) : nullptr,
                         };
                         break;
                     default: assert(false);
@@ -1968,6 +1980,7 @@ const tir::Var* Path::infer(TypeChecker& checker, Builder& b, std::optional<Node
         if (expected_kind == NodeKind::Module) {
             return b.mod_error();
         }
+        assert(false);
         return nullptr;
     }
 

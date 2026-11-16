@@ -65,6 +65,22 @@ const T* match_sig_var(const Scope& scope, const SigVar* var) {
     return nullptr;
 }
 
+template <typename T = SigDef>
+std::tuple<const T*, const Scope&> match_sig_var_enter_incomplete(const Scope& scope, const SigVar* var) {
+    auto def = lookup_sig_var(scope, var);
+    if (def) {
+        if (auto t = def->isa<T>())
+            return { t, scope };
+        if (auto incomplete = def->isa<IncompleteSignature>()) {
+            if (auto ctor = match_ctor_var<SignatureConstructor>(scope, incomplete->ctor)) {
+                auto [body_var, body_scope] = ctor->peek_body();
+                return match_sig_var_enter_incomplete<T>(body_scope, body_var->as<SigVar>());
+            }
+        }
+    }
+    return { nullptr, scope };
+}
+
 // ---------------------------------------------------------------------------------------------------------------------
 // Modules
 // ---------------------------------------------------------------------------------------------------------------------
@@ -72,6 +88,14 @@ const T* match_sig_var(const Scope& scope, const SigVar* var) {
 const ModDef* lookup_mod_var(const Scope& scope, const ModVar* var);
 
 const ModDef* resolve_mod_var(const Scope& scope, const ModVar* var);
+
+template <typename T = ModDef>
+const T* match_mod_var(const Scope& scope, const ModVar* var) {
+    auto def = lookup_mod_var(scope, var);
+    if (def)
+        return def->isa<T>();
+    return nullptr;
+}
 
 // ---------------------------------------------------------------------------------------------------------------------
 // Types

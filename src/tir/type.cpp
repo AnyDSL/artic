@@ -77,7 +77,7 @@ TypeVar::TypeVar(Arena& arena, std::optional<ast::Identifier> id)
     : Type(), Node(arena), Var(id)
 {}
 
-bool TypeVar::can_bind(const Scope&, const Node* other) const {
+bool TypeVar::can_bind(Builder&, const Node* other) const {
     if (artic::isa<const Type*>(other))
         return true;
     return false;
@@ -111,7 +111,7 @@ TypeCtor::TypeCtor(Builder& builder, Scope& scope, bool transparent, const Array
 ModTypeAccess::ModTypeAccess(Builder& builder, const ModVar* var, const Key* key) : ModAccess(builder, var, key), Node(builder.arena) {}
 
 LetRecType::LetRecType(Builder& builder, Scope& scope, const ArrayRef<std::tuple<const Var*, const Node*>>& vars, TypeExpr expr)
-    : Node(builder.arena), Type(), LetRec(scope, vars, as_type(expr))
+    : Node(builder.arena), Type(), LetRec(builder, scope, vars, as_type(expr))
 {}
 
 bool LetRecType::equals(const Node* other) const {

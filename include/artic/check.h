@@ -66,6 +66,7 @@ public:
 
     const tir::Var* infer_mod_decl(ast::Decl&);
     const tir::Var* infer_mod_head(ast::ModDecl&);
+    const tir::ModVar* infer_module(LetRecBuilder&, ast::Type& ast);
 
     const tir::Key* infer_key(ast::NamedDecl&);
 
