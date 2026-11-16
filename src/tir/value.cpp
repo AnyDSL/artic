@@ -172,6 +172,97 @@ LetRecValue::LetRecValue(Builder& builder, Scope& scope, const ArrayRef<std::tup
     : Node(builder.arena), Value(builder.arena, as_value(expr)->type()), LetRec(builder, scope, vars, as_value(expr))
 {}
 
+struct ReverseIncompleteVars {
+    Builder& builder;
+    const ModVar* outside_access;
+    std::unordered_set<const Var*> set;
+    std::unordered_map<const Var*, const Var*> access;
+
+    ReverseIncompleteVars(Builder& builder, const ModVar* outside_access, const Constructor* ctor) : builder(builder), outside_access(outside_access) {
+        assert(ctor);
+        for (auto& param : ctor->params)
+            set.emplace(param);
+    }
+
+    /*void visit(const Scope& scope, const ModVar* mod_var) {
+        if (auto module = match_mod_var<Module>(scope, mod_var)) {
+            for (auto [key, var] : module->decls) {
+                if (set.contains(var)) {
+                    access[var] = builder.mod_access(outside_access, key);
+                }
+            }
+        } else {
+            assert(false);
+        }
+    }
+
+    void visit(const Scope& scope, ModExpr mod) {
+        if (auto is_letrec = std::get_if<const LetRecMod*>(&mod)) {
+            auto letrec = *is_letrec;
+            visit(letrec->scope, letrec->body_expr());
+            return;
+        }
+        auto mod_var = std::get<const ModVar*>(mod);
+        visit(scope, mod_var);
+    }*/
+
+    void visit(const Scope& scope, const SigVar* sig_var) {
+        if (auto module = match_sig_var<ModSignature>(scope, sig_var)) {
+            for (auto [key, var] : module->elems) {
+                if (auto type_sig = match_sig_var<TypeSignature>(scope, var)) {
+                    if (type_sig->type && set.contains(type_sig->type))
+                        access[type_sig->type] = builder.mod_access(outside_access, key);
+                }
+            }
+        } else {
+            assert(false);
+        }
+    }
+
+    void visit(const Scope& scope, SigExpr expr) {
+        if (auto is_letrec = std::get_if<const LetRecSig*>(&expr)) {
+            auto letrec = *is_letrec;
+            visit(letrec->scope, letrec->body_expr());
+            return;
+        }
+        auto var = std::get<const SigVar*>(expr);
+        visit(scope, var);
+    }
+};
+
+struct SigRewriter : Rewriter {
+    Builder& dst;
+    Scope& s;
+
+    FrameGuard root_frame;
+
+    SigRewriter(Builder& dst, Scope& s) : Rewriter(dst.arena, dst.arena), dst(dst), s(s), root_frame(*this, dst) {}
+
+    const Var* lookup(const Var* var) const override {
+        if (!var->binder->is_child_of(&s) && &s != var->binder)
+            return var;
+        return Rewriter::lookup(var);
+    }
+
+    const Node* rewrite(Builder& b, const Def* old) override {
+        // if (old->isa<TypeSignature>())
+        //     return b.type_signature(nullptr);
+        return old->rewrite(*this, b);
+    }
+
+    // enters let-recs recursively until a leaf is found, then rewrites the leaf and all the intermediate definitions as necessary
+    const SigVar* extract_sig(SigExpr expr, const Key* key) {
+        if (auto is_let_rec = std::get_if<const LetRecSig*>(&expr)) {
+            auto let_rec = *is_let_rec;
+            record_letrec(dst, let_rec);
+            return extract_sig(let_rec->body_expr(), key);
+        }
+        auto sig = instantiate_var(std::get<const SigVar*>(expr));
+        auto sig_module = match_sig_var<ModSignature>(*sig->binder, sig);
+        return sig_module->lookup(key);
+    }
+};
+
 ModValueAccess::ModValueAccess(Builder& builder, const ModVar* mod, const Key* key) : ModAccess(builder, mod, key), Node(builder.arena), ValueDef(builder.arena, [&]() -> const TypeVar* {
     if (auto mod_sig = match_sig_var<ModSignature>(*mod->signature()->binder, mod->signature())) {
         auto member_sig = mod_sig->lookup(key);
@@ -179,6 +270,28 @@ ModValueAccess::ModValueAccess(Builder& builder, const ModVar* mod, const Key* k
             return value_sig->value_type;
         }
     }
+
+    if (auto incomplete_sig = match_sig_var<IncompleteSignature>(builder.scope, mod->signature())) {
+        auto ctor = match_ctor_var<SignatureConstructor>(builder.scope, incomplete_sig->ctor);
+        ReverseIncompleteVars reverse_vars(builder, mod, ctor);
+        reverse_vars.visit(ctor->scope, ctor->body_expr());
+
+        SigRewriter rewriter(builder, ctor->scope);
+        for (auto& param : ctor->params) {
+            if (reverse_vars.access.contains(param)) {
+                rewriter.frame().insert(param, reverse_vars.access[param]);
+            }
+        }
+
+        auto final_sig = rewriter.extract_sig(ctor->body_expr(), key);
+        assert(final_sig);
+        auto value_sig = match_sig_var<ValueSignature>(*final_sig->binder, final_sig);
+        assert(value_sig && value_sig->value_type);
+        return value_sig->value_type;
+        // std::unordered_set<const Var*> set;
+        // assert(ctor);
+    }
+
     assert(false);
 }()) {
 
