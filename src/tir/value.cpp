@@ -267,7 +267,10 @@ ModValueAccess::ModValueAccess(Builder& builder, const ModVar* mod, const Key* k
     if (auto mod_sig = match_sig_var<ModSignature>(*mod->signature()->binder, mod->signature())) {
         auto member_sig = mod_sig->lookup(key);
         if (auto value_sig = match_sig_var<ValueSignature>(*member_sig->binder, member_sig)) {
-            return value_sig->value_type;
+            if (auto type_sig = match_sig_var<TypeSignature>(*value_sig->type_sig->binder, value_sig->type_sig)) {
+                if (type_sig->type)
+                    return type_sig->type;
+            }
         }
     }
 
@@ -286,8 +289,11 @@ ModValueAccess::ModValueAccess(Builder& builder, const ModVar* mod, const Key* k
         auto final_sig = rewriter.extract_sig(ctor->body_expr(), key);
         assert(final_sig);
         auto value_sig = match_sig_var<ValueSignature>(*final_sig->binder, final_sig);
-        assert(value_sig && value_sig->value_type);
-        return value_sig->value_type;
+        assert(value_sig && value_sig->type_sig);
+        if (auto type_sig = match_sig_var<TypeSignature>(*value_sig->type_sig->binder, value_sig->type_sig)) {
+            assert(type_sig->type);
+            return type_sig->type;
+        }
         // std::unordered_set<const Var*> set;
         // assert(ctor);
     }

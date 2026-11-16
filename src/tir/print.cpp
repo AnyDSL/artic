@@ -343,7 +343,7 @@ void ValueSignature::print(Printer& p) const {
     p << log::keyword_style("sig") << " ";
     p << log::keyword_style("val");
     p << " : ";
-    p.print(*value_type);
+    p.print(*type_sig);
 }
 
 void TypeSignature::print(Printer& p) const {

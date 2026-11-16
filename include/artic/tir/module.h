@@ -70,7 +70,7 @@ struct SigDef : public Sig, virtual public Def {
 };
 
 struct ValueSignature : public SigDef, PrimDef {
-    const TypeVar* value_type = nullptr;
+    const SigVar* type_sig = nullptr;
 
     size_t hash() const override;
     bool equals(const Def*) const override;
@@ -80,7 +80,7 @@ struct ValueSignature : public SigDef, PrimDef {
 
     //NodeKind element_kind() const override { return NodeKind::Value; }
 
-    ValueSignature(Builder&, const TypeVar*);
+    ValueSignature(Builder&, const SigVar*);
 };
 
 struct TypeSignature : public SigDef, PrimDef {

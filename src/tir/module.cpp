@@ -65,15 +65,15 @@ bool Key::equals(const Node* other) const {
     return false;
 }
 
-ValueSignature::ValueSignature(Builder& builder, const TypeVar* value_type) : Node(builder.arena), SigDef(), PrimDef(), value_type(value_type) {}
+ValueSignature::ValueSignature(Builder& builder, const SigVar* value_sig) : Node(builder.arena), SigDef(), PrimDef(), type_sig(value_sig) {}
 
 size_t ValueSignature::hash() const {
-    return value_type->hash();
+    return type_sig->hash();
 }
 
 bool ValueSignature::equals(const Def* other) const {
     if (auto other_vs = other->isa<ValueSignature>()) {
-        return other_vs->value_type == value_type;
+        return other_vs->type_sig == type_sig;
     }
     return false;
 }
@@ -195,7 +195,7 @@ const SigVar* Sig::from_node(Builder& builder, const Var* node, bool public_inte
     switch (node->kind()) {
         case NodeKind::Value: {
             auto value = node->as<ValueVar>();
-            return builder.value_signature(value->type());
+            return builder.value_signature(Sig::from_node(builder, value->type(), public_interface));
         }
         case NodeKind::Type: {
             return builder.type_signature(public_interface ? node->as<TypeVar>() : nullptr);
@@ -236,9 +236,39 @@ struct SigVisibilityRewriter : Rewriter {
         return Rewriter::lookup(var);
     }
 
+    bool is_type_transitively_structural(const TypeVar* var) {
+        // variables outside of the scope are always safe, we won't rewrite those
+        if (!var->binder->is_child_of(&s) && &s != var->binder)
+            return true;
+        // variables bound by the ctor scope are safe too because we provided rewrites for them already
+        if (&s == var->binder)
+            return true;
+        if (auto addr_t = match_type_var<AddrType>(*var->binder, var)) {
+            return is_type_transitively_structural(addr_t->pointee);
+        }
+        if (auto tuple_t = match_type_var<TupleType>(*var->binder, var)) {
+            bool safe = true;
+            for (auto e : tuple_t->args)
+                safe &= is_type_transitively_structural(e);
+            return safe;
+        }
+        if (auto fn_t = match_type_var<FnType>(*var->binder, var)) {
+            bool safe = true;
+            safe &= is_type_transitively_structural(fn_t->dom);
+            safe &= is_type_transitively_structural(fn_t->codom);
+            return safe;
+        }
+        if (match_type_var<BottomType>(*var->binder, var))
+            return true;
+
+        return false;
+    }
+
     const Node* rewrite(Builder& b, const Def* old) override {
-        // if (old->isa<TypeSignature>())
-        //     return b.type_signature(nullptr);
+        if (auto type_sig = old->isa<TypeSignature>())
+            if (!type_sig->type || !is_type_transitively_structural(type_sig->type))
+                return b.type_signature(nullptr);
+        assert(!(old->isa<TypeDef>() && old->isa<NominalDef>()));
         return old->rewrite(*this, b);
     }
 
@@ -432,7 +462,7 @@ bool LetRecMod::equals(const Node* other) const {
 // Free variables ------------------------------------------------------------------
 
 void ValueSignature::free_variables(FVSet& vars, Seen& seen) const {
-    value_type->free_variables(vars, seen);
+    type_sig->free_variables(vars, seen);
 }
 
 void TypeSignature::free_variables(FVSet& vars, Seen& seen) const {
