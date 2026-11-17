@@ -89,7 +89,8 @@ size_t TypeSignature::hash() const {
 
 bool TypeSignature::equals(const Def* other) const {
     if (auto other_ts = other->isa<TypeSignature>()) {
-        return other_ts->type == type;
+        if (type)
+            return other_ts->type == type;
     }
     return false;
 }

@@ -175,14 +175,9 @@ LetRecValue::LetRecValue(Builder& builder, Scope& scope, const ArrayRef<std::tup
 struct ReverseIncompleteVars {
     Builder& builder;
     const ModVar* outside_access;
-    std::unordered_set<const Var*> set;
-    std::unordered_map<const Var*, const Var*> access;
+    std::unordered_map<const SigVar*, const TypeVar*> type_access;
 
-    ReverseIncompleteVars(Builder& builder, const ModVar* outside_access, const Constructor* ctor) : builder(builder), outside_access(outside_access) {
-        assert(ctor);
-        for (auto& param : ctor->params)
-            set.emplace(param);
-    }
+    ReverseIncompleteVars(Builder& builder, const ModVar* outside_access) : builder(builder), outside_access(outside_access) {}
 
     /*void visit(const Scope& scope, const ModVar* mod_var) {
         if (auto module = match_mod_var<Module>(scope, mod_var)) {
@@ -210,8 +205,7 @@ struct ReverseIncompleteVars {
         if (auto module = match_sig_var<ModSignature>(scope, sig_var)) {
             for (auto [key, var] : module->elems) {
                 if (auto type_sig = match_sig_var<TypeSignature>(scope, var)) {
-                    if (type_sig->type && set.contains(type_sig->type))
-                        access[type_sig->type] = builder.mod_access(outside_access, key);
+                    type_access[var] = builder.mod_type_access(outside_access, key);
                 }
             }
         } else {
@@ -270,19 +264,26 @@ ModValueAccess::ModValueAccess(Builder& builder, const ModVar* mod, const Key* k
             if (auto type_sig = match_sig_var<TypeSignature>(*value_sig->type_sig->binder, value_sig->type_sig)) {
                 if (type_sig->type)
                     return type_sig->type;
+
+                ReverseIncompleteVars reverse_vars(builder, mod);
+                reverse_vars.visit(builder.scope, mod->signature());
+                if (reverse_vars.type_access.contains(value_sig->type_sig))
+                    return reverse_vars.type_access[value_sig->type_sig];
             }
         }
     }
 
     if (auto incomplete_sig = match_sig_var<IncompleteSignature>(builder.scope, mod->signature())) {
         auto ctor = match_ctor_var<SignatureConstructor>(builder.scope, incomplete_sig->ctor);
-        ReverseIncompleteVars reverse_vars(builder, mod, ctor);
+        ReverseIncompleteVars reverse_vars(builder, mod);
         reverse_vars.visit(ctor->scope, ctor->body_expr());
 
         SigRewriter rewriter(builder, ctor->scope);
         for (auto& param : ctor->params) {
-            if (reverse_vars.access.contains(param)) {
-                rewriter.frame().insert(param, reverse_vars.access[param]);
+            for (auto& [sig_var, access] : reverse_vars.type_access) {
+                if (auto type_sig = match_sig_var<TypeSignature>(*sig_var->binder, sig_var); type_sig && type_sig->type == param) {
+                    rewriter.frame().insert(param, access);
+                }
             }
         }
 
@@ -294,6 +295,8 @@ ModValueAccess::ModValueAccess(Builder& builder, const ModVar* mod, const Key* k
             assert(type_sig->type);
             return type_sig->type;
         }
+
+        assert(false);
         // std::unordered_set<const Var*> set;
         // assert(ctor);
     }
