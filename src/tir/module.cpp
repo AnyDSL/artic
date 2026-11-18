@@ -240,6 +240,7 @@ struct SigVisibilityRewriter : Rewriter {
     const Node* rewrite(Builder& b, const Def* old) override {
         // if (old->isa<TypeSignature>())
         //     return b.type_signature(nullptr);
+        assert((!old->isa<TypeDef>() || old->isa<PrimDef>()));
         return old->rewrite(*this, b);
     }
 
