@@ -1816,24 +1816,6 @@ std::optional<Path::Elem::Inferred> Path::Elem::infer(TypeChecker& checker, Buil
                     .index = option.index,
                 },
             };
-            // this->index = *index;
-            /*if (enum_type->decl->options[*index]->struct_type) {
-                // If the enumeration option uses the record syntax, we use the corresponding structure type
-                type = enum_type->decl->options[*index]->struct_type;
-                if (type_app)
-                    type = checker.builder().type_app(type->as<StructType>(), type_app->type_args);
-                return type;
-            } else {
-                auto member = member_type(type_app, enum_type, *index);
-                path.is_ctor = true;
-                if (is_unit_type(member)) {
-                } else {
-                    return Inferred {
-                        .var =
-                    }
-                    return type = checker.builder().fn_type(member, prev_elem_type);
-                }
-            }*/
         }
     }
     checker.expected(loc,"module or enum");

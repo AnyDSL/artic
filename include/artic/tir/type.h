@@ -431,7 +431,6 @@ struct ComplexType : public UserType {
 struct StructType : public ComplexType {
     void print(Printer&) const override;
 
-    using UserType::convert;
     const thorin::Type* convert_head(Emitter&) const override;
     const thorin::Type* convert(Emitter&) const override;
     std::string stringify(Emitter&) const override;
@@ -458,7 +457,6 @@ private:
 struct EnumType : public ComplexType {
     void print(Printer&) const override;
 
-    using UserType::convert;;
     const thorin::Type* convert_head(Emitter&) const override;
     const thorin::Type* convert(Emitter&) const override;
     std::string stringify(Emitter&) const override;
