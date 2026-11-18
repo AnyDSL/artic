@@ -77,6 +77,8 @@ public:
     Builder(const Builder&) = delete;
     virtual ~Builder() {}
 
+    void reparent(Builder&);
+
     const Scope* vars_scope(const Node::FVSet& fvs);
 
     LetRecBuilder& enclosing_let_rec();

@@ -205,8 +205,12 @@ struct ReverseIncompleteVars {
         if (auto module = match_sig_var<ModSignature>(scope, sig_var)) {
             for (auto [key, var] : module->elems) {
                 if (auto type_sig = match_sig_var<TypeSignature>(scope, var)) {
-                    if (type_sig->type)
-                        type_access[type_sig->type] = builder.mod_type_access(outside_access, key);
+                    if (type_sig->type) {
+                        auto acc = builder.mod_type_access(outside_access, key);
+                        type_access[type_sig->type] = acc;
+                        auto [other_var, _] = lookup_var(*type_sig->type->binder, type_sig->type);
+                        type_access[other_var->as<TypeVar>()] = acc;
+                    }
                 }
             }
         } else {

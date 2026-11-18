@@ -27,6 +27,23 @@ void Scope::insert(const Var* var, const Node* value) {
     }
 }
 
+void Scope::reparent(Scope* new_parent) {
+    // assert(is_child_of(new_parent));
+    std::unique_ptr<Scope> self_own = nullptr;
+    if (parent) {
+        for (auto& cs : parent->child_scopes) {
+            if (cs && &*cs == this) {
+                self_own = std::move(cs);
+            }
+        }
+    }
+    if (self_own) {
+        assert(new_parent);
+        new_parent->child_scopes.emplace_back(std::move(self_own));
+    }
+    parent = new_parent;
+}
+
 const Node* Scope::lookup_var_single(const Var* var) const {
     auto found = vars.find(var);
     if (found != vars.end())

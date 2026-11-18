@@ -225,11 +225,21 @@ const SigVar* Sig::from_node(Builder& builder, const Var* node, bool public_inte
 
 struct SigVisibilityRewriter : Rewriter {
     LetRecBuilder& dst;
+    std::unique_ptr<LetRecBuilder> letrec;
+    LetRecBuilder& innermost;
     Scope& s;
-
     FrameGuard root_frame;
 
-    SigVisibilityRewriter(LetRecBuilder& dst, Scope& s) : Rewriter(dst.arena, dst.arena), dst(dst), s(s), root_frame(*this, dst) {}
+    struct WrapFrame {
+        const TypeVar* var;
+        std::unique_ptr<LetRecBuilder> letrec;
+        std::unique_ptr<AbstractBuilder> abs;
+    };
+
+    std::vector<WrapFrame> extra;
+
+    SigVisibilityRewriter(LetRecBuilder& dst, Scope& s) : Rewriter(dst.arena, dst.arena), dst(dst), s(s), letrec(std::make_unique<LetRecBuilder>(dst, "sig_body_builder")), innermost(*letrec), root_frame(*this, innermost) {}
+
 
     const Var* lookup(const Var* var) const override {
         if (!var->binder->is_child_of(&s) && &s != var->binder)
@@ -240,27 +250,56 @@ struct SigVisibilityRewriter : Rewriter {
     const Node* rewrite(Builder& b, const Def* old) override {
         // if (old->isa<TypeSignature>())
         //     return b.type_signature(nullptr);
+        if (old->isa<StructType>()) {
+            auto abs = std::make_unique<AbstractBuilder>(dst, "extra_abs_builder");
+            auto type_var = abs->type_var(std::nullopt);
+            abs->register_var(type_var);
+            // this->letrec->reparent(*abs);
+            extra.emplace_back(type_var, std::move(this->letrec), std::move(abs));
+            this->letrec = std::make_unique<LetRecBuilder>(dst, "extra_outer_letrec_builder");
+            if (extra.size() == 1)
+                innermost.reparent(*extra.back().abs);
+            else
+                extra[extra.size() - 2].letrec->reparent(*extra.back().abs);
+            return type_var;
+        }
+
         assert((!old->isa<TypeDef>() || old->isa<PrimDef>()));
         return old->rewrite(*this, b);
     }
 
+private:
     // enters let-recs recursively until a leaf is found, then rewrites the leaf and all the intermediate definitions as necessary
     const SigVar* extract_sig(ModExpr expr) {
         if (auto is_let_rec = std::get_if<const LetRecMod*>(&expr)) {
             auto let_rec = *is_let_rec;
-            record_letrec(dst, let_rec);
+            record_letrec(innermost, let_rec);
             return extract_sig(let_rec->body_expr());
         }
         return instantiate_var(std::get<const ModVar*>(expr)->signature());
     }
+
+public:
+    const SigVar* extract_sig_wrapped(ModExpr expr) {
+        const SigVar* sig = extract_sig(expr);
+        for (size_t i = 0; i < extra.size(); i++) {
+            size_t j = extra.size() - (1 + i);
+            LetRecBuilder* parent_builder;
+            if (j > 0) {
+                parent_builder = &*extra[j - 1].letrec;
+            } else {
+                parent_builder = &dst;
+            }
+            Array<const Var*> vars { extra[i].var };
+            auto ctor = parent_builder->sig_ctor(extra[i].abs->scope, vars, extra[i].letrec->finish_signature(sig));
+            sig = parent_builder->incomplete_sig(ctor);
+        }
+        return sig;
+    }
 };
 
 const SigVar* Sig::import_sig(LetRecBuilder& dst, const ModCtor* ctor) {
-    SigVisibilityRewriter extractor(dst, ctor->scope);
-    // for (size_t i = 0; i < ctor->params.size(); i++) {
-    //     extractor.frame().insert(ctor->params[i], nullptr);
-    // }
-    return extractor.extract_sig(ctor->body_expr());
+    assert(false);
 }
 
 const SigVar* extract_mod_app_signature(LetRecBuilder& builder, const CtorVar* ctor_var, const ArrayRef<const Var*>& args) {
@@ -276,7 +315,7 @@ const SigVar* extract_mod_app_signature(LetRecBuilder& builder, const CtorVar* c
     for (size_t i = 0; i < args.size(); i++) {
         extractor.frame().insert(ctor->params[i], args[i]);
     }
-    return extractor.extract_sig(ctor->body_expr());
+    return extractor.extract_sig_wrapped(ctor->body_expr());
 }
 
 /*const Node* Sig::to_error(Builder& builder) const {

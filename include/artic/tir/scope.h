@@ -31,6 +31,8 @@ private:
     Scope& new_child(std::string);
     void insert(const Var*, const Node*);
 
+    void reparent(Scope* new_parent);
+
     std::string name;
     std::vector<std::unique_ptr<Scope>> child_scopes;
     std::unordered_map<const Var*, const Node*> vars;

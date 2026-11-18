@@ -686,6 +686,12 @@ const SigVar* Builder::sig_app(const CtorVar* applicand, const ArrayRef<const Va
     return schedule_sig(unsafe().sig_app(applicand, args));
 }
 
+void Builder::reparent(Builder& new_parent) {
+    // assert(parent->scope.is_child_of(&new_parent.scope));
+    scope.reparent(&new_parent.scope);
+    parent = &new_parent;
+}
+
 LetRecBuilder& Builder::enclosing_let_rec() {
     for (Builder* b = this; b; b = b->parent) {
         if (auto mb = b->isa<LetRecBuilder>()) {
