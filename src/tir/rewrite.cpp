@@ -538,7 +538,7 @@ const Node* Control::rewrite(Rewriter& r, Builder& b) const {
 }
 
 const SigVar* ValueSignature::rewrite(Rewriter& rewriter, Builder& b) const {
-    return b.value_signature(rewriter.instantiate_var(type_sig));
+    return b.value_signature(rewriter.instantiate_var(value_type));
 }
 
 const SigVar* TypeSignature::rewrite(Rewriter& rewriter, Builder& b) const {

@@ -217,7 +217,7 @@ bool unify_signatures(const SigVar* s, const SigVar* other, UnifyState* us) {
 
     if (auto vs = match_sig_var<ValueSignature>(*s->binder, s)) {
         if (auto other_vs = match_sig_var<ValueSignature>(*other->binder, other)) {
-            return unify_signatures(vs->type_sig, other_vs->type_sig, us);
+            return unify_types(vs->value_type, other_vs->value_type, us);
         }
     } else if (auto ts = match_sig_var<TypeSignature>(*s->binder, s)) {
         if (auto other_ts = match_sig_var<TypeSignature>(*other->binder, other)) {

@@ -638,11 +638,11 @@ const SigVar* Builder::mod_signature(std::unordered_map<const Key*, const SigVar
     return schedule_sig(unsafe().mod_signature(std::move(elems)));
 }
 
-const ValueSignature* Builder::Unsafe::value_signature(const SigVar* inner) {
+const ValueSignature* Builder::Unsafe::value_signature(const TypeVar* inner) {
     return builder.arena.insert<ValueSignature>(builder, inner);
 }
 
-const SigVar* Builder::value_signature(const SigVar* inner) {
+const SigVar* Builder::value_signature(const TypeVar* inner) {
     return schedule_sig(unsafe().value_signature(inner));
 }
 
