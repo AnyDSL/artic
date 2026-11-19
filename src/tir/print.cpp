@@ -376,10 +376,13 @@ void ModSignature::print(Printer& p) const {
 void CtorSignature::print(Printer& p) const {
     p << log::keyword_style("sig") << " ";p << log::keyword_style("ctor") << "(";
     print_list(p.top(), ", ", dom, [&] (auto& s) {
-        p.print(*s);
+        kind2str(s);
     });
     p << ") -> ";
-    p << kind2str(codom_kind);
+    if (auto kind = std::get_if<NodeKind>(&codom))
+        p << kind2str(*kind);
+    else
+        p.print(*std::get<const SigVar*>(codom));
     //p.print(*codom);
 }
 

@@ -14,6 +14,19 @@ struct Ctor : virtual public Node {
     Ctor(const SigVar* ctor_sig);
 };
 
+struct CtorVar : public Ctor, public Var {
+    void print_head(Printer&) const override;
+
+    const CtorVar* rebuild(Rewriter&, Builder&) const override;
+
+    bool can_bind(Builder&, const Node*) const override;
+
+    void print(Printer&) const override;
+    void free_variables(FVSet&, Seen&) const override;
+
+    CtorVar(Arena&, std::optional<ast::Identifier>, const SigVar*);
+};
+
 struct CtorDef : public Ctor, virtual public Def {
     CtorDef(const SigVar* sig) : Ctor(sig), Def() {}
 };
@@ -42,19 +55,6 @@ private:
     const Node* instantiate_into(Rewriter&, Builder&, ArrayRef<const Var*> args) const;
 };
 
-struct CtorVar : public Ctor, public Var {
-    void print_head(Printer&) const override;
-
-    const CtorVar* rebuild(Rewriter&, Builder&) const override;
-
-    bool can_bind(Builder&, const Node*) const override;
-
-    void print(Printer&) const override;
-    void free_variables(FVSet&, Seen&) const override;
-
-    CtorVar(Arena&, std::optional<ast::Identifier>, const SigVar*);
-};
-
 struct App : public PrimDef {
     const CtorVar* applicand_;
     Array<const Var*> args;
@@ -70,6 +70,12 @@ struct App : public PrimDef {
     App(Builder&, const CtorVar*, const ArrayRef<const Var*>&);
 private:
     const Var* applied_ = nullptr;
+};
+
+struct CtorApp : public App, public CtorDef {
+    void free_variables(FVSet&, Seen&) const override;
+
+    CtorApp(Builder&, const CtorVar*, const ArrayRef<const Var*>&);
 };
 
 }

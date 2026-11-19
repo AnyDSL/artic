@@ -36,10 +36,15 @@ void Ctor::free_variables(FVSet& vars, Seen& seen) const {
 
 Constructor::Constructor(LetRecBuilder& builder, Scope& scope, bool transparent, const ArrayRef<const Var*>& params, const Node* body)
 : CtorDef([&]() -> const SigVar* {
-    Array<const SigVar*> dom(params.size());
+    Array<NodeKind> dom(params.size());
     for (size_t i = 0; i < params.size(); i++) {
-        dom[i] = Sig::from_node(builder, params[i], false);
+        dom[i] = params[i]->kind();
     }
+    if (body->kind() == NodeKind::Ctor) {
+        auto as_ctor = artic::as_dyn<const Ctor*>(body);
+        return builder.ctor_signature(dom, as_ctor->ctor_sig);
+    }
+    assert(body->kind() != NodeKind::Ctor);
     return builder.ctor_signature(dom, body->kind());
 }()), scope(scope), params(params), body_(body), transparent(transparent) {
     for (size_t i = 0; i < params.size(); i++) {

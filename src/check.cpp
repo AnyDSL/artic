@@ -925,9 +925,10 @@ const Var* TypeChecker::maybe_polymorphic(LetRecBuilder& mod_builder, bool trans
 
     const Var* self = nullptr;
     if (type_params) {
-        Array<const SigVar*> ctor_dom(type_params->size());
+        Array<NodeKind> ctor_dom(type_params->size());
         for (size_t i = 0; i < type_params->size(); i++) {
-            ctor_dom[i] = Sig::from_node(mod_builder, (*type_params)[i], false);
+            // ctor_dom[i] = Sig::from_node(mod_builder, (*type_params)[i], false);
+            ctor_dom[i] = (*type_params)[i]->kind();
         }
         auto ctor_sig = mod_builder.ctor_signature(ctor_dom, kind);
         self = mod_builder.ctor_var(id, ctor_sig);
@@ -1868,9 +1869,9 @@ std::optional<Path::Elem::Inferred> Path::infer_path(TypeChecker& checker, Build
             if (type_param_count == elem.args.size() || (infer_fn_call && type_param_count >= elem.args.size())) {
                 std::vector<const artic::Var*> poly_args(type_param_count);
                 for (size_t i = 0, n = elem.args.size(); i < n; ++i) {
-                    if (match_sig_var<TypeSignature>(b.scope, ctor_sig->dom[i]))
+                    if (ctor_sig->dom[i] == NodeKind::Type)
                         poly_args[i] = checker.infer_type(b.enclosing_let_rec(), *elem.args[i]);
-                    else if (auto [ms, _] = match_sig_var_enter_incomplete<ModSignature>(b.scope, ctor_sig->dom[i]); ms)
+                    else if (ctor_sig->dom[i] == NodeKind::Module)
                         poly_args[i] = checker.infer_module(b.enclosing_let_rec(), *elem.args[i]);
                     else {
                         assert(false);
@@ -1899,7 +1900,7 @@ std::optional<Path::Elem::Inferred> Path::infer_path(TypeChecker& checker, Build
                 }
 
                 // wrap the previously inferred stuff with a new type application
-                switch (ctor_sig->codom_kind) {
+                switch (std::get<NodeKind>(ctor_sig->codom)) {
                     case NodeKind::Type: prev = Elem::Inferred {
                             .var = prev->var ? b.enclosing_let_rec().type_app(prev->var->as<CtorVar>(), poly_args) : nullptr,
                         };
@@ -3509,16 +3510,16 @@ const tir::Var* ModDecl::infer_head(TypeChecker& checker, LetRecBuilder& parent_
     build_body_there = &parent_builder;
     const CtorVar* ctor_var = nullptr;
     if (poly_params) {
-        auto type_params = checker.infer(parent_builder, &*this->poly_params);
+        auto poly_params = checker.infer(parent_builder, &*this->poly_params);
 
         poly_abs = new AbstractBuilder(parent_builder, "poly_decl_abs");
         poly_letrec = new LetRecBuilder(*poly_abs, "poly_decl_body");
         build_body_there = poly_letrec;
 
-        Array<const SigVar*> ctor_dom(type_params.size());
-        for (size_t i = 0; i < type_params.size(); i++) {
-            ctor_dom[i] = Sig::from_node(parent_builder, type_params[i], false);
-            poly_abs->register_var(type_params[i]);
+        Array<NodeKind> ctor_dom(poly_params.size());
+        for (size_t i = 0; i < poly_params.size(); i++) {
+            ctor_dom[i] = poly_params[i]->kind();
+            poly_abs->register_var(poly_params[i]);
         }
         auto ctor_sig = parent_builder.ctor_signature(ctor_dom, is_sig ? NodeKind::Signature : NodeKind::Module);
         ctor_var = parent_builder.ctor_var(id, ctor_sig);

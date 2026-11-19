@@ -243,13 +243,22 @@ bool unify_signatures(const SigVar* s, const SigVar* other, UnifyState* us) {
         }
     } else if (auto cs = match_sig_var<CtorSignature>(*s->binder, s)) {
         if (auto other_cs = match_sig_var<CtorSignature>(*other->binder, other)) {
-            if (other_cs->codom_kind != cs->codom_kind)
+            if (other_cs->codom.index() != cs->codom.index())
                 return false;
+            if (auto other_kind = std::get_if<NodeKind>(&other_cs->codom)) {
+                if (*other_kind != std::get<NodeKind>(cs->codom))
+                    return false;
+            } else {
+                auto codom = std::get<const SigVar*>(cs->codom);
+                auto other_codom = std::get<const SigVar*>(other_cs->codom);
+                if (!unify_signatures(codom, other_codom, us))
+                    return false;
+            }
             if (other_cs->dom.size() != cs->dom.size())
                 return false;
             // inverse relationship for "functions"
             for (size_t i = 0; i < other_cs->dom.size(); i++) {
-                if (!unify_signatures(other_cs->dom[i], cs->dom[i], us))
+                if (other_cs->dom[i] != cs->dom[i])
                     return false;
             }
             return true;

@@ -654,12 +654,12 @@ const SigVar* Builder::type_signature(const TypeVar* inner) {
     return schedule_sig(unsafe().type_signature(inner));
 }
 
-const CtorSignature* Builder::Unsafe::ctor_signature(const ArrayRef<const SigVar*>& dom, NodeKind codom_kind) {
-    return builder.arena.insert<CtorSignature>(builder, dom, codom_kind);
+const CtorSignature* Builder::Unsafe::ctor_signature(const ArrayRef<NodeKind>& dom, std::variant<const SigVar*, NodeKind> codom) {
+    return builder.arena.insert<CtorSignature>(builder, dom, codom);
 }
 
-const SigVar* Builder::ctor_signature(const ArrayRef<const SigVar*>& dom, NodeKind codom_kind) {
-    return schedule_sig(unsafe().ctor_signature(dom, codom_kind));
+const SigVar* Builder::ctor_signature(const ArrayRef<NodeKind>& dom, std::variant<const SigVar*, NodeKind> codom) {
+    return schedule_sig(unsafe().ctor_signature(dom, codom));
 }
 
 const SignatureConstructor* Builder::Unsafe::sig_ctor(Scope& scope, const ArrayRef<const Var*>& params, SigExpr expr) {

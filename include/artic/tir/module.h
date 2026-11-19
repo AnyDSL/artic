@@ -115,10 +115,8 @@ struct ModSignature : public SigDef, PrimDef {
 };
 
 struct CtorSignature : public SigDef, PrimDef {
-    Array<const SigVar*> dom;
-    // TODO: do we need real abstractions in here? do we?
-    // const Sig* codom;
-    NodeKind codom_kind;
+    Array<NodeKind> dom;
+    std::variant<const SigVar*, NodeKind> codom;
 
     size_t hash() const override;
     bool equals(const Def*) const override;
@@ -126,9 +124,7 @@ struct CtorSignature : public SigDef, PrimDef {
     const SigVar* rewrite(Rewriter&, Builder&) const override;
     void free_variables(FVSet&, Seen&) const override;
 
-    //NodeKind element_kind() const override { return NodeKind::Ctor; }
-
-    CtorSignature(Builder&, const ArrayRef<const SigVar*>&, NodeKind);
+    CtorSignature(Builder&, const ArrayRef<NodeKind>&, std::variant<const SigVar*, NodeKind>);
 };
 
 struct SignatureConstructor : public Constructor {

@@ -130,15 +130,18 @@ const Key* ModSignature::lookup_key(const ast::Identifier& id) const {
     return nullptr;
 }
 
-CtorSignature::CtorSignature(Builder& builder, const ArrayRef<const SigVar*>& dom, NodeKind codom_kind) : Node(builder.arena), SigDef(), PrimDef(), dom(dom), codom_kind(codom_kind) {
+CtorSignature::CtorSignature(Builder& builder, const ArrayRef<NodeKind>& dom, std::variant<const SigVar*, NodeKind> codom) : Node(builder.arena), SigDef(), PrimDef(), dom(dom), codom(codom) {
     // assert(codom->is_simple());
 }
 
 size_t CtorSignature::hash() const {
     auto h = fnv::Hash();
     for (auto d : dom)
-        h = h.combine(d->hash());
-    //h = h.combine(codom->hash());
+        h = h.combine(d);
+    if (auto kind = std::get_if<NodeKind>(&codom))
+        h = h.combine(kind);
+    else
+        h = h.combine(std::get<const SigVar*>(codom)->hash());
     return h;
 }
 
@@ -150,7 +153,7 @@ bool CtorSignature::equals(const Def* other) const {
             if (other_cts->dom[i] != dom[i])
                 return false;
         }
-        return codom_kind == other_cts->codom_kind;
+        return codom == other_cts->codom;
     }
     return false;
 }
@@ -490,9 +493,11 @@ void ModSignature::free_variables(FVSet& vars, Seen& seen) const {
 }
 
 void CtorSignature::free_variables(FVSet& vars, Seen& seen) const {
-    for (auto d : dom)
-        d->free_variables(vars, seen);
+    // for (auto d : dom)
+    //     d->free_variables(vars, seen);
     //codom->free_variables(vars, seen);
+    if (auto codom_v = std::get_if<const SigVar*>(&codom))
+        (*codom_v)->free_variables(vars, seen);
 }
 
 void ModVar::free_variables(FVSet& vars, Seen& seen) const {

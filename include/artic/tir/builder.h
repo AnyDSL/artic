@@ -89,7 +89,7 @@ public:
     const SigVar* mod_signature(std::unordered_map<const Key*, const SigVar*>&&);
     const SigVar* value_signature(const TypeVar*);
     const SigVar* type_signature(const TypeVar*);
-    const SigVar* ctor_signature(const ArrayRef<const SigVar*>&, NodeKind);
+    const SigVar* ctor_signature(const ArrayRef<NodeKind>&, std::variant<const SigVar*, NodeKind>);
     const CtorVar* sig_ctor(Scope&, const ArrayRef<const Var*>&, SigExpr);
     const SigVar* incomplete_sig(const CtorVar*);
     const SigVar* sig_app(const CtorVar*, const ArrayRef<const Var*>&);
@@ -216,7 +216,7 @@ public:
         const ModSignature* mod_signature(std::unordered_map<const Key*, const SigVar*>&&);
         const ValueSignature* value_signature(const TypeVar*);
         const TypeSignature* type_signature(const TypeVar*);
-        const CtorSignature* ctor_signature(const ArrayRef<const SigVar*>&, NodeKind);
+        const CtorSignature* ctor_signature(const ArrayRef<NodeKind>&, std::variant<const SigVar*, NodeKind>);
         const SignatureConstructor* sig_ctor(Scope&, const ArrayRef<const Var*>&, SigExpr);
         const IncompleteSignature* incomplete_sig(const CtorVar*);
         const SigApp* sig_app(const CtorVar*, const ArrayRef<const Var*>&);

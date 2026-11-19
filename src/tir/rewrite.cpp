@@ -558,11 +558,14 @@ const SigVar* ModSignature::rewrite(Rewriter& rewriter, Builder& b) const {
 }
 
 const SigVar* CtorSignature::rewrite(Rewriter& rewriter, Builder& b) const {
-    Array<const SigVar*> new_dom(dom.size());
-    for (size_t i = 0; i < dom.size(); ++i) {
-        new_dom[i] = rewriter.instantiate_var(dom[i]);
-    }
-    return b.ctor_signature(new_dom, codom_kind);
+    // Array<> new_dom(dom.size());
+    // for (size_t i = 0; i < dom.size(); ++i) {
+    //     new_dom[i] = rewriter.instantiate_var(dom[i]);
+    // }
+    if (auto kind = std::get_if<NodeKind>(&codom))
+        return b.ctor_signature(dom, *kind);
+    else
+        return b.ctor_signature(dom, rewriter.instantiate_var(std::get<const SigVar*>(codom)));
 }
 
 const SignatureConstructor* SignatureConstructor::rewrite(Rewriter& r, Builder& b) const {
