@@ -215,7 +215,7 @@ const TypeVar* Builder::mod_type_access(const ModVar* src, const Key* key) {
         if (auto found = mod->lookup(key))
             return artic::as_dyn<const TypeVar*>(found);
     }
-    if (auto known_mod_sig = match_sig_var<ModSignature>(scope, src->signature())) {
+    if (auto [known_mod_sig, _] = match_sig_var_enter_incomplete<ModSignature>(scope, src->signature()); known_mod_sig) {
         auto member = known_mod_sig->lookup(key);
         assert(member);
         if (auto sig_type = match_sig_var<TypeSignature>(scope, member)) {

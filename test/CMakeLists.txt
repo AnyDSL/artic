@@ -78,6 +78,8 @@ add_test(NAME simple_rec_uses2   COMMAND artic --print-ast ${CMAKE_CURRENT_SOURC
 add_test(NAME simple_poly_fn1    COMMAND artic --print-ast ${CMAKE_CURRENT_SOURCE_DIR}/simple/poly_fn1.art)
 add_test(NAME simple_poly_fn2    COMMAND artic --print-ast ${CMAKE_CURRENT_SOURCE_DIR}/simple/poly_fn2.art)
 add_test(NAME simple_poly_fn3    COMMAND artic --print-ast ${CMAKE_CURRENT_SOURCE_DIR}/simple/poly_fn3.art)
+add_test(NAME simple_poly_mod1   COMMAND artic --print-ast ${CMAKE_CURRENT_SOURCE_DIR}/simple/poly_mod1.art)
+add_test(NAME simple_poly_mod2   COMMAND artic --print-ast ${CMAKE_CURRENT_SOURCE_DIR}/simple/poly_mod2.art)
 add_test(NAME simple_nested_fns  COMMAND artic --print-ast ${CMAKE_CURRENT_SOURCE_DIR}/simple/nested_fns.art)
 add_test(NAME simple_address     COMMAND artic --print-ast ${CMAKE_CURRENT_SOURCE_DIR}/simple/address.art)
 add_test(NAME simple_church      COMMAND artic --print-ast ${CMAKE_CURRENT_SOURCE_DIR}/simple/church.art)
