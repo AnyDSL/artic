@@ -1855,7 +1855,7 @@ std::optional<Path::Elem::Inferred> Path::infer_path(TypeChecker& checker, Build
             }
             if (type) {
                 assert(type_s);
-                if (auto [type_app, struct_type, _] = match_type_app_unapplied<StructType>(*type_s, type); struct_type && struct_type->is_tuple_like()) {
+                if (auto [_, struct_type, _2] = match_type_app_unapplied<StructType>(*type_s, type); struct_type && struct_type->is_tuple_like()) {
                     auto decl = struct_type->decl->as<StructDecl>();
                     prev = Elem::Inferred { .var = decl->ctor_or_default_value(checker) };
                 }
@@ -2471,7 +2471,7 @@ const tir::Var* ProjExpr::infer(TypeChecker& checker, ExprBuilder& expr_builder)
     }
 
     const artic::Type* result_type = nullptr;
-    auto [type_app, struct_type, _] = match_type_app_unapplied<StructType>(expr_builder.scope, expr_type_var);
+    auto [_, struct_type, _2] = match_type_app_unapplied<StructType>(expr_builder.scope, expr_type_var);
     if (std::holds_alternative<Identifier>(field)) {
         // Regular field expressions using identifiers
         if (!struct_type) {
@@ -3740,7 +3740,7 @@ const tir::Var* CtorPtrn::infer(TypeChecker& checker, LetRecBuilder& b) {
     auto inferred_path = path.infer_path(checker, b, std::nullopt);
     if (inferred_path->option) {
         variant_index = inferred_path->option->index;
-        auto [type_app, enum_type, body_s] = match_type_app_unapplied<EnumType>(b.scope, inferred_path->option->parent_type);
+        auto [_, enum_type, body_s] = match_type_app_unapplied<EnumType>(b.scope, inferred_path->option->parent_type);
         if (enum_type) {
             if (arg)
                 checker.check_ptrn(b, *arg, member_type(b, inferred_path->option->parent_type, inferred_path->option->index));
@@ -3811,7 +3811,7 @@ const tir::Var* TuplePtrn::infer(TypeChecker& checker, LetRecBuilder& b) {
 }
 
 const tir::Var* TuplePtrn::check(TypeChecker& checker, LetRecBuilder& b, const artic::TypeVar* expected) {
-    if (auto [app, tuple_type, _] = match_type_app_unapplied<tir::TupleType>(b.scope, expected); tuple_type) {
+    if (auto tuple_type = match_type_var<tir::TupleType>(b.scope, expected)) {
         if (args.size() != tuple_type->args.size()) {
             checker.bad_arguments(loc, "tuple pattern", args.size(), tuple_type->args.size());
             return b.error_value(expected);
