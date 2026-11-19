@@ -1,12 +1,12 @@
-#include <typeinfo>
-#include <algorithm>
-
 #include "artic/tir/type.h"
+
 #include "artic/tir/builder.h"
 #include "artic/tir/scope.h"
 #include "artic/tir/module.h"
 #include "artic/tir/rewrite.h"
 #include "artic/tir/inspect.h"
+
+#include "mod_access_common.h"
 
 namespace artic {
 
@@ -694,8 +694,11 @@ struct MemberTypeExtractor : public Rewriter {
 
     FrameGuard root_frame;
 
+    ReverseIncompleteVars reverse;
+    //std::unordered_map<const TypeVar*, std::tuple<const ModVar*, const Key*>> nominally_accessible;
+
     MemberTypeExtractor(LetRecBuilder& dst, std::optional<size_t> idx)
-        : Rewriter(dst.arena, dst.arena), dst(dst), idx(idx), root_frame(*this, dst) {
+        : Rewriter(dst.arena, dst.arena), dst(dst), idx(idx), root_frame(*this, dst), reverse(dst) {
         // assert(ctor->params.size() == args.size());
         // for (size_t i = 0, n = args.size(); i < n; ++i)
         //     frame().insert(ctor->params[i], args[i]);
@@ -713,7 +716,9 @@ struct MemberTypeExtractor : public Rewriter {
     }
 
     const Node* rewrite(Builder& b, const Def* old) override {
-        assert(!(old->isa<TypeDef>() && old->isa<NominalDef>()));
+        if (old->isa<TypeDef>() && old->isa<NominalDef>()) {
+            assert(false && "rewriting nominal types is to be avoided");
+        }
         return old->rewrite(*this, b);
     }
 
@@ -761,6 +766,15 @@ struct MemberTypeExtractor : public Rewriter {
         if (auto is_let_rec = std::get_if<const LetRecMod*>(&expr)) {
             auto let_rec = *is_let_rec;
             record_letrec(dst, let_rec);
+            for (auto [var, val] : let_rec->vars) {
+                if (auto type_var = var->isa<TypeVar>()) {
+                    if (reverse.type_access.contains(type_var)) {
+                        frame().insert(var, reverse.type_access[type_var]);
+                    }
+                }
+                //if (artic::isa<const UserType*>(val))
+                //    nominally_accessible[var->as<TypeVar>()] = { access, key };
+            }
             return extract_module_member(let_rec->scope, let_rec->body_expr(), key);
         }
         auto old_user_ty_var = std::get<const ModVar*>(expr);
@@ -769,6 +783,7 @@ struct MemberTypeExtractor : public Rewriter {
 
     const TypeVar* extract_module_member(const Scope& scope, const ModVar* mod, const Key* key) {
         if (auto app = match_mod_var<ModApp>(scope, mod)) {
+            reverse.visit(scope, mod, mod);
             FrameGuard guard(*this, dst);
             auto ctor = resolve_ctor_var(scope, app->applicand())->as<ModCtor>();
             assert(ctor->params.size() == app->args.size());

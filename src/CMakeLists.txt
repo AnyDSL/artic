@@ -43,6 +43,7 @@ add_library(libartic
     tir/scope.cpp
     tir/unify.cpp
     tir/builder.cpp
+    tir/mod_access_common.h
     passes/lower_match.cpp
     passes/lower_reflection.cpp
     passes/lower_app.cpp)
