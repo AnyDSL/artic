@@ -1,0 +1,35 @@
+#[import(cc="builtin")]
+fn undef[T]() -> T;
+
+sig S[V] {
+    type T;
+    fn get() -> (T, V);
+}
+
+mod M : S[i32] {
+    type T = i32;
+
+    fn get() = (42, 67);
+}
+
+#[export]
+fn get_M() -> M::T {
+    let (m, _) = M::get();
+    m
+}
+
+mod Generator[U, V] : S[V] {
+    type T = U;
+
+    fn get() -> (T, V) = (super::undef[T](), super::undef[V]());
+}
+
+use Generator[i32, i32] as G;
+#[export]
+fn ok() = G::get();
+
+fn get_t() -> Generator[u32, u32]::T = 67;
+fn get_i() -> u32 = get_t();
+
+#[export]
+fn get_get() = Generator[u32, u32]::get();

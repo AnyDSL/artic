@@ -104,6 +104,8 @@ const Node* Rewriter::instantiate_expr(Builder& b, const Node* must_be_expr) {
         return as_type(instantiate_expr(b, as_typeexpr(type)));
     if (auto mod = artic::isa<const Mod*>(must_be_expr))
         return as_mod(instantiate_expr(b, as_modexpr(mod)));
+    if (auto sig = artic::isa<const Sig*>(must_be_expr))
+        return as_sig(instantiate_expr(b, as_sigexpr(sig)));
     assert(false && "not an expr");
 }
 

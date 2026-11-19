@@ -184,7 +184,7 @@ void LetRecSig::free_variables(FVSet& vars, Seen& seen) const {
     LetRec::free_variables(vars, seen);
 }
 
-SignatureConstructor::SignatureConstructor(Builder& builder, Scope& scope, const ArrayRef<const Var*>& params, SigExpr expr) : Constructor(builder.enclosing_let_rec(), scope, false, params, as_sig(expr)), Node(builder.arena) {}
+SignatureConstructor::SignatureConstructor(Builder& builder, Scope& scope, const ArrayRef<const Var*>& params, SigExpr expr) : Constructor(builder.enclosing_let_rec(), scope, true, params, as_sig(expr)), Node(builder.arena) {}
 
 void SignatureConstructor::free_variables(FVSet& vars, Seen& seen) const {
     Constructor::free_variables(vars, seen);

@@ -69,6 +69,7 @@ add_test(NAME simple_mod3        COMMAND artic --print-ast ${CMAKE_CURRENT_SOURC
 add_test(NAME simple_mod_param1  COMMAND artic --print-ast ${CMAKE_CURRENT_SOURCE_DIR}/simple/mod_param1.art)
 add_test(NAME simple_mod_param2  COMMAND artic --print-ast ${CMAKE_CURRENT_SOURCE_DIR}/simple/mod_param2.art)
 add_test(NAME simple_sig1        COMMAND artic --print-ast ${CMAKE_CURRENT_SOURCE_DIR}/simple/sig1.art)
+add_test(NAME simple_sig2        COMMAND artic --print-ast ${CMAKE_CURRENT_SOURCE_DIR}/simple/sig2.art)
 add_test(NAME simple_use1        COMMAND artic --print-ast ${CMAKE_CURRENT_SOURCE_DIR}/simple/use1.art)
 add_test(NAME simple_use2        COMMAND artic --print-ast ${CMAKE_CURRENT_SOURCE_DIR}/simple/use2.art)
 add_test(NAME simple_use3        COMMAND artic --print-ast ${CMAKE_CURRENT_SOURCE_DIR}/simple/use3.art)

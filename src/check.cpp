@@ -1912,6 +1912,10 @@ std::optional<Path::Elem::Inferred> Path::infer_path(TypeChecker& checker, Build
                             .var = prev->var ? b.enclosing_let_rec().mod_app(prev->var->as<CtorVar>(), poly_args) : nullptr,
                         };
                         break;
+                    case NodeKind::Signature: prev = Elem::Inferred {
+                            .var = prev->var ? b.enclosing_let_rec().sig_app(prev->var->as<CtorVar>(), poly_args) : nullptr,
+                        };
+                        break;
                     default: assert(false);
                 }
             } else if (!elem.args.empty() || /* we allow leaving out type params when importing definitions */ !is_use_path_) {
@@ -3561,8 +3565,8 @@ const tir::Var* ModDecl::infer(TypeChecker& checker, LetRecBuilder& builder) {
     std::vector<const SigVar*> must_implement;
     if (implements) {
         for (auto& signature_path : implements->signatures) {
-            auto sig_var = signature_path.infer(checker, builder, NodeKind::Signature)->as<SigVar>();
-            if (!match_sig_var<SigError>(builder.scope, sig_var)) {
+            auto sig_var = signature_path.infer(checker, *infer_decls_in_this_builder, NodeKind::Signature)->as<SigVar>();
+            if (!match_sig_var<SigError>(infer_decls_in_this_builder->scope, sig_var)) {
                 must_implement.push_back(sig_var);
             }
         }
@@ -3600,7 +3604,7 @@ const tir::Var* ModDecl::infer(TypeChecker& checker, LetRecBuilder& builder) {
 
         // auto imported_sig = Sig::import_sig(*infer_decls_in_this_builder, incomplete_mod_ctor);
         // infer_decls_in_this_builder->bind(sig_var, imported_sig);
-        build_body_there->bind(sig_var, builder.incomplete_sig(sig_ctor));
+        build_body_there->bind(sig_var, build_body_there->incomplete_sig(sig_ctor));
     } else {
         auto unbound_mod = infer_decls_in_this_builder->module(std::move(decls), this);
         infer_decls_in_this_builder->bind(sig_var, unbound_mod->signature());
@@ -3619,7 +3623,7 @@ const tir::Var* ModDecl::infer(TypeChecker& checker, LetRecBuilder& builder) {
     if (poly_params) {
         auto type_params = checker.infer(builder, &*this->poly_params);
         if (is_sig) {
-            assert(false);
+            builder.bind(var, builder.unsafe().sig_ctor(poly_abs->scope, type_params, poly_letrec->finish_signature(sig_var)));
         } else {
             builder.bind(var, builder.unsafe().mod_ctor(poly_abs->scope, type_params, poly_letrec->finish_module(mod_var)));
         }
