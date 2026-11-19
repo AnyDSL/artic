@@ -256,6 +256,42 @@ bool unify_signatures(const SigVar* s, const SigVar* other, UnifyState* us) {
         }
     }
 
+    if (us) {
+        if (auto incomplete = match_sig_var<IncompleteSignature>(*other->binder, other); incomplete) {
+            auto ctor = match_ctor_var<SignatureConstructor>(*incomplete->ctor->binder, incomplete->ctor);
+            assert(ctor);
+            auto [body, body_s] = ctor->peek_body();
+            auto body_sig = body->as<SigVar>();
+            UnifyFrame frame(us->builder, ctor);
+            us->super.push_back(&frame);
+            auto unified = unify_signatures(s, body_sig, us);
+            us->super.pop_back();
+            if (!unified)
+                return false;
+            auto [ok, resolved] = frame.resolve();
+            // other = b.sig_app(incomplete->ctor, resolved);
+            if (ok)
+                return true;
+        }
+
+        if (auto incomplete = match_sig_var<IncompleteSignature>(*s->binder, s); incomplete) {
+            auto ctor = match_ctor_var<SignatureConstructor>(*incomplete->ctor->binder, incomplete->ctor);
+            assert(ctor);
+            auto [body, body_s] = ctor->peek_body();
+            auto body_sig = body->as<SigVar>();
+            UnifyFrame frame(us->builder, ctor);
+            us->sub.push_back(&frame);
+            auto unified = unify_signatures(body_sig, other, us);
+            us->sub.pop_back();
+            if (!unified)
+                return false;
+            auto [ok, resolved] = frame.resolve();
+            // other = b.sig_app(incomplete->ctor, resolved);
+            if (ok)
+                return true;
+        }
+    }
+
     return false;
 }
 
@@ -271,22 +307,6 @@ bool can_unify_signatures(Builder& b, const SigVar* s, const SigVar* other) {
     UnifyState us {
         .builder = b,
     };
-
-    if (auto incomplete = match_sig_var<IncompleteSignature>(*other->binder, other); incomplete) {
-        auto ctor = match_ctor_var<SignatureConstructor>(*incomplete->ctor->binder, incomplete->ctor);
-        assert(ctor);
-        auto [body, body_s] = ctor->peek_body();
-        auto body_sig = body->as<SigVar>();
-        UnifyFrame frame(b, ctor);
-        us.super.push_back(&frame);
-        auto unified = unify_signatures(s, body_sig, &us);
-        us.super.pop_back();
-        if (!unified)
-            return false;
-        auto [ok, resolved] = frame.resolve();
-        // other = b.sig_app(incomplete->ctor, resolved);
-        return ok;
-    }
 
     return unify_signatures(s, other, &us);
 }
