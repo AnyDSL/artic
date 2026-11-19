@@ -115,7 +115,44 @@ std::tuple<const TypeVar*, const Scope&> enter_type_expr_generic(const Scope& sc
     return { std::get<const TypeVar*>(expr), scope };
 }
 
+std::tuple<const TypeVar*, const Scope&> search_type_in_module_path(const Scope& scope, const ModVar* var, std::vector<const Key*> keys);
+
+std::tuple<const TypeVar*, const Scope&> search_type_in_module_path(const Scope& scope, ModExpr expr, std::vector<const Key*> keys) {
+    if (auto is_let_rec = std::get_if<const LetRecMod*>(&expr)) {
+        auto let_rec = *is_let_rec;
+        return search_type_in_module_path(let_rec->scope, let_rec->body_expr(), keys);
+    }
+    auto old_user_ty_var = std::get<const ModVar*>(expr);
+    return search_type_in_module_path(scope, old_user_ty_var, keys);
+}
+
+std::tuple<const TypeVar*, const Scope&> search_type_in_module_path(const Scope& scope, const ModVar* var, std::vector<const Key*> keys) {
+    if (auto mma = match_mod_var<ModModAccess>(scope, var)) {
+        keys.push_back(mma->key);
+        return search_type_in_module_path(scope, mma->mod, keys);
+    }
+    if (auto app = match_mod_var<ModApp>(scope, var)) {
+        auto mod_ctor = match_ctor_var<ModCtor>(scope, app->applicand_);
+        return search_type_in_module_path(mod_ctor->scope, mod_ctor->body_expr(), keys);
+    }
+    if (auto module = match_mod_var<Module>(scope, var)) {
+        assert(keys.size() > 0);
+        auto found = module->lookup(keys.back());
+        keys.pop_back();
+        assert(found);
+        if (keys.empty())
+            return { found->as<TypeVar>(), scope };
+        else
+            return search_type_in_module_path(scope, found->as<ModVar>(), keys);
+    }
+    assert("unbound or unhandled module def");
+}
+
 std::tuple<const TypeApp*, const TypeVar*, const Scope&> match_type_app_unapplied_generic(const Scope& scope, const TypeVar* var) {
+    if (auto mta = match_type_var<ModTypeAccess>(scope, var)) {
+        auto [tv, tv_scope] = search_type_in_module_path(scope, mta->mod, { mta->key });
+        return match_type_app_unapplied_generic(tv_scope, tv);
+    }
     auto [app, body, body_scope] = match_app_unapplied(scope, var);
     if (app) {
         auto type_app = app->as<TypeApp>();

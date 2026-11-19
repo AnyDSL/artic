@@ -691,7 +691,6 @@ bool EnumType::is_trivial() const {
 struct MemberTypeExtractor : public Rewriter {
     LetRecBuilder& dst;
     std::optional<size_t> idx;
-    const Scope* s = nullptr;
 
     FrameGuard root_frame;
 
@@ -714,6 +713,7 @@ struct MemberTypeExtractor : public Rewriter {
     }
 
     const Node* rewrite(Builder& b, const Def* old) override {
+        assert(!(old->isa<TypeDef>() && old->isa<NominalDef>()));
         return old->rewrite(*this, b);
     }
 
@@ -745,14 +745,45 @@ struct MemberTypeExtractor : public Rewriter {
             assert(ctor->params.size() == type_app->args.size());
             for (size_t i = 0, n = type_app->args.size(); i < n; ++i)
                 frame().insert(ctor->params[i], type_app->args[i]);
-            auto old_scope = s;
-            s = &ctor->scope;
-            auto r = extract_member_type(ctor->scope, ctor->body_expr());
-            s = old_scope;
-            return r;
+            return extract_member_type(ctor->scope, ctor->body_expr());
+        }
+
+        if (auto mta = old_user_ty_def->isa<ModTypeAccess>()) {
+            auto member = extract_module_member(scope, mta->mod, mta->key);
+            assert(member->isa<TypeVar>());
+            return member;
         }
 
         assert(false && "unhandled for member_type or this isn't a user type");
+    }
+
+    const TypeVar* extract_module_member(const Scope& scope, ModExpr expr, const Key* key) {
+        if (auto is_let_rec = std::get_if<const LetRecMod*>(&expr)) {
+            auto let_rec = *is_let_rec;
+            record_letrec(dst, let_rec);
+            return extract_module_member(let_rec->scope, let_rec->body_expr(), key);
+        }
+        auto old_user_ty_var = std::get<const ModVar*>(expr);
+        return extract_module_member(scope, old_user_ty_var, key);
+    }
+
+    const TypeVar* extract_module_member(const Scope& scope, const ModVar* mod, const Key* key) {
+        if (auto app = match_mod_var<ModApp>(scope, mod)) {
+            FrameGuard guard(*this, dst);
+            auto ctor = resolve_ctor_var(scope, app->applicand())->as<ModCtor>();
+            assert(ctor->params.size() == app->args.size());
+            for (size_t i = 0, n = app->args.size(); i < n; ++i)
+                frame().insert(ctor->params[i], app->args[i]);
+            return extract_module_member(ctor->scope, ctor->body_expr(), key);
+        }
+        // TODO: module mod accesses
+        if (auto module = match_mod_var<Module>(scope, mod)) {
+            auto found = module->lookup(key);
+            assert(found && found->isa<TypeVar>());
+            return extract_member_type(scope, found->as<TypeVar>());
+        }
+
+        assert(false);
     }
 };
 

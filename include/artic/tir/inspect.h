@@ -125,7 +125,7 @@ std::tuple<const TypeApp*, const TypeVar*, const Scope&> match_type_app_unapplie
 
 template <typename T = TypeDef>
 std::tuple<const TypeApp*, const T*, const Scope&> match_type_app_unapplied(const Scope& scope, const TypeVar* var) {
-    auto [app, body, body_s] = match_app_unapplied(scope, var);
+    auto [app, body, body_s] = match_type_app_unapplied_generic(scope, var);
     if (auto t = match_type_var<T>(body_s, body->as<TypeVar>())) {
         return { app ? app->as<TypeApp>() : nullptr, t, body_s };
     }
