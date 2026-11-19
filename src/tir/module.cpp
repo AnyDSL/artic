@@ -291,6 +291,7 @@ public:
                 parent_builder = &dst;
             }
             Array<const Var*> vars { extra[i].var };
+            assert(&*extra[i].letrec != &dst);
             auto ctor = parent_builder->sig_ctor(extra[i].abs->scope, vars, extra[i].letrec->finish_signature(sig));
             sig = parent_builder->incomplete_sig(ctor);
         }

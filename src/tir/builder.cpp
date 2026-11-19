@@ -993,10 +993,10 @@ const LetRecType* Builder::Unsafe::type_let_rec(const ArrayRef<std::tuple<const 
 
 TypeExpr LetRecBuilder::finish_type(TypeExpr expr) {
     assert(!finished);
+    if (!contents.empty())
+        expr = unsafe().type_let_rec(expand_contents(), expr);
     finished = true;
-    if (contents.empty())
-        return expr;
-    return unsafe().type_let_rec(expand_contents(), expr);
+    return expr;
 }
 
 const LetRecMod* Builder::Unsafe::mod_let_rec(const ArrayRef<std::tuple<const Var*, const Node*>>& contents, ModExpr expr) {
@@ -1005,10 +1005,10 @@ const LetRecMod* Builder::Unsafe::mod_let_rec(const ArrayRef<std::tuple<const Va
 
 ModExpr LetRecBuilder::finish_module(ModExpr expr) {
     assert(!finished);
+    if (!contents.empty())
+        expr = unsafe().mod_let_rec(expand_contents(), expr);
     finished = true;
-    if (contents.empty())
-        return expr;
-    return unsafe().mod_let_rec(expand_contents(), expr);
+    return expr;
 }
 
 const LetRecSig* Builder::Unsafe::sig_let_rec(const ArrayRef<std::tuple<const Var*, const Node*>>& contents, SigExpr expr) {
@@ -1017,10 +1017,10 @@ const LetRecSig* Builder::Unsafe::sig_let_rec(const ArrayRef<std::tuple<const Va
 
 SigExpr LetRecBuilder::finish_signature(SigExpr expr) {
     assert(!finished);
+    if (!contents.empty())
+        expr = unsafe().sig_let_rec(expand_contents(), expr);
     finished = true;
-    if (contents.empty())
-        return expr;
-    return unsafe().sig_let_rec(expand_contents(), expr);
+    return expr;
 }
 
 const LetRecValue* Builder::Unsafe::value_let_rec(const ArrayRef<std::tuple<const Var*, const Node*>>& contents, ValueExpr expr) {
@@ -1029,10 +1029,10 @@ const LetRecValue* Builder::Unsafe::value_let_rec(const ArrayRef<std::tuple<cons
 
 ValueExpr LetRecBuilder::finish_value(ValueExpr expr) {
     assert(!finished);
+    if (!contents.empty())
+        expr = unsafe().value_let_rec(expand_contents(), expr);
     finished = true;
-    if (contents.empty())
-        return expr;
-    return unsafe().value_let_rec(expand_contents(), expr);
+    return expr;
 }
 
 AbstractBuilder::AbstractBuilder(Builder& builder, std::string name)

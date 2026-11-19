@@ -289,7 +289,6 @@ struct LetRecBuilder : public Builder {
     void reserve_bind(const Var*);
     void bind(const Var*, const Node*) override;
 
-    // const LetRec* finish(const Node*);
     TypeExpr finish_type(TypeExpr);
     ModExpr finish_module(ModExpr);
     ValueExpr finish_value(ValueExpr);
