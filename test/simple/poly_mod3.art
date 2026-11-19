@@ -10,7 +10,7 @@ mod M[T] {
     fn take_s(S) -> ();
 }
 
-// Now we're making things though because we actually look inside what constitutes S.
+// Now we're making things tough because we actually look inside what constitutes S.
 fn foo(s: M[i32]::S) -> M[i32]::S {
     let s2 = M[i32]::make_s();
     let s3 = M[i32]::S {

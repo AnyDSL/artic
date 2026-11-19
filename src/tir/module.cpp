@@ -240,7 +240,6 @@ struct SigVisibilityRewriter : Rewriter {
 
     SigVisibilityRewriter(LetRecBuilder& dst, Scope& s) : Rewriter(dst.arena, dst.arena), dst(dst), s(s), letrec(std::make_unique<LetRecBuilder>(dst, "sig_body_builder")), innermost(*letrec), root_frame(*this, innermost) {}
 
-
     const Var* lookup(const Var* var) const override {
         if (!var->binder->is_child_of(&s) && &s != var->binder)
             return var;
@@ -251,16 +250,19 @@ struct SigVisibilityRewriter : Rewriter {
         // if (old->isa<TypeSignature>())
         //     return b.type_signature(nullptr);
         if (old->isa<StructType>()) {
-            auto abs = std::make_unique<AbstractBuilder>(dst, "extra_abs_builder");
+            int i = extra.size();
+            auto abs = std::make_unique<AbstractBuilder>(dst, "extra_abs_builder<" + std::to_string(i) + ">");
             auto type_var = abs->type_var(std::nullopt);
             abs->register_var(type_var);
             // this->letrec->reparent(*abs);
             extra.emplace_back(type_var, std::move(this->letrec), std::move(abs));
-            this->letrec = std::make_unique<LetRecBuilder>(dst, "extra_outer_letrec_builder");
+            this->letrec = std::make_unique<LetRecBuilder>(dst, "extra_outer_letrec_builder<" + std::to_string(i) + ">");
             if (extra.size() == 1)
                 innermost.reparent(*extra.back().abs);
-            else
-                extra[extra.size() - 2].letrec->reparent(*extra.back().abs);
+            else {
+                extra[extra.size() - 2].abs->reparent(*extra[extra.size() - 1].letrec);
+                extra[extra.size() - 1].letrec->reparent(*extra.back().abs);
+            }
             return type_var;
         }
 
@@ -282,19 +284,19 @@ private:
 public:
     const SigVar* extract_sig_wrapped(ModExpr expr) {
         const SigVar* sig = extract_sig(expr);
-        for (size_t i = 0; i < extra.size(); i++) {
-            size_t j = extra.size() - (1 + i);
+        for (size_t j = 0; j < extra.size(); j++) {
             LetRecBuilder* parent_builder;
-            if (j > 0) {
-                parent_builder = &*extra[j - 1].letrec;
+            if (j < extra.size() - 1) {
+                parent_builder = &(*extra[j + 1].letrec);
             } else {
                 parent_builder = &dst;
             }
-            Array<const Var*> vars { extra[i].var };
-            assert(&*extra[i].letrec != &dst);
-            auto ctor = parent_builder->sig_ctor(extra[i].abs->scope, vars, extra[i].letrec->finish_signature(sig));
+            Array<const Var*> vars { extra[j].var };
+            assert(&*extra[j].letrec != &dst);
+            auto ctor = parent_builder->sig_ctor(extra[j].abs->scope, vars, extra[j].letrec->finish_signature(sig));
             sig = parent_builder->incomplete_sig(ctor);
         }
+        // sig->dump_deep(3);
         return sig;
     }
 };
