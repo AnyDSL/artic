@@ -2,6 +2,7 @@
 #include "artic/tir/type.h"
 #include "artic/tir/inspect.h"
 #include "artic/tir/passes.h"
+#include "artic/tir/print.h"
 #include "artic/ast.h"
 #include "artic/print.h"
 #include "artic/locator.h"
@@ -1925,6 +1926,7 @@ std::tuple<Ptr<ast::ModDecl>, std::unique_ptr<Root>, bool> compile(
     const std::vector<std::string>& file_data,
     bool warns_as_errors,
     bool enable_all_warns,
+    bool print_unspecialized,
     ::Arena& arena,
     thorin::World& world,
     Log& log)
@@ -1971,6 +1973,17 @@ std::tuple<Ptr<ast::ModDecl>, std::unique_ptr<Root>, bool> compile(
     if (!lower_match(root_module, log))
         return std::make_tuple(std::move(program), nullptr, false);
 
+    if (print_unspecialized) {
+        if (log.errors > 0 || log.warns > 0)
+            log::out << '\n';
+        artic::Printer p(log::out);
+        p.tab = std::string(4, ' ');
+        tir::Printer tp(p);
+        tp.print(*root_module);
+        log::out << '\n';
+        log::out.stream.flush();
+    }
+
     if (!lower_app(root_module))
         return std::make_tuple(std::move(program), nullptr, false);
 
@@ -1998,5 +2011,5 @@ bool compile(
     log::Output out(error_stream, false);
     Log log(out, &locator);
     ::Arena arena;
-    return get<1>(artic::compile(file_names, file_data, false, false, arena, world, log)) != nullptr;
+    return get<1>(artic::compile(file_names, file_data, false, false, false, arena, world, log)) != nullptr;
 }

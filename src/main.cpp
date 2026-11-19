@@ -101,6 +101,7 @@ struct ProgramOptions {
     bool print_ast = false;
     bool emit_thorin = false;
     bool print_tir = false;
+    bool print_unspecialized_tir = false;
     bool emit_c_int = false;
     bool emit_host_code = false;
     bool emit_c = false;
@@ -170,6 +171,8 @@ struct ProgramOptions {
                     log::error("--show-implicit-casts has been removed.");
                 } else if (matches(argv[i], "--print-tir")) {
                     print_tir = true;
+                } else if (matches(argv[i], "--print-unspecialized-tir")) {
+                    print_unspecialized_tir = true;
                 } else if (matches(argv[i], "--emit-thorin")) {
                     emit_thorin = true;
                 } else if (matches(argv[i], "--emit-json")) {
@@ -332,6 +335,7 @@ int main(int argc, char** argv) {
         opts.files, file_data,
         opts.warns_as_errors,
         opts.enable_all_warns,
+        opts.print_unspecialized_tir,
         arena, thorin.world(), log);
 
     log.print_summary();

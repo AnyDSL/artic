@@ -202,6 +202,7 @@ std::tuple<Ptr<ast::ModDecl>, std::unique_ptr<tir::Root>, bool> compile(
     const std::vector<std::string>& file_data,
     bool warns_as_errors,
     bool enable_all_warns,
+    bool print_unspecialized,
     ::Arena& arena,
     thorin::World& world,
     Log& log);
