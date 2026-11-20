@@ -1,11 +1,14 @@
 #include <algorithm>
 
 #include "artic/check.h"
+
+#include "artic/ast.h"
 #include "artic/tir/builder.h"
 #include "artic/tir/scope.h"
 #include "artic/tir/module.h"
 #include "artic/tir/inspect.h"
 #include "artic/tir/unify.h"
+#include "artic/tir/rewrite.h"
 
 namespace artic {
 
@@ -680,6 +683,132 @@ ValueVar* TypeChecker::summon_value(const TypeVar*, const artic::Loc& at) {
     assert(false && "TODO");
 }
 
+PolyParamsInfer::Frame::Frame(Builder& parent)
+: abstract(parent, "poly_param_abs"), letrec(abstract, "poly_param_letrec") {}
+
+std::vector<const Var*> PolyParamsInfer::as_args() const {
+    std::vector<const Var*> args;
+    for (auto& frame : frames) {
+        for (auto param : frame->params) {
+            args.push_back(param);
+        }
+    }
+    return args;
+}
+
+const SigVar* PolyParamsInfer::build_ctor_signature(int start, NodeKind end) {
+    const SigVar* sig = nullptr;
+    for (int i = frames.size() - 1; i >= start; i--) {
+        PolyParamsInfer::Frame& frame = *frames[i];
+        Array<NodeKind> ctor_dom(frame.params.size());
+        for (size_t j = 0; j < frame.params.size(); j++) {
+            ctor_dom[j] = frame.params[j]->kind();
+        }
+        bool is_first = i == (frames.size() - 1);
+        if (is_first)
+            sig = base.ctor_signature(ctor_dom, end);
+        else
+            sig = base.ctor_signature(ctor_dom, sig);
+    }
+    return sig;
+    // Array<NodeKind> ctor_dom(poly_params.size());
+    // for (size_t i = 0; i < poly_params.size(); i++) {
+    //     ctor_dom[i] = poly_params[i]->kind();
+    //     poly_abs->register_var(poly_params[i]);
+    // }
+    // auto ctor_sig = parent_builder.ctor_signature(ctor_dom, is_sig ? NodeKind::Signature : NodeKind::Module);
+}
+
+const CtorVar* PolyParamsInfer::build_ctor_chain(int idx, const CtorVar* ctor) {
+    if (idx < 0) {
+        assert(idx == -1);
+        return ctor;
+    }
+    LetRecBuilder* prev = get_builder(idx - 1);
+    Frame& frame = *frames.back();
+    /*CtorExpr expr = frames.back()->letrec.finish_ctor(ctor);
+    const CtorVar* ctor_ctor = prev->ctor_ctor(frame.abstract.scope, frame.params, expr);
+    return build_ctor_chain(idx - 1, ctor_ctor);*/
+    assert(false && "TODO: implement ctor ctors");
+}
+
+const CtorVar* PolyParamsInfer::build_ctor(const ModVar* mod) {
+    LetRecBuilder* prev = get_builder(frames.size() - 2);
+    Frame& frame = *frames.back();
+    ModExpr expr = frames.back()->letrec.finish_module(mod);
+    const CtorVar* mod_ctor = prev->mod_ctor(frame.abstract.scope, frame.params, expr);
+    return build_ctor_chain(frames.size() - 2, mod_ctor);
+}
+
+const CtorVar* PolyParamsInfer::build_ctor(const TypeVar* type, bool transparent) {
+    LetRecBuilder* prev = get_builder(frames.size() - 2);
+    Frame& frame = *frames.back();
+    TypeExpr expr = frames.back()->letrec.finish_type(type);
+    const CtorVar* mod_ctor = prev->type_ctor(frame.abstract.scope, transparent, frame.params, expr);
+    return build_ctor_chain(frames.size() - 2, mod_ctor);
+}
+
+const CtorVar* PolyParamsInfer::build_ctor(const SigVar* sig) {
+    LetRecBuilder* prev = get_builder(frames.size() - 2);
+    Frame& frame = *frames.back();
+    SigExpr expr = frames.back()->letrec.finish_signature(sig);
+    const CtorVar* mod_ctor = prev->sig_ctor(frame.abstract.scope, frame.params, expr);
+    return build_ctor_chain(frames.size() - 2, mod_ctor);
+}
+
+const CtorVar* PolyParamsInfer::build_ctor(const ValueVar* value) {
+    LetRecBuilder* prev = get_builder(frames.size() - 2);
+    Frame& frame = *frames.back();
+    ValueExpr expr = frames.back()->letrec.finish_value(value);
+    const CtorVar* mod_ctor = prev->value_ctor(frame.abstract.scope, frame.params, expr);
+    return build_ctor_chain(frames.size() - 2, mod_ctor);
+}
+
+struct R : Rewriter {
+    const PolyParamsInfer& old;
+    PolyParamsInfer& target;
+    const Scope* base = nullptr;
+    R(Arena& a, const PolyParamsInfer& old, PolyParamsInfer& target)
+        : Rewriter(a, a), old(old), target(target) {}
+
+    const Var* lookup(const Var* var) const override {
+        // if (!s || (!var->binder->is_child_of(s) && s != var->binder))
+        //     return var;
+        auto done =  Rewriter::lookup(var);
+        if (done)
+            return done;
+        if (!lookup_pending(var))
+            return var;
+        return nullptr;
+    }
+
+    const Node* rewrite(Builder& b, const Def* def) override {
+        return def->rewrite(*this, b);
+    }
+
+    void duplicate_poly_params(int idx) {
+        assert(idx < old.frames.size());
+        Rewriter::FrameGuard guard(*this, *target.builder);
+        for (auto old_param : old.frames[idx]->params) {
+            auto new_param = old_param->rebuild(*this, *target.builder);
+            target.frames[idx]->add(new_param);
+        }
+        idx++;
+        if (idx >= old.frames.size())
+            return;
+        record_letrec(target.frames[idx]->letrec, old.frames[idx]->letrec);
+        target.next();
+        duplicate_poly_params(idx);
+    }
+};
+
+std::unique_ptr<PolyParamsInfer> PolyParamsInfer::duplicate(LetRecBuilder& base) const {
+    auto dup = std::make_unique<PolyParamsInfer>(base);
+    R r(base.arena, *this, *dup);
+    r.duplicate_poly_params(0);
+    return dup;
+}
+
 // Error messages ------------------------------------------------------------------
 
 bool TypeChecker::should_report_error(const Type* type) {
@@ -920,29 +1049,29 @@ const TypeVar* TypeChecker::join(Builder& b, Ptr<ast::Expr>& left, Ptr<ast::Expr
     return type_var;
 }
 
-const Var* TypeChecker::maybe_polymorphic(LetRecBuilder& mod_builder, bool transparent, const ast::Identifier& id, std::optional<Array<const Var*>>& type_params, NodeKind kind, const std::function<const Var*(LetRecBuilder&, const Var*&, const std::function<void(const Var*)>&)>& f) {
+const Var* TypeChecker::maybe_polymorphic(LetRecBuilder& mod_builder, bool transparent, const ast::Identifier& id, std::unique_ptr<PolyParamsInfer>& poly_params, NodeKind kind, const std::function<const Var*(LetRecBuilder&, const Var*&, const std::function<void(const Var*)>&)>& f) {
     LetRecBuilder* mb = &mod_builder;
 
     const Var* self = nullptr;
-    if (type_params) {
-        Array<NodeKind> ctor_dom(type_params->size());
-        for (size_t i = 0; i < type_params->size(); i++) {
-            // ctor_dom[i] = Sig::from_node(mod_builder, (*type_params)[i], false);
-            ctor_dom[i] = (*type_params)[i]->kind();
-        }
-        auto ctor_sig = mod_builder.ctor_signature(ctor_dom, kind);
-        self = mod_builder.ctor_var(id, ctor_sig);
+    if (poly_params) {
+        // Array<NodeKind> ctor_dom(type_params->size());
+        // for (size_t i = 0; i < type_params->size(); i++) {
+        //     // ctor_dom[i] = Sig::from_node(mod_builder, (*type_params)[i], false);
+        //     ctor_dom[i] = (*type_params)[i]->kind();
+        // }
+        // auto ctor_sig = mod_builder.ctor_signature(ctor_dom, kind);
+        self = mod_builder.ctor_var(id, poly_params->build_ctor_signature(0, kind));
         mod_builder.tie_var(self);
 
-        AbstractBuilder ctor_builder(*mb, "poly_decl_abs");
-        LetRecBuilder ctor_body_builder(ctor_builder, "poly_decl_body");
+        // AbstractBuilder ctor_builder(*mb, "poly_decl_abs");
+        // LetRecBuilder ctor_body_builder(ctor_builder, "poly_decl_body");
 
-        for (auto p : *type_params) {
-            assert(!p->binder);
-            ctor_builder.register_var(p);
-        }
+        // for (auto p : *type_params) {
+        //     assert(!p->binder);
+        //     ctor_builder.register_var(p);
+        // }
 
-        mb = &ctor_body_builder;
+        mb = &poly_params->frames.back()->letrec;
         const Var* inner_var = nullptr;
         auto set_head = [&](const Var* v) {
             inner_var = v;
@@ -950,10 +1079,12 @@ const Var* TypeChecker::maybe_polymorphic(LetRecBuilder& mod_builder, bool trans
 
         inner_var = f(*mb, self, set_head);
         if (auto type_var = inner_var->isa<TypeVar>()) {
-            mod_builder.bind(self, mod_builder.type_ctor(ctor_builder.scope, transparent, *type_params, mb->finish_type(type_var)));
+            mod_builder.bind(self, poly_params->build_ctor(type_var, transparent));
+            //mod_builder.bind(self, mod_builder.type_ctor(ctor_builder.scope, transparent, *type_params, mb->finish_type(type_var)));
         } else if (auto value_var = inner_var->isa<ValueVar>()) {
             assert(!transparent);
-            mod_builder.bind(self, mod_builder.value_ctor(ctor_builder.scope, *type_params, mb->finish_value(value_var)));
+            mod_builder.bind(self, poly_params->build_ctor(value_var));
+            // mod_builder.bind(self, mod_builder.value_ctor(ctor_builder.scope, *type_params, mb->finish_value(value_var)));
         } else if (auto mod_var = inner_var->isa<ModVar>())
             assert(false && "TODO");
             //mod_builder.bind(self, mod_builder.mod_ctor(ctor_builder->scope, *type_params, mb->finish_module(mod_var)));
@@ -969,7 +1100,7 @@ const Var* TypeChecker::maybe_polymorphic(LetRecBuilder& mod_builder, bool trans
     return self;
 }
 
-Array<const Var*> TypeChecker::duplicate_params(Builder& builder, const ArrayRef<const Var*>& params) {
+/*Array<const Var*> TypeChecker::duplicate_params(Builder& builder, const ArrayRef<const Var*>& params) {
     auto poly_vars = Array<const Var*>(params.size());
     for (size_t i = 0; i < params.size(); i++) {
         auto src_var = params[i];
@@ -981,9 +1112,9 @@ Array<const Var*> TypeChecker::duplicate_params(Builder& builder, const ArrayRef
             assert(false && "TODO");
     }
     return poly_vars;
-}
+}*/
 
-static inline void check_kind(TypeChecker& checker, ast::Node& src, const tir::Node* node, NodeKind expected_kind) {
+static void check_kind(TypeChecker& checker, const ast::Node& src, const tir::Node* node, NodeKind expected_kind) {
     if (node->kind() != expected_kind) {
         // TODO: we might want modules to implicity "subkind" as types/values later ?
         checker.error(src.loc, "expected a {} but got a {}", kind2str(expected_kind), kind2str(node->kind()));
@@ -1032,15 +1163,6 @@ const tir::Var* TypeChecker::infer_mod_head(ast::ModDecl& node) {
         node.head = node.infer_head(*this, *root_builder);
     }
     return node.head;
-}
-
-const tir::Var* TypeChecker::infer_poly_param(Builder& b, ast::PolyParam& ast) {
-    if (ast.var)
-        return ast.var;
-    auto var = ast.infer(*this, b);
-    if (ast.attrs)
-        ast.attrs->check(*this, &ast);
-    return var;
 }
 
 // void TypeChecker::add_decl_to_parent_mod_sig(const ast::NamedDecl* decl) {
@@ -1114,10 +1236,10 @@ const TypeVar* TypeChecker::infer_field(ast::FieldDecl& node) {
     return node.field_type;
 }
 
-const Var* TypeChecker::infer_option(ast::OptionDecl& node) {
+const Var* TypeChecker::infer_option(ast::OptionDecl& node, std::unique_ptr<PolyParamsInfer>& parent_poly) {
     if (node.maybe_ctor_type_or_unit)
         return node.maybe_ctor_type_or_unit;
-    node.maybe_ctor_type_or_unit = node.infer(*this, *node.parent->builder);
+    node.maybe_ctor_type_or_unit = node.infer(*this, *node.parent->builder, parent_poly);
     if (node.attrs)
         node.attrs->check(*this, &node);
     return node.maybe_ctor_type_or_unit;
@@ -1236,14 +1358,35 @@ const tir::ValueVar* TypeChecker::check(Builder& b, const Loc& loc, const Litera
     }
 }
 
-Array<const Var*> TypeChecker::infer(Builder& b, ast::PolyParamList* list) {
+std::unique_ptr<PolyParamsInfer> TypeChecker::build_poly_params(Builder& b, const Ptr<ast::PolyParamList>& list) {
     if (!list)
-        return {};
-    Array<const Var*> vars(list->params.size());
+        return nullptr;
+
+    auto infer = std::make_unique<PolyParamsInfer>(b.enclosing_let_rec());
     for (size_t i = 0; i < list->params.size(); ++i) {
-        vars[i] = infer_poly_param(b, *list->params[i]);
+        list->params[i]->build_param(*this, *infer);
     }
-    return vars;
+    return std::move(infer);
+}
+
+std::unique_ptr<PolyParamsInfer> TypeChecker::infer_poly_params(Builder& b, Ptr<ast::PolyParamList>& list) {
+    if (!list)
+        return nullptr;
+
+    auto infer = build_poly_params(b, list);
+    auto infer_vars = infer->as_args();
+    for (size_t i = 0; i < list->params.size(); ++i) {
+        check_poly_param(b, *list->params[i], infer_vars[i]);
+    }
+    return std::move(infer);
+}
+
+const tir::Var* TypeChecker::check_poly_param(Builder& b, ast::PolyParam& ast, const Var* var) {
+    assert(!ast.var && "cannot do this twice");
+    ast.var = var;
+    if (ast.attrs)
+        ast.attrs->check(*this, &ast);
+    return ast.var;
 }
 
 template <typename CheckFn, typename Fields>
@@ -1697,7 +1840,8 @@ std::optional<Path::Elem::Inferred> Path::Elem::infer(TypeChecker& checker, Buil
             // assert(ptrn_decl->tir && "PtrnDecls encountered here should be already emitted.");
             return Inferred { .var = checker.infer_ptrn_decl(b.enclosing_let_rec(), *ptrn_decl) };
         } else if (auto poly_param = path.start_decl->isa<ast::PolyParam>()) {
-            const Var* var = checker.infer_poly_param(b, *poly_param);
+            assert(poly_param->var && "polymorphic parameters must be inferred before use");
+            const Var* var = poly_param->var;
             return Inferred { .var = var };
         } else if (auto mod_decl = path.start_decl->isa<ast::ModDecl>()) {
             return Inferred {
@@ -1952,7 +2096,7 @@ const tir::TypeVar* Path::infer_record_constructor(TypeChecker& checker, Builder
     }
 }
 
-const tir::Var* Path::infer(TypeChecker& checker, Builder& b, std::optional<NodeKind> expected_kind, std::optional<FnCallInferenceContext> infer_fn_call) {
+const tir::Var* Path::infer(TypeChecker& checker, Builder& b, std::optional<NodeKind> expected_kind, std::optional<FnCallInferenceContext> infer_fn_call) const {
     // if (elems.back().is_wildcard())
     //     return nullptr;
 
@@ -3104,12 +3248,20 @@ const tir::Var* AsmExpr::infer(TypeChecker& checker, ExprBuilder& expr_builder) 
 
 // Declarations --------------------------------------------------------------------
 
-const tir::Var* TypeParam::infer(TypeChecker& checker, Builder& builder) {
-    return var = builder.type_var(id);
+const tir::Var* TypeParam::build_param(TypeChecker& checker, PolyParamsInfer& poly_params_infer) const {
+    auto var = poly_params_infer.base.type_var(id);
+    poly_params_infer.frames.back()->add(var);
+    return var;
 }
 
-const tir::Var* ModParam::infer(TypeChecker& checker, Builder& builder) {
-    return var = builder.mod_var(id, signature.infer(checker, builder, NodeKind::Signature)->as<SigVar>());
+const tir::Var* ModParam::build_param(TypeChecker& checker, PolyParamsInfer& poly_params_infer) const {
+    auto mod_sig = signature.infer(checker, *poly_params_infer.builder, NodeKind::Signature)->as<SigVar>();
+    if (mod_sig->binder == &poly_params_infer.frames.back()->letrec.scope) {
+        poly_params_infer.next();
+    }
+    auto var = poly_params_infer.builder->mod_var(id, mod_sig);
+    poly_params_infer.frames.back()->add(var);
+    return var;
 }
 
 const tir::Var* PtrnDecl::check(TypeChecker& checker, LetRecBuilder& builder, const artic::TypeVar* expected) {
@@ -3195,8 +3347,8 @@ const tir::Var* FnDecl::infer(TypeChecker& checker, LetRecBuilder& builder) {
     if (!checker.enter_decl(this))
         return builder.type_error();
 
-    std::optional<Array<const Var*>> params = this->poly_params ? std::make_optional(checker.infer(builder, &*this->poly_params)) : std::nullopt;
-    return checker.maybe_polymorphic(builder, false, id, params, NodeKind::Value, [&](auto& builder, auto& self, auto& set_head) -> const Var* {
+    auto infer_poly_params = checker.infer_poly_params(builder, this->poly_params);
+    return checker.maybe_polymorphic(builder, false, id, infer_poly_params, NodeKind::Value, [&](auto& builder, auto& self, auto& set_head) -> const Var* {
         const Function* tir_fn = nullptr;
         if (fn->ret_type) {
             auto param_type = checker.infer_ptrn(builder, *fn->param);
@@ -3269,8 +3421,8 @@ const tir::Var* StructDecl::infer(TypeChecker& checker, LetRecBuilder& builder) 
     if (!checker.enter_decl(this))
         return builder.type_error();
 
-    std::optional<Array<const Var*>> params = this->poly_params ? std::make_optional(checker.infer(builder, &*this->poly_params)) : std::nullopt;
-    return checker.maybe_polymorphic(builder, false, id, params, NodeKind::Type, [&](auto& builder, auto& self, auto& set_head) -> const Var* {
+    auto poly_params_infer = checker.infer_poly_params(builder, this->poly_params);
+    return checker.maybe_polymorphic(builder, false, id, poly_params_infer, NodeKind::Type, [&](auto& builder, auto& self, auto& set_head) -> const Var* {
         auto struct_type = builder.unsafe().struct_type(this);
         auto var = builder.type_var(id);
         builder.tie_var(var);
@@ -3287,24 +3439,25 @@ const tir::Var* StructDecl::infer(TypeChecker& checker, LetRecBuilder& builder) 
     });
 }
 
-const tir::Var* StructDecl::ctor_or_default_value(TypeChecker& checker) const {
+const Var* StructDecl::ctor_or_default_value(TypeChecker& checker) const {
     if (ctor_or_default_value_)
         return ctor_or_default_value_;
-
     assert(enclosing_module);
     auto& builder = *enclosing_module->infer_decls_in_this_builder;
 
     size_t member_count = fields.size();
 
-    std::optional<Array<const Var*>> params = this->poly_params ? std::make_optional(checker.duplicate_params(builder, checker.infer(builder, &*this->poly_params))) : std::nullopt;
-    ctor_or_default_value_ = checker.maybe_polymorphic(builder, false, id, params, NodeKind::Value, [&](auto& builder, auto& selff, auto& set_head) -> const Var* {
+    std::unique_ptr<PolyParamsInfer> poly_params_infer = checker.build_poly_params(builder, poly_params);
+    //std::optional<Array<const Var*>> params = this->poly_params ? std::make_optional(checker.duplicate_params(builder, checker.infer_poly_params(builder, &*this->poly_params))) : std::nullopt;
+    ctor_or_default_value_ = checker.maybe_polymorphic(builder, false, id, poly_params_infer, NodeKind::Value, [&](auto& builder, auto& selff, auto& set_head) -> const Var* {
         const TypeVar* self_type;
-        if (params) {
-            Array<const tir::Var*> args(params->size());
-            for (size_t i = 0; i < params->size(); i++) {
-                args[i] = (*params)[i];
-            }
-            self_type = builder.type_app(var->as<CtorVar>(), args);
+        if (poly_params_infer) {
+            // assert(false && "TODO: redo");
+            // Array<const tir::Var*> args(params->size());
+            // for (size_t i = 0; i < params->size(); i++) {
+            //     args[i] = (*params)[i];
+            // }
+            self_type = builder.type_app(var->as<CtorVar>(), poly_params_infer->as_args());
         }
         else
             self_type = var->as<TypeVar>();
@@ -3348,14 +3501,17 @@ struct ShadowPolyParamsHelper {
     Ptr<PolyParamList>& list;
 
     std::optional<Array<const Var*>> old_vars;
-    std::optional<Array<const Var*>> new_vars;
+    std::unique_ptr<PolyParamsInfer> new_stuff;
+    //std::optional<Array<const Var*>> new_vars;
 
-    ShadowPolyParamsHelper(TypeChecker& checker, Builder& b, Ptr<PolyParamList>& list) : checker(checker), list(list) {
+    ShadowPolyParamsHelper(TypeChecker& checker, LetRecBuilder& b, Ptr<PolyParamList>& list, const std::unique_ptr<PolyParamsInfer>& prev) : checker(checker), list(list) {
         if (list) {
-            old_vars = checker.infer(b, &*list);
-            new_vars = checker.duplicate_params(b, *old_vars);
+            old_vars = prev->as_args();
+            new_stuff = prev->duplicate(b);
+            //new_vars = checker.duplicate_params(b, *old_vars);
+            auto new_vars = new_stuff->as_args();
             for (size_t i = 0, n = list->params.size(); i < n; ++i) {
-                list->params[i]->var = (*new_vars)[i];
+                list->params[i]->var = (new_vars)[i];
             }
         }
     }
@@ -3369,7 +3525,7 @@ struct ShadowPolyParamsHelper {
     }
 };
 
-const tir::Var* OptionDecl::infer(TypeChecker& checker, LetRecBuilder& parent_builder) {
+const tir::Var* OptionDecl::infer(TypeChecker& checker, LetRecBuilder& parent_builder, std::unique_ptr<PolyParamsInfer>& parent_poly) {
     // we don't want the upcoming definitions to end up enclosed in the enum itself
     assert(parent->enclosing_module);
     checker.enter_decl(this);
@@ -3383,8 +3539,11 @@ const tir::Var* OptionDecl::infer(TypeChecker& checker, LetRecBuilder& parent_bu
         // for struct-like record options, we actually make a sibling definition next to the enum, not inside it!
         auto& parent_sibling_builder = *parent->enclosing_module->infer_decls_in_this_builder;
 
-        ShadowPolyParamsHelper poly_shadow_helper(checker, parent_sibling_builder, parent->poly_params);
-        struct_type = checker.maybe_polymorphic(parent_sibling_builder, true, id, poly_shadow_helper.new_vars, NodeKind::Type, [&](auto& builder, auto& self, auto& set_head) -> const Var* {
+        ShadowPolyParamsHelper poly_shadow_helper(checker, parent_sibling_builder, parent->poly_params, parent_poly);
+        //ShadowPolyParamsHelper poly_shadow_helper(checker, parent_sibling_builder, parent->poly_params);
+        //std::unique_ptr<PolyParamsInfer> poly_params_infer = parent->poly_params_infer ? parent->poly_params_infer->duplicate() : nullptr;
+        //struct_type = checker.maybe_polymorphic(parent_sibling_builder, true, id, poly_shadow_helper.new_vars, NodeKind::Type, [&](auto& builder, auto& self, auto& set_head) -> const Var* {
+        struct_type = checker.maybe_polymorphic(parent_sibling_builder, true, id, poly_shadow_helper.new_stuff, NodeKind::Type, [&](auto& builder, auto& self, auto& set_head) -> const Var* {
             auto struct_type = builder.unsafe().struct_type(this);
             auto var = builder.type_var(id);
             builder.tie_var(var);
@@ -3408,8 +3567,8 @@ const tir::Var* EnumDecl::infer(TypeChecker& checker, LetRecBuilder& builder) {
     if (!checker.enter_decl(this))
         return builder.type_error();
 
-    std::optional<Array<const Var*>> params = this->poly_params ? std::make_optional(checker.infer(builder, &*this->poly_params)) : std::nullopt;
-    return checker.maybe_polymorphic(builder, false, id, params, NodeKind::Type, [&](auto& builder, auto& self, auto& set_head) -> const Var* {
+    auto poly_params_infer = checker.infer_poly_params(builder, this->poly_params);
+    auto var = checker.maybe_polymorphic(builder, false, id, poly_params_infer, NodeKind::Type, [&](auto& builder, auto& self, auto& set_head) -> const Var* {
         auto enum_type = builder.unsafe().enum_type(this);
         auto var = builder.type_var(id);
         builder.tie_var(var);
@@ -3417,14 +3576,15 @@ const tir::Var* EnumDecl::infer(TypeChecker& checker, LetRecBuilder& builder) {
         this->var = self;
         this->builder = &builder;
         for (auto& option : options) {
-            auto option_type_or_ctor = checker.infer_option(*option);
+            auto option_type_or_ctor = checker.infer_option(*option, poly_params_infer);
             const TypeVar* option_type = option_type_or_ctor->isa<TypeVar>();
             if (!option_type) {
-                Array<const tir::Var*> args(params->size());
-                for (size_t i = 0; i < params->size(); ++i) {
-                    args[i] = (*params)[i];
-                }
-                option_type = builder.type_app(option_type_or_ctor->as<CtorVar>(), args);
+                // assert(false && "TODO");
+                // Array<const tir::Var*> args(params->size());
+                // for (size_t i = 0; i < params->size(); ++i) {
+                //     args[i] = (*params)[i];
+                // }
+                option_type = builder.type_app(option_type_or_ctor->as<CtorVar>(), poly_params_infer->as_args());
             }
             enum_type->members.push_back(option_type);
         }
@@ -3434,26 +3594,26 @@ const tir::Var* EnumDecl::infer(TypeChecker& checker, LetRecBuilder& builder) {
         checker.exit_decl(this);
         return var;
     });
+    return var;
 }
 
-const tir::Var* OptionDecl::ctor_or_default_value(TypeChecker& checker) const {
+const Var* OptionDecl::ctor_or_default_value(TypeChecker& checker) const {
     if (ctor_or_default_value_)
         return ctor_or_default_value_;
-
     assert(parent->enclosing_module);
     auto& builder = *parent->enclosing_module->infer_decls_in_this_builder;
 
     assert(!struct_type);
 
-    std::optional<Array<const Var*>> params = parent->poly_params ? std::make_optional(checker.duplicate_params(builder, checker.infer(builder, &*parent->poly_params))) : std::nullopt;
-    ctor_or_default_value_ = checker.maybe_polymorphic(builder, false, id, params, NodeKind::Value, [&](auto& builder, auto& selff, auto& set_head) -> const Var* {
+    std::unique_ptr<PolyParamsInfer> poly_params_infer = checker.build_poly_params(builder, parent->poly_params);
+    return ctor_or_default_value_ = checker.maybe_polymorphic(builder, false, id, poly_params_infer, NodeKind::Value, [&](auto& builder, auto& selff, auto& set_head) -> const Var* {
         const TypeVar* self_type;
-        if (params) {
-            Array<const tir::Var*> args(params->size());
-            for (size_t i = 0; i < params->size(); i++) {
-                args[i] = (*params)[i];
-            }
-            self_type = builder.type_app(parent->var->as<CtorVar>(), args);
+        if (poly_params_infer) {
+            // Array<const tir::Var*> args(params->size());
+            // for (size_t i = 0; i < params->size(); i++) {
+            //     args[i] = (*params)[i];
+            // }
+            self_type = builder.type_app(parent->var->as<CtorVar>(), poly_params_infer->as_args());
         }
         else
             self_type = parent->var->as<TypeVar>();
@@ -3474,15 +3634,14 @@ const tir::Var* OptionDecl::ctor_or_default_value(TypeChecker& checker) const {
             return builder.variant(self_type, index, builder.unit());
         }
     });
-    return ctor_or_default_value_;
 }
 
 const tir::Var* TypeDecl::infer(TypeChecker& checker, LetRecBuilder& builder) {
     if (!checker.enter_decl(this))
         return builder.type_error();
 
-    std::optional<Array<const Var*>> params = this->poly_params ? std::make_optional(checker.infer(builder, &*this->poly_params)) : std::nullopt;
-    auto outer_var = checker.maybe_polymorphic(builder, true, id, params, NodeKind::Type, [&](auto& builder, auto& self, auto& set_head) -> const Var* {
+    auto poly_params_infer = checker.infer_poly_params(builder, this->poly_params);
+    auto outer_var = checker.maybe_polymorphic(builder, true, id, poly_params_infer, NodeKind::Type, [&](auto& builder, auto& self, auto& set_head) -> const Var* {
         // auto var = builder.type_var(id);
         // set_head(var);
         // this->var = self;
@@ -3509,20 +3668,16 @@ const tir::Var* TypeDecl::infer(TypeChecker& checker, LetRecBuilder& builder) {
 const tir::Var* ModDecl::infer_head(TypeChecker& checker, LetRecBuilder& parent_builder) {
     build_body_there = &parent_builder;
     const CtorVar* ctor_var = nullptr;
+    poly_params_infer_ptr = new std::unique_ptr<PolyParamsInfer>();
+    auto& poly_params_infer = *poly_params_infer_ptr;
     if (poly_params) {
-        auto poly_params = checker.infer(parent_builder, &*this->poly_params);
+        poly_params_infer = checker.infer_poly_params(parent_builder, this->poly_params);
 
-        poly_abs = new AbstractBuilder(parent_builder, "poly_decl_abs");
-        poly_letrec = new LetRecBuilder(*poly_abs, "poly_decl_body");
-        build_body_there = poly_letrec;
+        // poly_abs = new AbstractBuilder(parent_builder, "poly_decl_abs");
+        // poly_letrec = new LetRecBuilder(*poly_abs, "poly_decl_body");
+        build_body_there = &poly_params_infer->frames.back()->letrec;
 
-        Array<NodeKind> ctor_dom(poly_params.size());
-        for (size_t i = 0; i < poly_params.size(); i++) {
-            ctor_dom[i] = poly_params[i]->kind();
-            poly_abs->register_var(poly_params[i]);
-        }
-        auto ctor_sig = parent_builder.ctor_signature(ctor_dom, is_sig ? NodeKind::Signature : NodeKind::Module);
-        ctor_var = parent_builder.ctor_var(id, ctor_sig);
+        ctor_var = parent_builder.ctor_var(id, poly_params_infer->build_ctor_signature(0, is_sig ? NodeKind::Signature : NodeKind::Module));
         parent_builder.tie_var(ctor_var);
     }
 
@@ -3621,17 +3776,21 @@ const tir::Var* ModDecl::infer(TypeChecker& checker, LetRecBuilder& builder) {
         infer_decls_in_this_builder->bind(mod_var, unbound_mod);
     }
 
+    auto& poly_params_infer = *poly_params_infer_ptr;
     if (poly_params) {
-        auto type_params = checker.infer(builder, &*this->poly_params);
+        // auto type_params = checker.infer_poly_params(builder, &*this->poly_params);
         if (is_sig) {
-            builder.bind(var, builder.unsafe().sig_ctor(poly_abs->scope, type_params, poly_letrec->finish_signature(sig_var)));
+            // builder.bind(var, builder.unsafe().sig_ctor(poly_abs->scope, type_params, poly_letrec->finish_signature(sig_var)));
+            builder.bind(var, poly_params_infer->build_ctor(sig_var));
         } else {
-            builder.bind(var, builder.unsafe().mod_ctor(poly_abs->scope, type_params, poly_letrec->finish_module(mod_var)));
+            // builder.bind(var, builder.unsafe().mod_ctor(poly_abs->scope, type_params, poly_letrec->finish_module(mod_var)));
+            builder.bind(var, poly_params_infer->build_ctor(mod_var));
         }
 
-        delete poly_letrec;
-        delete poly_abs;
+        // delete poly_letrec;
+        // delete poly_abs;
     }
+    delete poly_params_infer_ptr;
 
     checker.exit_decl(this);
     return var;

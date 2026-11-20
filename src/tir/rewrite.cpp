@@ -299,6 +299,19 @@ void Rewriter::record_letrec(Builder& builder, const LetRec* old) {
     // }
 }
 
+void Rewriter::record_letrec(Builder& builder, const LetRecBuilder& src) {
+    LetRecBuilder& target = builder.enclosing_let_rec();
+    for (auto ovar : src.contents) {
+        auto oval = src.scope.lookup_var_single(ovar);
+        state.top().pending[ovar] = Pending {
+            .ovar = ovar,
+            .orhs = oval,
+            .dst = &target,
+            .frame = &state.top()
+        };
+    }
+}
+
 const Mod* LetRecMod::rewrite(Rewriter& r, Builder& b) const {
     LetRecBuilder& builder = *b.as<LetRecBuilder>();
     r.record_letrec(builder, this);

@@ -79,7 +79,7 @@ public:
 
     const tir::TypeVar* infer_type(LetRecBuilder&, ast::Type& ast);
     const tir::TypeVar* infer_field(ast::FieldDecl&);
-    const tir::Var* infer_option(ast::OptionDecl&);
+    const tir::Var* infer_option(ast::OptionDecl&, std::unique_ptr<PolyParamsInfer>&);
 
     const tir::TypeVar* infer_ptrn_expr_together(ExprBuilder&, ast::Ptrn&, Ptr<ast::Expr>&);
     const tir::TypeVar* check_ptrn(LetRecBuilder&, ast::Ptrn&, const TypeVar*);
@@ -88,13 +88,14 @@ public:
     const tir::ValueVar* infer_ptrn_decl(LetRecBuilder&, ast::PtrnDecl& ast);
     const tir::ValueVar* check_ptrn_decl(LetRecBuilder&, ast::PtrnDecl& ast, const TypeVar*);
 
-    const tir::Var* infer_poly_param(Builder&, ast::PolyParam& ast);
+    const tir::Var* check_poly_param(Builder&, ast::PolyParam& ast, const Var*);
     // const tir::ModVar* check_type_param(ast::TypeParam& ast, const Type*);
 
     const tir::ValueVar* infer(Builder&, const Loc&, const Literal&);
     const tir::ValueVar* check(Builder&, const Loc&, const Literal&, const TypeVar*);
 
-    Array<const Var*> infer(Builder&, ast::PolyParamList*);
+    std::unique_ptr<PolyParamsInfer> infer_poly_params(Builder&, Ptr<ast::PolyParamList>&);
+    std::unique_ptr<PolyParamsInfer> build_poly_params(Builder&, const Ptr<ast::PolyParamList>&);
 
     /// Explores a pattern recursively and makes sure the body is wrapped in Bind nodes that extract the value of each sub-pattern
     void bind_ptrn_params(Builder&, ExprBuilder&, ast::Ptrn&, const ValueVar*, bool = true);
@@ -123,8 +124,8 @@ public:
     const Function* build_fn(Builder&, const ValueVar* param, const std::function<ValueExpr(AbstractBuilder&)>&);
     const Function* build_fn(Builder&, const std::function<ValueExpr(AbstractBuilder&, const std::function<void(const ValueVar*)>&)>&);
 
-    const Var* maybe_polymorphic(LetRecBuilder&, bool, const ast::Identifier&, std::optional<Array<const Var*>>&, NodeKind, const std::function<const Var*(LetRecBuilder&, const Var*&, const std::function<void(const Var*)>&)>&);
-    Array<const Var*> duplicate_params(Builder&, const ArrayRef<const Var*>&);
+    const Var* maybe_polymorphic(LetRecBuilder&, bool, const ast::Identifier&, std::unique_ptr<PolyParamsInfer>&, NodeKind, const std::function<const Var*(LetRecBuilder&, const Var*&, const std::function<void(const Var*)>&)>&);
+    //Array<const Var*> duplicate_params(Builder&, const ArrayRef<const Var*>&);
 
     template <typename CheckFn, typename Fields>
     bool check_fields(
@@ -176,6 +177,51 @@ private:
     friend ast::BlockExpr;
     friend ast::FnExpr;
     friend ast::ImplicitParamPtrn;
+};
+
+struct PolyParamsInfer {
+    LetRecBuilder& base;
+    PolyParamsInfer(LetRecBuilder& base) : base(base) {
+        next();
+    }
+
+    LetRecBuilder* builder = &base;
+    struct Frame {
+        std::vector<const Var*> params;
+        AbstractBuilder abstract;
+        LetRecBuilder letrec;
+        Frame(Builder&);
+
+        void add(const Var* param) {
+            params.push_back(param);
+            abstract.register_var(param);
+        }
+    };
+    std::vector<std::unique_ptr<Frame>> frames;
+
+    void next() {
+        frames.emplace_back(std::make_unique<Frame>(*builder));
+        builder = &frames.back()->letrec;
+    }
+
+    LetRecBuilder* get_builder(int idx) {
+        if (idx < 0) {
+            assert(idx == -1);
+            return &base;
+        }
+        return &frames[idx]->letrec;
+    }
+
+    std::unique_ptr<PolyParamsInfer> duplicate(LetRecBuilder&) const;
+
+    std::vector<const Var*> as_args() const;
+
+    const SigVar* build_ctor_signature(int start, NodeKind);
+    const CtorVar* build_ctor_chain(int, const CtorVar* expr);
+    const CtorVar* build_ctor(const ModVar*);
+    const CtorVar* build_ctor(const SigVar*);
+    const CtorVar* build_ctor(const TypeVar*, bool);
+    const CtorVar* build_ctor(const ValueVar*);
 };
 
 struct ImplicitSrc {

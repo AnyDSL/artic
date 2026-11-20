@@ -45,6 +45,7 @@ namespace tir {
 struct Printer;
 class NameBinder;
 class TypeChecker;
+struct PolyParamsInfer;
 
 template <typename T> using Ptr = arena_ptr<T>;
 template <typename T> using PtrVector = std::vector<Ptr<T>>;
@@ -267,7 +268,7 @@ struct Path : public Node {
     };
 
     std::optional<Elem::Inferred> infer_path(TypeChecker&, tir::Builder&, std::optional<tir::NodeKind>, std::optional<FnCallInferenceContext> = std::nullopt) const;
-    const tir::Var* infer(TypeChecker&, tir::Builder&, std::optional<tir::NodeKind>, std::optional<FnCallInferenceContext> = std::nullopt);
+    const tir::Var* infer(TypeChecker&, tir::Builder&, std::optional<tir::NodeKind>, std::optional<FnCallInferenceContext> = std::nullopt) const;
 
     const tir::TypeVar* infer_record_constructor(TypeChecker&, tir::Builder&);
 
@@ -1267,7 +1268,7 @@ struct CtorDecl : public NamedDecl {
 struct PolyParam : public NamedDecl {
     PolyParam(const Loc& loc, Identifier&& id, bool implicit) : NamedDecl(loc, std::move(id)), implicit(implicit) {}
 
-    virtual const tir::Var* infer(TypeChecker&, tir::Builder&) = 0;
+    virtual const tir::Var* build_param(TypeChecker&, PolyParamsInfer&) const = 0;
 
     bool implicit;
 };
@@ -1282,7 +1283,7 @@ struct TypeParam : public PolyParam {
     // Set during type-checking. Contains the type variable
     mutable const tir::TypeVar* type = nullptr;
 
-    const tir::Var* infer(TypeChecker&, tir::Builder&) override;
+    const tir::Var* build_param(TypeChecker&, PolyParamsInfer&) const override;
     void bind(NameBinder&) override;
     void print(Printer&) const override;
 };
@@ -1295,7 +1296,7 @@ struct ModParam : public PolyParam {
     // Set during type-checking. Contains the module variable
     mutable const tir::ModVar* module = nullptr;
 
-    const tir::Var* infer(TypeChecker&, tir::Builder&) override;
+    const tir::Var* build_param(TypeChecker&, PolyParamsInfer&) const override;
     void bind(NameBinder&) override;
     void print(Printer&) const override;
 };
@@ -1514,7 +1515,7 @@ struct OptionDecl : public RecordDecl {
     mutable const tir::Var* ctor_or_default_value_ = nullptr;
     const tir::Var* ctor_or_default_value(TypeChecker&) const;
 
-    const tir::Var* infer(TypeChecker&, tir::LetRecBuilder&) override;
+    const tir::Var* infer(TypeChecker&, tir::LetRecBuilder&, std::unique_ptr<PolyParamsInfer>&);
     void bind(NameBinder&) override;
     void print(Printer&) const override;
 };
@@ -1537,6 +1538,7 @@ struct EnumDecl : public CtorDecl {
     std::optional<OptionDecl*> find_member(const std::string_view&) const;
 
     // const tir::Type* unnamed_type;
+    // std::unique_ptr<PolyParamsInfer> poly_params_infer;
 
     const tir::Var* infer(TypeChecker&, tir::LetRecBuilder&) override;
     void bind_head(NameBinder&) override;
@@ -1587,8 +1589,7 @@ struct ModDecl : public NamedDecl {
 
     // Created in infer_head
     mutable const tir::Var* head = nullptr;
-    mutable tir::AbstractBuilder* poly_abs = nullptr;
-    mutable tir::LetRecBuilder* poly_letrec = nullptr;
+    std::unique_ptr<PolyParamsInfer>* poly_params_infer_ptr = nullptr;
 
     mutable const tir::SigVar* sig_var = nullptr;
     mutable const tir::ModVar* mod_var = nullptr;

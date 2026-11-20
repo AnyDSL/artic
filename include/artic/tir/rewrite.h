@@ -57,6 +57,7 @@ struct Rewriter {
 
     void instantiate(Root& dst, const Root& old);
     void record_letrec(Builder& builder, const LetRec* old);
+    void record_letrec(Builder& builder, const LetRecBuilder&);
 
     const Var* rebuild_var(Builder& b, const Var*);
 

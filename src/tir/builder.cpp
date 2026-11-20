@@ -269,12 +269,16 @@ const ModCtor* Builder::Unsafe::mod_ctor(Scope& scope, const ArrayRef<const Var*
     return builder.arena.insert<ModCtor>(builder, scope, params, body);
 }
 
+const CtorVar* Builder::mod_ctor(Scope& scope, const ArrayRef<const Var*>& params, ModExpr body) {
+    return schedule_ctor(unsafe().mod_ctor(scope, params, body));
+}
+
 const TypeCtor* Builder::Unsafe::type_ctor(Scope& scope, bool transparent, const ArrayRef<const Var*>& params, TypeExpr body) {
     return builder.arena.insert<TypeCtor>(builder, scope, transparent, params, body);
 }
 
 const CtorVar* Builder::type_ctor(Scope& scope, bool transparent, const ArrayRef<const Var*>& params, TypeExpr body) {
-    return schedule(unsafe().type_ctor(scope, transparent, params, body))->as<CtorVar>();
+    return schedule_ctor(unsafe().type_ctor(scope, transparent, params, body));
 }
 
 const ValueCtor* Builder::Unsafe::value_ctor(Scope& scope, const ArrayRef<const Var*>& params, ValueExpr body) {
@@ -282,7 +286,7 @@ const ValueCtor* Builder::Unsafe::value_ctor(Scope& scope, const ArrayRef<const 
 }
 
 const CtorVar* Builder::value_ctor(Scope& scope, const ArrayRef<const Var*>& params, ValueExpr body) {
-    return schedule(unsafe().value_ctor(scope, params, body))->as<CtorVar>();
+    return schedule_ctor(unsafe().value_ctor(scope, params, body));
 }
 
 const CtorVar* Builder::ctor_var(std::optional<ast::Identifier> id, const SigVar* sig) {
