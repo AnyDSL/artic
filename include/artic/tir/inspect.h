@@ -35,10 +35,6 @@ std::tuple<const SigVar*, const Scope&> enter_sig_expr_generic(const Scope&, Sig
 
 const CtorDef* lookup_ctor_var(const Scope& scope, const CtorVar* var);
 
-const CtorDef* resolve_ctor_var(const Scope& scope, const CtorVar* var);
-
-std::tuple<const App*, const Var*, const Scope&> match_app_unapplied(const Scope& scope, const Var* var);
-
 template <typename T = CtorDef>
 const T* match_ctor_var(const Scope& scope, const CtorVar* var) {
     auto def = lookup_ctor_var(scope, var);

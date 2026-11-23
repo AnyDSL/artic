@@ -746,8 +746,8 @@ struct MemberTypeExtractor : public Rewriter {
 
         if (auto type_app = old_user_ty_def->isa<TypeApp>()) {
             FrameGuard guard(*this, dst);
-            auto ctor = resolve_ctor_var(scope, type_app->applicand())->as<TypeCtor>();
-            assert(ctor->params.size() == type_app->args.size());
+            auto ctor = match_ctor_var<TypeCtor>(scope, type_app->applicand());
+            assert(ctor && ctor->params.size() == type_app->args.size());
             for (size_t i = 0, n = type_app->args.size(); i < n; ++i)
                 frame().insert(ctor->params[i], type_app->args[i]);
             return extract_member_type(ctor->scope, ctor->body_expr());
@@ -785,8 +785,8 @@ struct MemberTypeExtractor : public Rewriter {
         if (auto app = match_mod_var<ModApp>(scope, mod)) {
             reverse.visit(scope, mod, mod);
             FrameGuard guard(*this, dst);
-            auto ctor = resolve_ctor_var(scope, app->applicand())->as<ModCtor>();
-            assert(ctor->params.size() == app->args.size());
+            auto ctor = match_ctor_var<ModCtor>(scope, app->applicand());
+            assert(ctor && ctor->params.size() == app->args.size());
             for (size_t i = 0, n = app->args.size(); i < n; ++i)
                 frame().insert(ctor->params[i], app->args[i]);
             return extract_module_member(ctor->scope, ctor->body_expr(), key);

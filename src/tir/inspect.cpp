@@ -35,19 +35,6 @@ const CtorDef* lookup_ctor_var(const Scope& scope, const CtorVar* var) {
     return nullptr;
 }
 
-const CtorDef* resolve_ctor_var(const Scope& scope, const CtorVar* var) {
-    return resolve_var(scope, var)->as<CtorDef>();
-}
-
-std::tuple<const App*, const Var*, const Scope&> match_app_unapplied(const Scope& scope, const Var* var) {
-    if (auto app = match_var<App>(scope, var)) {
-        auto ctor = resolve_ctor_var(scope, app->applicand());
-        auto [body, body_s] = ctor->as<Constructor>()->peek_body();
-        return { app, body, body_s };
-    }
-    return { nullptr, var, scope };
-}
-
 // ---------------------------------------------------------------------------------------------------------------------
 // Signatures
 // ---------------------------------------------------------------------------------------------------------------------
@@ -181,10 +168,10 @@ std::tuple<const TypeApp*, const TypeVar*, const Scope&> match_type_app_unapplie
         auto [tv, tv_scope] = search_type_in_module_path(scope, mta->mod, { mta->key });
         return match_type_app_unapplied_generic(tv_scope, tv);
     }
-    auto [app, body, body_scope] = match_app_unapplied(scope, var);
-    if (app) {
-        auto type_app = app->as<TypeApp>();
-        auto [type_var, def_scope] = enter_type_expr_generic(body_scope, as_typeexpr(artic::as_dyn<const TypeVar*>(body)));
+    auto type_app = match_type_var<TypeApp>(scope, var);
+    if (type_app) {
+        auto type_ctor = match_ctor_var<TypeCtor>(scope, type_app->applicand());
+        auto [type_var, def_scope] = enter_type_expr_generic(type_ctor->scope, type_ctor->body_expr());
         return { type_app, type_var, def_scope };
     }
     return { nullptr, var, scope };
