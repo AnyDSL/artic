@@ -213,6 +213,12 @@ struct StaticDecl;
 
 /// A path of the form A[T1, ..., TN]:: ... ::Z[U1, ..., UN]
 struct Path : public Node {
+    struct FnCallInferenceContext {
+        Ptr<Expr>& arg;
+        tir::ExprBuilder& callsite_builder;
+        const tir::TypeVar* ret_type;
+    };
+
     struct Elem {
         Loc loc;
         Identifier id;
@@ -241,6 +247,7 @@ struct Path : public Node {
         {}
 
         std::optional<Inferred> infer(TypeChecker& checker, tir::Builder&, size_t, const Path& path, Inferred*, std::optional<tir::NodeKind>) const;
+        std::optional<Inferred> infer_poly_args(TypeChecker&, tir::Builder&, size_t, const Path&, const Inferred&, std::optional<FnCallInferenceContext>) const;
     };
 
     std::vector<Elem> elems;
@@ -260,12 +267,6 @@ struct Path : public Node {
     Path(const Loc& loc, bool is_use_path, std::vector<Elem>&& elems)
         : Node(loc), is_use_path_(is_use_path), elems(std::move(elems))
     {}
-
-    struct FnCallInferenceContext {
-        Ptr<Expr>& arg;
-        tir::ExprBuilder& callsite_builder;
-        const tir::TypeVar* ret_type;
-    };
 
     std::optional<Elem::Inferred> infer_path(TypeChecker&, tir::Builder&, std::optional<tir::NodeKind>, std::optional<FnCallInferenceContext> = std::nullopt) const;
     const tir::Var* infer(TypeChecker&, tir::Builder&, std::optional<tir::NodeKind>, std::optional<FnCallInferenceContext> = std::nullopt) const;
