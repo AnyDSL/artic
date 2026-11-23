@@ -93,7 +93,7 @@ struct LowerApp : public Rewriter {
                 args[i] = instantiate_var(old_app->args[i]);
             }
             if (are_args_known(builder.scope, args)) {
-                auto constructor = resolve_ctor_var(*old_app->applicand()->binder, old_app->applicand())->isa<Constructor>();
+                auto constructor = match_ctor_var<Constructor>(*old_app->applicand()->binder, old_app->applicand());
                 if (constructor)
                     return instantiate_app(builder.enclosing_let_rec(), old_app, constructor, args);
             }

@@ -116,7 +116,8 @@ const TypeVar* extract_value_app_type(LetRecBuilder& builder, const CtorVar* cto
     const Scope* dst_scope = builder.vars_scope(set);
     Builder* dst = builder.find_suitable_builder(dst_scope, NodeKind::Type);
 
-    auto ctor = resolve_ctor_var(builder.scope, ctor_var)->as<ValueCtor>();
+    auto ctor = match_ctor_var<ValueCtor>(builder.scope, ctor_var);
+    assert(ctor && "ValueApp must be used on a known ctor");
     TypeExtractor extractor(*dst->as<LetRecBuilder>(), ctor->scope, artic::as<const Value*>(ctor->body()));
     for (size_t i = 0; i < args.size(); i++) {
         extractor.frame().insert(ctor->params[i], args[i]);

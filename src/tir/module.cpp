@@ -316,7 +316,7 @@ const SigVar* extract_mod_app_signature(LetRecBuilder& builder, const CtorVar* c
     const Scope* dst_scope = builder.vars_scope(set);
     Builder* dst = builder.find_suitable_builder(dst_scope, NodeKind::Type);
 
-    auto ctor = resolve_ctor_var(builder.scope, ctor_var)->as<ModCtor>();
+    auto ctor = match_ctor_var<ModCtor>(builder.scope, ctor_var);
     SigVisibilityRewriter extractor(*dst->as<LetRecBuilder>(), ctor->scope);
     for (size_t i = 0; i < args.size(); i++) {
         extractor.frame().insert(ctor->params[i], args[i]);

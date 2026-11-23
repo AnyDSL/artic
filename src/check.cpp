@@ -1918,10 +1918,10 @@ std::optional<Path::Elem::Inferred> Path::infer_path(TypeChecker& checker, Build
             auto type = prev->var->isa<TypeVar>();
             // enter polymorphic types...
             if (auto ctor_var = prev->var->isa<CtorVar>()) {
-                auto ctor = resolve_ctor_var(b.scope, ctor_var)->isa<Constructor>();
+                auto type_ctor = match_ctor_var<TypeCtor>(b.scope, ctor_var);
                 // TODO: if ctors get signatures, update this
-                if (auto body_type = artic::isa<const tir::Type*>(ctor->body())) {
-                    auto [inner_def, inner_scope] = enter_type_expr_generic(*type_s, as_typeexpr(body_type));
+                if (type_ctor) {
+                    auto [inner_def, inner_scope] = enter_type_expr_generic(*type_s, type_ctor->body_expr());
                     type = inner_def;
                     type_s = &inner_scope;
                 }
@@ -1955,7 +1955,7 @@ std::optional<Path::Elem::Inferred> Path::infer_path(TypeChecker& checker, Build
                     // only infer the last member of a path
                     if (i == n - 1) {
                         assert(infer_fn_call);
-                        auto val_ctor = resolve_ctor_var(b.scope, ctor)->isa<ValueCtor>();
+                        auto val_ctor = match_ctor_var<ValueCtor>(b.scope, ctor);
                         if (!val_ctor) {
                             checker.error(elem.loc, "TODO: inference for a non-resolved polymorphic fn?");
                             return std::nullopt;
