@@ -77,12 +77,12 @@ bool ValueVar::can_bind(Builder&, const Node* other) const {
 
 struct TypeExtractor : public Rewriter {
     LetRecBuilder& dst;
-    Scope& s;
+    const Scope& s;
     const Value* xtract;
 
     FrameGuard root_frame;
 
-    TypeExtractor(LetRecBuilder& dst, Scope& s, const Value* x) : Rewriter(dst.arena, dst.arena), dst(dst), s(s), xtract(x), root_frame(*this, dst) {}
+    TypeExtractor(LetRecBuilder& dst, const Scope& s, const Value* x) : Rewriter(dst.arena, dst.arena), dst(dst), s(s), xtract(x), root_frame(*this, dst) {}
 
     const Var* lookup(const Var* var) const override {
         if (!var->binder->is_child_of(&s) && &s != var->binder)
@@ -116,13 +116,20 @@ const TypeVar* extract_value_app_type(LetRecBuilder& builder, const CtorVar* cto
     const Scope* dst_scope = builder.vars_scope(set);
     Builder* dst = builder.find_suitable_builder(dst_scope, NodeKind::Type);
 
-    auto ctor = match_ctor_var<ValueCtor>(builder.scope, ctor_var);
+    auto [chain, ctor, inner_scope] = match_ctor_chain<ValueCtor>(builder.scope, ctor_var);
     assert(ctor && "ValueApp must be used on a known ctor");
-    TypeExtractor extractor(*dst->as<LetRecBuilder>(), ctor->scope, artic::as<const Value*>(ctor->body()));
-    for (size_t i = 0; i < args.size(); i++) {
-        extractor.frame().insert(ctor->params[i], args[i]);
-    }
-    return extractor.extract_type(ctor->body_expr());
+    TypeExtractor extractor(*dst->as<LetRecBuilder>(), inner_scope, artic::as<const Value*>(ctor->body()));
+    // size_t j = 0, k = 0;
+    // for (size_t i = 0; i < args.size(); i++) {
+    //     if (k >= chain[j]->params.size()) {
+    //         j++;
+    //         k = 0;
+    //     }
+    //     extractor.frame().insert(chain[j]->params[k++], args[i]);
+    // }
+    return extractor.with_chain_args<const TypeVar*>(*dst, chain, args, [&]() -> const TypeVar* {
+        return extractor.extract_type(ctor->body_expr());
+    });
 }
 
 ValueApp::ValueApp(Builder& builder, const CtorVar* ctor_var, const ArrayRef<const Var*>& args)

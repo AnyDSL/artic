@@ -44,6 +44,17 @@ const T* match_ctor_var(const Scope& scope, const CtorVar* var) {
     return nullptr;
 }
 
+std::tuple<std::vector<const Constructor*>, const Node*, const Scope&> match_ctor_chain_generic(const Scope&, const CtorVar*);
+
+template<typename T>
+std::tuple<std::vector<const Constructor*>, const T*, const Scope&> match_ctor_chain(const Scope& scope, const CtorVar* var) {
+    auto [chain, node, node_s] = match_ctor_chain_generic(scope, var);
+    if (auto t = artic::isa<const T*>(node)) {
+        return { chain, t, node_s };
+    }
+    return { chain, nullptr, node_s };
+}
+
 // ---------------------------------------------------------------------------------------------------------------------
 // Signatures
 // ---------------------------------------------------------------------------------------------------------------------

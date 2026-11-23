@@ -35,6 +35,26 @@ const CtorDef* lookup_ctor_var(const Scope& scope, const CtorVar* var) {
     return nullptr;
 }
 
+std::tuple<std::vector<const Constructor*>, const Node*, const Scope&> match_ctor_chain_generic(const Scope& initial_scope, const CtorVar* var) {
+    const Scope* scope = &initial_scope;
+    std::vector<const Constructor*> chain;
+
+    while (true) {
+        if (auto ctor_ctor = match_ctor_var<ConstructorConstructor>(*scope, var)) {
+            chain.push_back(ctor_ctor);
+            auto [next, next_s] = ctor_ctor->peek_body();
+            var = next->as<CtorVar>();
+            scope = &next_s;
+        } else {
+            auto other_ctor = match_ctor_var<Constructor>(*scope, var);
+            chain.push_back(other_ctor);
+            return { chain, other_ctor, *scope };
+            // auto [next, next_s] = other_ctor->peek_body();
+            // return { chain, next, next_s };
+        }
+    }
+}
+
 // ---------------------------------------------------------------------------------------------------------------------
 // Signatures
 // ---------------------------------------------------------------------------------------------------------------------

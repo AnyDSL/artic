@@ -98,6 +98,27 @@ struct Rewriter {
         }
     };
 
+    template <typename T>
+    T with_chain_args(Builder& builder, const ArrayRef<const Constructor*>& chain, const ArrayRef<const Var*>& args, const std::function<T()>& fn) {
+        if (args.size() == 0) {
+            assert(chain.size() == 0);
+            return fn();
+        } else {
+            FrameGuard guard(*this, builder);
+            assert(chain.size() > 0);
+            const Constructor* c = chain.front();
+            for (size_t i = 0; i < c->params.size(); i++) {
+                frame().insert(c->params[i], args[i]);
+            }
+            const Node* b = c->body();
+            while (auto letrec = artic::isa<const LetRec*>(b)) {
+                record_letrec(builder, letrec);
+                b = letrec->body();
+            }
+            return with_chain_args(builder, chain.skip_front(), args.skip_front(c->params.size()), fn);
+        }
+    }
+
     Frame& frame() {
         return state.top();
     }
