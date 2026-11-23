@@ -94,8 +94,7 @@ public:
     const tir::ValueVar* infer(Builder&, const Loc&, const Literal&);
     const tir::ValueVar* check(Builder&, const Loc&, const Literal&, const TypeVar*);
 
-    std::unique_ptr<PolyParamsInfer> infer_poly_params(Builder&, Ptr<ast::PolyParamList>&);
-    std::unique_ptr<PolyParamsInfer> build_poly_params(Builder&, const Ptr<ast::PolyParamList>&);
+    std::unique_ptr<PolyParamsInfer> infer_poly_params(Builder&, const Ptr<ast::PolyParamList>&);
 
     /// Explores a pattern recursively and makes sure the body is wrapped in Bind nodes that extract the value of each sub-pattern
     void bind_ptrn_params(Builder&, ExprBuilder&, ast::Ptrn&, const ValueVar*, bool = true);
@@ -211,8 +210,6 @@ struct PolyParamsInfer {
         }
         return &frames[idx]->letrec;
     }
-
-    std::unique_ptr<PolyParamsInfer> duplicate(LetRecBuilder&) const;
 
     std::vector<const Var*> as_args() const;
 
