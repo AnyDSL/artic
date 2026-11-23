@@ -77,6 +77,9 @@ public:
     const T* data() const { return data_; }
     size_t size() const { return size_; }
 
+    ArrayRef<T> skip_front(size_t num = 1) const { return ArrayRef<T>(data_ + num, size() - num); }
+    ArrayRef<T> skip_back (size_t num = 1) const { return ArrayRef<T>(data_, size() - num); }
+
 private:
     const T* data_;
     size_t size_;

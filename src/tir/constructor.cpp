@@ -141,16 +141,46 @@ struct Specializer : public Rewriter {
     }
 };
 
+bool check_app(Builder& builder, const Scope& scope, const SigVar* applicand_sig, const CtorVar* applicand, const ArrayRef<const Var*>& args) {
+    auto ctor_sig = match_sig_var<CtorSignature>(scope, applicand_sig);
+    assert(ctor_sig);
+    if (args.size() < ctor_sig->dom.size())
+        return false;
+
+    for (size_t i = 0; i < ctor_sig->dom.size(); i++) {
+        if (args[i]->kind() != ctor_sig->dom[i])
+            return false;
+    }
+
+    auto recurse_codom = std::get_if<const SigVar*>(&ctor_sig->codom);
+
+    const Scope* next_scope = &scope;
+    const CtorVar* next_applicand = nullptr;
+    if (auto ctor = match_ctor_var<Constructor>(scope, applicand)) {
+        for (size_t i = 0; i < ctor->params.size(); i++) {
+            assert(ctor->params[i]->can_bind(builder, args[i]));
+        }
+        if (recurse_codom) {
+            //std::tie(next_applicand, *next_scope) = ctor->peek_body();
+            auto [next_applicand_, next_scope_] = ctor->peek_body();
+            next_applicand = next_applicand_->as<CtorVar>();
+            next_scope = &next_scope_;
+        }
+    }
+
+    if (recurse_codom) {
+        return check_app(builder, *next_scope, *recurse_codom, next_applicand, args.skip_front(ctor_sig->dom.size()));
+    }
+    return true;
+}
+
 App::App(Builder& builder, const CtorVar* applicand, const ArrayRef<const Var*>& args)
     : applicand_(applicand), args(args) {
+    assert(check_app(builder, builder.scope, applicand->ctor_sig, applicand, args) && "invalid application");
     if (auto ctor = match_ctor_var<Constructor>(builder.scope, applicand)) {
         if (ctor->transparent) {
             auto& dst = builder.enclosing_let_rec();
             applied_ = dst.maybe_schedule(ctor->instantiate_with<Specializer>(dst, args, dst));
-        }
-
-        for (size_t i = 0; i < ctor->params.size(); i++) {
-            assert(ctor->params[i]->can_bind(builder, args[i]));
         }
     } else {
         // assert(false);

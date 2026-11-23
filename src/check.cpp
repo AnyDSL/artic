@@ -1894,18 +1894,127 @@ std::optional<Path::Elem::Inferred> Path::Elem::infer(TypeChecker& checker, Buil
     return std::nullopt;
 }
 
-std::optional<Path::Elem::Inferred> Path::Elem::infer_poly_args(TypeChecker& checker, tir::Builder& b, size_t i, const Path& path, const Inferred& inferred, std::optional<FnCallInferenceContext> infer_fn_call) const {
-    auto n = path.elems.size();
-    if (auto ctor = inferred.var->isa<CtorVar>()) {
+std::optional<Path::Elem::Inferred> Path::Elem::infer_poly_args(TypeChecker& checker, tir::Builder& b, size_t path_idx, const Path& path, const Inferred& inferred, std::optional<FnCallInferenceContext> infer_fn_call) const {
+    auto path_len = path.elems.size();
+    const SigVar* applicand_ctor_sig = nullptr;
+    if (auto ctor_var = inferred.var->isa<CtorVar>()) {
+        applicand_ctor_sig = ctor_var->ctor_sig;
+
+        if (auto val_ctor = match_ctor_var<ValueCtor>(b.scope, ctor_var)) {
+            auto ctor_sig = resolve_sig_var(b.scope, applicand_ctor_sig)->as<CtorSignature>();
+            assert(ctor_sig);
+
+            // simple type inference is easier if we don't have multiple levels of app/currying going on
+            decltype(ctor_sig->codom) why_is_cpp_like_this = NodeKind::Value;
+            if (std::get_if<NodeKind>(&ctor_sig->codom) && args.size() < ctor_sig->dom.size() && infer_fn_call) {
+                std::vector<const Var*> poly_args(ctor_sig->dom.size());
+                auto [body, body_scope] = val_ctor->peek_body();
+                auto arg_type = checker.try_coerce(infer_fn_call->callsite_builder, body_scope, infer_fn_call->arg, match_type_var<tir::FnType>(body_scope, body->as<ValueVar>()->type())->dom);
+                if (!checker.infer_fn_args(b, loc, val_ctor, arg_type, infer_fn_call->ret_type, poly_args))
+                    return std::nullopt;
+                return Inferred {
+                    .var = inferred.var ? b.enclosing_let_rec().value_app(inferred.var->as<CtorVar>(), poly_args) : nullptr,
+                };
+            }
+        }
+    }
+
+    std::vector<const Var*> consumed_args;
+    std::optional<NodeKind> output_kind;
+    const Scope* scope = &b.scope;
+    while (consumed_args.size() < args.size()) {
+        if (!applicand_ctor_sig) {
+            checker.error(args[consumed_args.size()]->loc, "polymorphic arguments are not allowed here");
+            return std::nullopt;
+        }
+
+        auto ctor_sig = resolve_sig_var(b.scope, applicand_ctor_sig)->as<CtorSignature>();
+        assert(ctor_sig);
+
+        const size_t count = ctor_sig->dom.size();
+        std::vector<const Var*> poly_args(count);
+        for (size_t i = 0; i < count; i++) {
+            if (ctor_sig->dom[i] == NodeKind::Type)
+                poly_args[i] = checker.infer_type(b.enclosing_let_rec(), *args[consumed_args.size() + i]);
+            else if (ctor_sig->dom[i] == NodeKind::Module)
+                poly_args[i] = checker.infer_module(b.enclosing_let_rec(), *args[consumed_args.size() + i]);
+            else {
+                assert(false);
+            }
+        }
+
+        // Infer type arguments when not all type arguments are given
+        /*if (args.size() < count + consumed_args) {
+            // only infer the last member of a path
+            if (path_idx == path_len - 1) {
+                assert(infer_fn_call);
+                auto val_ctor = match_ctor_var<ValueCtor>(*scope, ctor_var);
+                if (!val_ctor) {
+                    checker.error(loc, "TODO: inference for a non-resolved polymorphic fn?");
+                    return std::nullopt;
+                }
+
+                auto [body, body_scope] = val_ctor->peek_body();
+                auto arg_type = checker.try_coerce(infer_fn_call->callsite_builder, body_scope, infer_fn_call->arg, match_type_var<tir::FnType>(body_scope, body->as<ValueVar>()->type())->dom);
+                if (!checker.infer_fn_args(b, loc, val_ctor, arg_type, infer_fn_call->ret_type, poly_args))
+                    return std::nullopt;
+            } else {
+                checker.error(loc, "expected {} polymorphic argument(s), but got {}", count + consumed_args, args.size());
+                return std::nullopt;
+            }
+        }*/
+
+        for (auto arg : poly_args)
+            consumed_args.push_back(arg);
+
+        if (auto has_more_curry = std::get_if<const SigVar*>(&ctor_sig->codom)) {
+            applicand_ctor_sig = *has_more_curry;
+        } else {
+            applicand_ctor_sig = nullptr;
+            output_kind = std::get<NodeKind>(ctor_sig->codom);
+        }
+    }
+
+    if (applicand_ctor_sig && !path.is_use_path_) {
+        // we allow leaving out type params when importing definitions
+        auto ctor_sig = match_sig_var<CtorSignature>(*scope, applicand_ctor_sig);
+        assert(ctor_sig);
+        // todo compute whole domain size
+        checker.error(loc, "expected {} type argument(s), but got {}", consumed_args.size() + ctor_sig->dom.size(), args.size());
+        return std::nullopt;
+    }
+
+    if (consumed_args.size() > 0) {
+        assert(output_kind);
+        switch (*output_kind) {
+            case NodeKind::Type: return Inferred {
+                .var = inferred.var ? b.enclosing_let_rec().type_app(inferred.var->as<CtorVar>(), consumed_args) : nullptr,
+            };
+            case NodeKind::Value: return Inferred {
+                .var = inferred.var ? b.enclosing_let_rec().value_app(inferred.var->as<CtorVar>(), consumed_args) : nullptr,
+            };
+            case NodeKind::Module: return Inferred {
+                .var = inferred.var ? b.enclosing_let_rec().mod_app(inferred.var->as<CtorVar>(), consumed_args) : nullptr,
+            };
+            case NodeKind::Signature: return Inferred {
+                .var = inferred.var ? b.enclosing_let_rec().sig_app(inferred.var->as<CtorVar>(), consumed_args) : nullptr,
+            };
+            default: assert(false); return std::nullopt;
+        }
+    } else {
+        return inferred;
+    }
+
+    /*if (auto ctor = inferred.var->isa<CtorVar>()) {
         auto ctor_sig = resolve_sig_var(b.scope, ctor->ctor_sig)->as<CtorSignature>();
         const size_t type_param_count = ctor_sig->dom.size();
         if (type_param_count == args.size() || (infer_fn_call && type_param_count >= args.size())) {
             std::vector<const artic::Var*> poly_args(type_param_count);
-            for (size_t i = 0, n = args.size(); i < n; ++i) {
-                if (ctor_sig->dom[i] == NodeKind::Type)
-                    poly_args[i] = checker.infer_type(b.enclosing_let_rec(), *args[i]);
-                else if (ctor_sig->dom[i] == NodeKind::Module)
-                    poly_args[i] = checker.infer_module(b.enclosing_let_rec(), *args[i]);
+            for (size_t j = 0; j < args.size(); ++j) {
+                if (ctor_sig->dom[j] == NodeKind::Type)
+                    poly_args[j] = checker.infer_type(b.enclosing_let_rec(), *args[j]);
+                else if (ctor_sig->dom[j] == NodeKind::Module)
+                    poly_args[j] = checker.infer_module(b.enclosing_let_rec(), *args[j]);
                 else {
                     assert(false);
                 }
@@ -1914,7 +2023,7 @@ std::optional<Path::Elem::Inferred> Path::Elem::infer_poly_args(TypeChecker& che
             // Infer type arguments when not all type arguments are given
             if (type_param_count != args.size()) {
                 // only infer the last member of a path
-                if (i == n - 1) {
+                if (path_idx == path_len - 1) {
                     assert(infer_fn_call);
                     auto val_ctor = match_ctor_var<ValueCtor>(b.scope, ctor);
                     if (!val_ctor) {
@@ -1966,7 +2075,7 @@ std::optional<Path::Elem::Inferred> Path::Elem::infer_poly_args(TypeChecker& che
         return std::nullopt;
     } else {
         return inferred;
-    }
+    }*/
 }
 
 std::optional<Path::Elem::Inferred> Path::infer_path(TypeChecker& checker, Builder& b, std::optional<tir::NodeKind> expected_kind, std::optional<FnCallInferenceContext> infer_fn_call) const {
@@ -2010,7 +2119,7 @@ std::optional<Path::Elem::Inferred> Path::infer_path(TypeChecker& checker, Build
         }
 
         if (prev)
-            prev = elem.infer_poly_args(checker, b, i, *this, *prev, infer_fn_call);
+            prev = elem.infer_poly_args(checker, b, i, *this, *prev, (i == n - 1) ? infer_fn_call : std::nullopt);
     }
     return prev;
 }
