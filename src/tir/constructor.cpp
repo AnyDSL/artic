@@ -6,6 +6,20 @@
 
 namespace artic::tir {
 
+const Ctor* as_ctor(const CtorExpr& expr) {
+    if (auto letrec = std::get_if<const LetRecCtor*>(&expr)) {
+        return *letrec;
+    }
+    return std::get<const CtorVar*>(expr);
+}
+
+CtorExpr as_ctorexpr(const Ctor* ctor) {
+    assert(ctor);
+    if (auto letrec = artic::isa<const LetRecCtor*>(ctor))
+        return letrec;
+    return artic::as<const CtorVar*>(ctor);
+}
+
 bool App::equals(const Def* other) const {
     if (auto other_app = other->isa<App>()) {
         if (applicand_ != other_app->applicand_)
@@ -75,6 +89,23 @@ void Constructor::free_variables(FVSet& vars, Seen& seen) const {
     for (auto fv : inner_vars) {
         vars.emplace(fv);
     }
+}
+
+ConstructorConstructor::ConstructorConstructor(Builder& builder, Scope& scope, bool transparent, const ArrayRef<const Var*>& params, CtorExpr expr)
+    : Constructor(builder.enclosing_let_rec(), scope, transparent, params, as_ctor(expr)), Node(builder.arena) {}
+
+LetRecCtor::LetRecCtor(Builder& builder, Scope& scope, const ArrayRef<std::tuple<const Var*, const Node*>>& contents, CtorExpr expr)
+    : Node(builder.arena), Ctor(as_ctor(expr)->ctor_sig), LetRec(builder, scope, contents, as_ctor(expr)) {}
+
+bool LetRecCtor::equals(const Node* other) const {
+    if (auto other_lrc = artic::isa<const LetRecCtor*>(other)) {
+        return LetRec::equals(other_lrc);
+    }
+    return false;
+}
+
+void LetRecCtor::free_variables(FVSet& vars, Seen& seen) const {
+    LetRec::free_variables(vars, seen);
 }
 
 CtorVar::CtorVar(Arena& arena, std::optional<ast::Identifier> id, const SigVar* sig)

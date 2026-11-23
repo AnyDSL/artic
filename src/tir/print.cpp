@@ -324,6 +324,11 @@ void ValueCtor::print(Printer& p) const {
     Constructor::print(p);
 }
 
+void ConstructorConstructor::print(Printer& p) const {
+    p << log::keyword_style("ctor") << " ";
+    Constructor::print(p);
+}
+
 void ModApp::print(Printer& p) const {
     p << log::keyword_style("mod") << " ";
     App::print(p);

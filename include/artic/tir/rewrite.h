@@ -33,6 +33,7 @@ struct Rewriter {
     TypeExpr instantiate_expr(Builder& b, TypeExpr);
     ModExpr instantiate_expr(Builder& b, ModExpr);
     SigExpr instantiate_expr(Builder& b, SigExpr);
+    CtorExpr instantiate_expr(Builder& b, CtorExpr);
 
     const Function* instantiate_fn(Builder& b, const Function* old) {
         return as_dyn<const Function*>(rewrite(b, old));

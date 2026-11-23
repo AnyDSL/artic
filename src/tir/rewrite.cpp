@@ -262,6 +262,25 @@ const Node* ValueCtor::rewrite(Rewriter& r, Builder& builder) const {
     return r.unsafe_builder().value_ctor(ctor_builder.scope, params, body_builder.finish_value(r.instantiate_expr(body_builder, body_expr())));
 }
 
+const Node* ConstructorConstructor::rewrite(Rewriter& r, Builder& builder) const {
+    AbstractBuilder ctor_builder(builder, "ctor_ctor_abs");
+    Rewriter::FrameGuard ctor_guard(r, ctor_builder);
+    Array<const Var*> params(this->params.size());
+    for (size_t i = 0; i < params.size(); i++) {
+        r.frame().insert(this->params[i], params[i] = r.rebuild_var(builder, this->params[i]));
+        ctor_builder.register_var(params[i]);
+    }
+    auto body_builder = LetRecBuilder(ctor_builder, "ctor_ctor_body");
+    Rewriter::FrameGuard body_guard(r, body_builder);
+    return r.unsafe_builder().ctor_ctor(ctor_builder.scope, transparent, params, body_builder.finish_ctor(r.instantiate_expr(body_builder, body_expr())));
+}
+
+const Ctor* LetRecCtor::rewrite(Rewriter& r, Builder& b) const {
+    LetRecBuilder& builder = *b.as<LetRecBuilder>();
+    r.record_letrec(builder, this);
+    return as_ctor(r.instantiate_expr(builder, body_expr()));
+}
+
 const CtorVar* CtorVar::rebuild(Rewriter& r, Builder& builder) const {
     return builder.ctor_var(id, r.instantiate_var(ctor_sig));
 }
@@ -359,6 +378,13 @@ SigExpr Rewriter::instantiate_expr(Builder& b, SigExpr old) {
         return as_sigexpr((*is_letrec)->rewrite(*this, b));
     }
     return as_sigexpr(instantiate_var(std::get<const SigVar*>(old)));
+}
+
+CtorExpr Rewriter::instantiate_expr(Builder& b, CtorExpr old) {
+    if (auto is_letrec = std::get_if<const LetRecCtor*>(&old)) {
+        return as_ctorexpr((*is_letrec)->rewrite(*this, b));
+    }
+    return as_ctorexpr(instantiate_var(std::get<const CtorVar*>(old)));
 }
 
 const ValueVar* ValueApp::rewrite(Rewriter& r, Builder& b) const {

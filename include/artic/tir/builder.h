@@ -84,6 +84,9 @@ public:
     LetRecBuilder& enclosing_let_rec();
     ExprBuilder& enclosing_expr();
 
+
+    const CtorVar* ctor_ctor(Scope&, bool, const ArrayRef<const Var*>&, CtorExpr);
+
     // Signatures
     const SigVar* sig_var(std::optional<ast::Identifier> id);
     const SigVar* mod_signature(std::unordered_map<const Key*, const SigVar*>&&);
@@ -203,6 +206,10 @@ public:
         const SigError* sig_error();
         const ModError* mod_error();
 
+        const ConstructorConstructor* ctor_ctor(Scope&, bool, const ArrayRef<const Var*>&, CtorExpr);
+        const LetRecCtor* ctor_let_rec(const ArrayRef<std::tuple<const Var*, const Node*>>&, CtorExpr);
+        // const CtorApp* ctor_app(const CtorVar*, const ArrayRef<const Var*>&);
+
         const Module* module(std::unordered_map<const Key*, const Var*>&&, const SigVar*, const ast::ModDecl* = nullptr);
         const ModCtor* mod_ctor(Scope&, const ArrayRef<const Var*>&, ModExpr);
         const ModApp* mod_app(const CtorVar*, const ArrayRef<const Var*>&);
@@ -294,6 +301,7 @@ struct LetRecBuilder : public Builder {
     ModExpr finish_module(ModExpr);
     ValueExpr finish_value(ValueExpr);
     SigExpr finish_signature(SigExpr);
+    CtorExpr finish_ctor(CtorExpr);
 
 private:
     std::vector<std::tuple<const Var*, const Node*>> expand_contents();

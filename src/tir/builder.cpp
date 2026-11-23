@@ -169,6 +169,26 @@ const Key* Builder::Unsafe::decl_key(const std::string& name) {
     return builder.arena.insert<Key>(builder.arena, name);
 }
 
+const ConstructorConstructor* Builder::Unsafe::ctor_ctor(Scope& scope, bool transparent, const ArrayRef<const Var*>& params, CtorExpr expr) {
+    return builder.arena.insert<ConstructorConstructor>(builder, scope, transparent, params, expr);
+}
+
+const CtorVar* Builder::ctor_ctor(Scope& scope, bool transparent, const ArrayRef<const Var*>& params, CtorExpr expr) {
+    return schedule_ctor(unsafe().ctor_ctor(scope, transparent, params, expr));
+}
+
+const LetRecCtor* Builder::Unsafe::ctor_let_rec(const ArrayRef<std::tuple<const Var*, const Node*>>& contents, CtorExpr expr) {
+    return builder.arena.insert<LetRecCtor>(builder, builder.scope, contents, expr);
+}
+
+CtorExpr LetRecBuilder::finish_ctor(CtorExpr expr) {
+    assert(!finished);
+    if (!contents.empty())
+        expr = unsafe().ctor_let_rec(expand_contents(), expr);
+    finished = true;
+    return expr;
+}
+
 const ModVar* Builder::mod_var(std::optional<ast::Identifier> id, const SigVar* sig) {
     return arena.insert<ModVar>(*this, id, sig);
 }

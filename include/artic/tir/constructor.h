@@ -27,6 +27,12 @@ struct CtorVar : public Ctor, public Var {
     CtorVar(Arena&, std::optional<ast::Identifier>, const SigVar*);
 };
 
+struct LetRecCtor;
+
+using CtorExpr = std::variant<const LetRecCtor*, const CtorVar*>;
+const Ctor* as_ctor(const CtorExpr&);
+CtorExpr as_ctorexpr(const Ctor*);
+
 struct CtorDef : public Ctor, virtual public Def {
     CtorDef(const SigVar* sig) : Ctor(sig), Def() {}
 };
@@ -53,6 +59,38 @@ struct Constructor : public CtorDef, NominalDef {
 
 private:
     const Node* instantiate_into(Rewriter&, Builder&, ArrayRef<const Var*> args) const;
+};
+
+struct ConstructorConstructor : public Constructor {
+    const CtorVar* body() const override {
+        return as_dyn<const CtorVar*>(Constructor::body());
+    }
+
+    CtorExpr body_expr() const {
+        return as_ctorexpr(body());
+    }
+
+    void print(Printer&) const override;
+    const Node* rewrite(Rewriter&, Builder&) const override;
+
+    ConstructorConstructor(Builder&, Scope&, bool, const ArrayRef<const Var*>&, CtorExpr);
+};
+
+struct LetRecCtor : public Ctor, public LetRec {
+    const CtorVar* body() const override {
+        return as_dyn<const CtorVar*>(LetRec::body());
+    }
+
+    CtorExpr body_expr() const {
+        return as_ctorexpr(body());
+    }
+
+    bool equals(const Node* other) const override;
+    const Ctor* rewrite(Rewriter&, Builder&) const override;
+
+    void free_variables(FVSet&, Seen&) const override;
+
+    LetRecCtor(Builder&, Scope&, const ArrayRef<std::tuple<const Var*, const Node*>>&, CtorExpr);
 };
 
 struct App : public PrimDef {
