@@ -1,0 +1,14 @@
+sig S[T] {
+    fn get() -> T;
+}
+
+fn foo[T, mod M: S[T]]() -> T {
+    M::get()
+}
+
+mod Mi : S[i32] {
+    fn get() = 42;
+}
+
+#[export]
+fn foo_i() = foo[i32, Mi]();

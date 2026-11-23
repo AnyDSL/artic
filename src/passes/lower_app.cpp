@@ -7,7 +7,7 @@ namespace artic::tir {
 
 struct LowerApp : public Rewriter {
     struct Key {
-        const Constructor* old_constructor;
+        const CtorVar* old_constructor;
         Array<const Node*> args;
     };
 
@@ -58,7 +58,7 @@ struct LowerApp : public Rewriter {
         return true;
     }
 
-    const Var* instantiate_app(LetRecBuilder& target, const App* app, const Constructor* ctor, ArrayRef<const Var*> args) {
+    const Var* instantiate_app(LetRecBuilder& target, const App* app, const CtorVar* ctor, ArrayRef<const Var*> args) {
         Key key = { ctor, args };
         auto found = instantiated_stuff.find(key);
         if (found != instantiated_stuff.end())
@@ -75,7 +75,13 @@ struct LowerApp : public Rewriter {
         }
         target.tie_var(var);
         instantiated_stuff.emplace(std::move(key), var);
-        auto instantiated = ctor->instantiate_with<LowerApp>(target, args, target, *this);
+
+        auto [chain, constructor, _] = match_ctor_chain<Constructor>(*ctor->binder, ctor);
+        auto instantiated = with_chain_args<const Var*>(target, chain, args, [&]() -> const Var* {
+            auto [body, _] = constructor->peek_body();
+            return instantiate_var(body);
+        });
+        //auto instantiated = ctor->instantiate_with<LowerApp>(target, args, target, *this);
         target.bind(var, instantiated);
         return var;
     }
@@ -93,9 +99,10 @@ struct LowerApp : public Rewriter {
                 args[i] = instantiate_var(old_app->args[i]);
             }
             if (are_args_known(builder.scope, args)) {
-                auto constructor = match_ctor_var<Constructor>(*old_app->applicand()->binder, old_app->applicand());
-                if (constructor)
-                    return instantiate_app(builder.enclosing_let_rec(), old_app, constructor, args);
+                auto [cvar, _] = lookup_ctor_var(builder.scope, old_app->applicand());
+                // auto [chain, constructor, _] = match_ctor_chain<Constructor>(*old_app->applicand()->binder, old_app->applicand());
+                // if (constructor)
+                return instantiate_app(builder.enclosing_let_rec(), old_app, cvar, args);
             }
         }
 

@@ -28,11 +28,12 @@ const Def* resolve_var(const Scope& scope, const Var* var) {
 // Constructors
 // ---------------------------------------------------------------------------------------------------------------------
 
-const CtorDef* lookup_ctor_var(const Scope& scope, const CtorVar* var) {
-    auto [_, found] = lookup_var(scope, var);
+std::tuple<const CtorVar*, const CtorDef*> lookup_ctor_var(const Scope& scope, const CtorVar* var) {
+    auto [other_var, found] = lookup_var(scope, var);
+    auto other_ctor_var = other_var->as<CtorVar>();
     if (found)
-        return found->as<CtorDef>();
-    return nullptr;
+        return { other_ctor_var, found->as<CtorDef>() };
+    return { other_ctor_var, nullptr };
 }
 
 std::tuple<std::vector<const Constructor*>, const Node*, const Scope&> match_ctor_chain_generic(const Scope& initial_scope, const CtorVar* var) {
