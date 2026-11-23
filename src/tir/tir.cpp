@@ -1,6 +1,7 @@
 #include "artic/tir/builder.h"
 #include "artic/tir/scope.h"
 #include "artic/tir/rewrite.h"
+#include "artic/tir/unify.h"
 
 namespace artic {
 
@@ -48,7 +49,8 @@ LetRec::LetRec(Builder& builder, Scope& scope, const ArrayRef<std::tuple<const V
     : scope(scope), vars(vars), body_(in) {
     //assert(in->is_var() || in->isa<LetRec>());
     for (auto [var, def] : vars) {
-        assert(var->can_bind(builder, def));
+        UnifyState us(builder);
+        assert(var->can_bind(us, def));
     }
 }
 

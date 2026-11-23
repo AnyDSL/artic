@@ -28,6 +28,7 @@ struct Scope;
 struct Var;
 struct Sig;
 struct Root;
+struct UnifyState;
 
 log::Output& operator << (log::Output&, const Node&);
 
@@ -111,7 +112,7 @@ struct Var : virtual public Node, public DynCast<Var> {
     void print(Printer&) const override;
     virtual void print_head(Printer&) const = 0;
 
-    virtual bool can_bind(Builder&, const Node*) const = 0;
+    virtual bool can_bind(UnifyState&, const Node*) const = 0;
 
     Var(std::optional<ast::Identifier> id) : id(id) {}
 };

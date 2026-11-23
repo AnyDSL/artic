@@ -142,7 +142,7 @@ struct TypeVar final : public Type, public Var {
     size_t order(const Scope&, std::unordered_set<const Type*>&) const override;
     bool is_sized(const Scope&, std::unordered_set<const Type*>&) const override;
 
-    bool can_bind(Builder&, const Node*) const override;
+    bool can_bind(UnifyState&, const Node*) const override;
 private:
     TypeVar(Arena&, std::optional<ast::Identifier> id);
 

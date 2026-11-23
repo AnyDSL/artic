@@ -68,7 +68,7 @@ ValueVar::ValueVar(Arena& arena, std::optional<ast::Identifier> id, const TypeVa
     : Value(arena, type), Var(id), Node(arena)
 {}
 
-bool ValueVar::can_bind(Builder&, const Node* other) const {
+bool ValueVar::can_bind(UnifyState&, const Node* other) const {
     if (auto value = artic::isa<const Value*>(other)) {
         return is_subtype(value->type(), type());
     }
@@ -85,9 +85,12 @@ struct TypeExtractor : public Rewriter {
     TypeExtractor(LetRecBuilder& dst, const Scope& s, const Value* x) : Rewriter(dst.arena, dst.arena), dst(dst), s(s), xtract(x), root_frame(*this, dst) {}
 
     const Var* lookup(const Var* var) const override {
-        if (!var->binder->is_child_of(&s) && &s != var->binder)
+        auto done =  Rewriter::lookup(var);
+        if (done)
+            return done;
+        if (!lookup_pending(var))
             return var;
-        return Rewriter::lookup(var);
+        return nullptr;
     }
 
     const Node* rewrite(Builder& b, const Def* old) override {

@@ -160,7 +160,7 @@ bool CtorSignature::equals(const Def* other) const {
 
 SigVar::SigVar(Builder& builder, std::optional<ast::Identifier> id) : Node(builder.arena), Var(id), Sig() {}
 
-bool SigVar::can_bind(Builder&, const Node* other) const {
+bool SigVar::can_bind(UnifyState& us, const Node* other) const {
     if (artic::isa<const Sig*>(other))
         return true;
     return false;
@@ -351,13 +351,9 @@ const SigVar* ModVar::signature() const {
     return signature_;
 }
 
-bool ModVar::can_bind(Builder& builder, const Node* other) const {
+bool ModVar::can_bind(UnifyState& us, const Node* other) const {
     if (auto mod = artic::isa<const Mod*>(other)) {
-        // if (auto impl = match_sig_var<IncompleteSignature>(scope, mod->signature())) {
-        //
-        // }
-        // return signature_implements(mod->signature(), signature());
-        return can_unify_signatures(builder, mod->signature(), signature());
+        return unify_signatures(mod->signature(), signature(), &us);
     }
     return false;
 }

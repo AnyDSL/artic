@@ -77,7 +77,7 @@ TypeVar::TypeVar(Arena& arena, std::optional<ast::Identifier> id)
     : Type(), Node(arena), Var(id)
 {}
 
-bool TypeVar::can_bind(Builder&, const Node* other) const {
+bool TypeVar::can_bind(UnifyState&, const Node* other) const {
     if (artic::isa<const Type*>(other))
         return true;
     return false;

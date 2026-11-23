@@ -3,6 +3,7 @@
 #include "artic/tir/inspect.h"
 #include "artic/tir/builder.h"
 #include "artic/tir/rewrite.h"
+#include "artic/tir/unify.h"
 
 namespace artic::tir {
 
@@ -111,9 +112,9 @@ void LetRecCtor::free_variables(FVSet& vars, Seen& seen) const {
 CtorVar::CtorVar(Arena& arena, std::optional<ast::Identifier> id, const SigVar* sig)
     : Node(arena), Var(id), Ctor(sig) {}
 
-bool CtorVar::can_bind(Builder&, const Node* node) const {
+bool CtorVar::can_bind(UnifyState& us, const Node* node) const {
     if (auto ctor = artic::isa<const Ctor*>(node)) {
-        return signature_implements(ctor->ctor_sig, ctor_sig);
+        return unify_signatures(ctor->ctor_sig, ctor_sig, &us);
     }
     return false;
 }
@@ -141,7 +142,7 @@ struct Specializer : public Rewriter {
     }
 };
 
-bool check_app(Builder& builder, const Scope& scope, const SigVar* applicand_sig, const CtorVar* applicand, const ArrayRef<const Var*>& args) {
+bool check_app(UnifyState& us, const Scope& scope, const SigVar* applicand_sig, const CtorVar* applicand, const ArrayRef<const Var*>& args) {
     auto ctor_sig = match_sig_var<CtorSignature>(scope, applicand_sig);
     assert(ctor_sig);
     if (args.size() < ctor_sig->dom.size())
@@ -158,25 +159,35 @@ bool check_app(Builder& builder, const Scope& scope, const SigVar* applicand_sig
     const CtorVar* next_applicand = nullptr;
     if (auto ctor = match_ctor_var<Constructor>(scope, applicand)) {
         for (size_t i = 0; i < ctor->params.size(); i++) {
-            assert(ctor->params[i]->can_bind(builder, args[i]));
+            bool ok = ctor->params[i]->can_bind(us, args[i]);
+            assert(ok);
         }
         if (recurse_codom) {
+            UnifyFrame uf(us.builder, ctor);
+            us.super.push_back(&uf);
+            for (size_t i = 0; i < ctor->params.size(); i++) {
+                uf.unified[i]->constrain(args[i]);
+            }
+
             //std::tie(next_applicand, *next_scope) = ctor->peek_body();
             auto [next_applicand_, next_scope_] = ctor->peek_body();
             next_applicand = next_applicand_->as<CtorVar>();
             next_scope = &next_scope_;
+
+            return check_app(us, *next_scope, *recurse_codom, next_applicand, args.skip_front(ctor_sig->dom.size()));
         }
     }
 
     if (recurse_codom) {
-        return check_app(builder, *next_scope, *recurse_codom, next_applicand, args.skip_front(ctor_sig->dom.size()));
+        return check_app(us, *next_scope, *recurse_codom, next_applicand, args.skip_front(ctor_sig->dom.size()));
     }
     return true;
 }
 
 App::App(Builder& builder, const CtorVar* applicand, const ArrayRef<const Var*>& args)
     : applicand_(applicand), args(args) {
-    assert(check_app(builder, builder.scope, applicand->ctor_sig, applicand, args) && "invalid application");
+    UnifyState us(builder);
+    assert(check_app(us, builder.scope, applicand->ctor_sig, applicand, args) && "invalid application");
     if (auto ctor = match_ctor_var<Constructor>(builder.scope, applicand)) {
         if (ctor->transparent) {
             auto& dst = builder.enclosing_let_rec();
