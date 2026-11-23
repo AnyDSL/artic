@@ -195,7 +195,7 @@ struct SigRewriter : Rewriter {
         return old->rewrite(*this, b);
     }
 
-    // enters let-recs recursively until a leaf is found, then rewrites the leaf and all the intermediate definitions as necessary
+    // enters let-recs recursively until a module is found, then rewrites the member definition and all the intermediate definitions as necessary
     const SigVar* extract_sig(const Scope& scope, SigExpr expr, const Key* key) {
         if (auto is_let_rec = std::get_if<const LetRecSig*>(&expr)) {
             auto let_rec = *is_let_rec;
@@ -223,6 +223,10 @@ struct SigRewriter : Rewriter {
             assert(found);
             return instantiate_var(found);
         }
+        if (auto sig_app = match_sig_var<SigApp>(*sig->binder, sig)) {
+            assert(sig_app->applied());
+            return extract_sig(scope, sig_app->applied()->as<SigVar>(), key);
+        }
         assert(false);
     }
 };
@@ -241,13 +245,12 @@ const TypeVar* extract_mod_value_type(Builder& builder, const ModVar* mod, const
 }
 
 ModValueAccess::ModValueAccess(Builder& builder, const ModVar* mod, const Key* key) : ModAccess(builder, mod, key), Node(builder.arena), ValueDef(builder.arena, [&]() -> const TypeVar* {
-    // easy case: the value has a type present in the signature and accessible from the outside
-    if (auto [mod_sig, _] = match_sig_var_enter_incomplete<ModSignature>(*mod->signature()->binder, mod->signature()); mod_sig) {
-        auto member_sig = mod_sig->lookup(key);
-        if (auto value_sig = match_sig_var<ValueSignature>(*member_sig->binder, member_sig)) {
-            if (value_sig->value_type && builder.scope.is_in_scope(value_sig->value_type)) {
-                return value_sig->value_type;
-            }
+    auto [member, member_s] = lookup_module_member(builder.scope, mod->signature(), key);
+    assert(member);
+    if (auto value_sig = match_sig_var<ValueSignature>(*member->binder, member)) {
+        // easy case: the value has a type present in the signature and accessible from the outside
+        if (value_sig->value_type && builder.scope.is_in_scope(value_sig->value_type)) {
+            return value_sig->value_type;
         }
     }
 

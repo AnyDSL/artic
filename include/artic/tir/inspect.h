@@ -65,7 +65,9 @@ const T* match_sig_var(const Scope& scope, const SigVar* var) {
     return nullptr;
 }
 
-template <typename T = SigDef>
+std::tuple<const SigVar*, const Scope&> lookup_module_member(const Scope&, const SigVar*, const Key*);
+
+/*template <typename T = SigDef>
 std::tuple<const T*, const Scope&> match_sig_var_enter_incomplete(const Scope& scope, const SigVar* var) {
     auto def = lookup_sig_var(scope, var);
     if (def) {
@@ -79,7 +81,7 @@ std::tuple<const T*, const Scope&> match_sig_var_enter_incomplete(const Scope& s
         }
     }
     return { nullptr, scope };
-}
+}*/
 
 // ---------------------------------------------------------------------------------------------------------------------
 // Modules

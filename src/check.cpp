@@ -1054,20 +1054,6 @@ const Var* TypeChecker::maybe_polymorphic(LetRecBuilder& mod_builder, bool trans
     return self;
 }
 
-/*Array<const Var*> TypeChecker::duplicate_params(Builder& builder, const ArrayRef<const Var*>& params) {
-    auto poly_vars = Array<const Var*>(params.size());
-    for (size_t i = 0; i < params.size(); i++) {
-        auto src_var = params[i];
-        if (auto type_param = src_var->isa<TypeVar>())
-            poly_vars[i] = builder.type_var(type_param->id);
-        else if (auto mod_param = src_var->isa<ModVar>())
-            poly_vars[i] = builder.mod_var(mod_param->id, mod_param->signature());
-        else
-            assert(false && "TODO");
-    }
-    return poly_vars;
-}*/
-
 static void check_kind(TypeChecker& checker, const ast::Node& src, const tir::Node* node, NodeKind expected_kind) {
     if (node->kind() != expected_kind) {
         // TODO: we might want modules to implicity "subkind" as types/values later ?
@@ -1079,9 +1065,13 @@ const tir::Key* TypeChecker::infer_key(ast::NamedDecl& decl) {
     if (decl.key)
         return decl.key;
     assert(root_builder);
-    assert(decl.id.name.size() > 0);
-    decl.key = root_builder->unsafe().decl_key(decl.id.name);
+    decl.key = infer_key(decl.id);
     return decl.key;
+}
+
+const tir::Key* TypeChecker::infer_key(const ast::Identifier& id) {
+    assert(id.name.size() > 0);
+    return root_builder->unsafe().decl_key(id.name);
 }
 
 const tir::Var* TypeChecker::infer_mod_decl(ast::Decl& node) {
@@ -1850,18 +1840,14 @@ std::optional<Path::Elem::Inferred> Path::Elem::infer(TypeChecker& checker, Buil
         if (match_sig_var<SigError>(*prev_mod_var->signature()->binder, prev_mod_var->signature()))
             return std::nullopt;
 
-        if (auto [mod_sig, _] = match_sig_var_enter_incomplete<ModSignature>(b.scope, prev_mod_var->signature()); mod_sig) {
-            if (auto key = mod_sig->lookup_key(id))
-                return Inferred { .var = b.mod_access(prev_mod_var, key) };
-
+        auto key = checker.infer_key(id);
+        auto [member, member_s] = lookup_module_member(b.scope, prev_mod_var->signature(), key);
+        if (!member) {
             checker.unknown_module_member(loc, *prev, id.name);
             return std::nullopt;
         }
 
-        assert(false);
-        // if something is missing, maybe we just haven't had the chance to infer it yet
-        // checker.unknown_module_member(loc, *prev, id.name);
-        // return std::nullopt;
+        return Inferred { .var = b.mod_access(prev_mod_var, key) };
     }
     if (is_super()) {
         assert(prev);

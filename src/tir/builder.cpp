@@ -215,14 +215,12 @@ const TypeVar* Builder::mod_type_access(const ModVar* src, const Key* key) {
         if (auto found = mod->lookup(key))
             return artic::as_dyn<const TypeVar*>(found);
     }
-    if (auto [known_mod_sig, _] = match_sig_var_enter_incomplete<ModSignature>(scope, src->signature()); known_mod_sig) {
-        auto member = known_mod_sig->lookup(key);
-        assert(member);
-        if (auto sig_type = match_sig_var<TypeSignature>(scope, member)) {
-            if (sig_type->type) {
-                assert(scope.is_in_scope(sig_type->type));
-                return sig_type->type;
-            }
+    auto [member, member_s] = lookup_module_member(scope, src->signature(), key);
+    assert(member);
+    if (auto sig_type = match_sig_var<TypeSignature>(scope, member)) {
+        if (sig_type->type) {
+            assert(scope.is_in_scope(sig_type->type));
+            return sig_type->type;
         }
     }
     return maybe_schedule_type(unsafe().mod_type_access(src, key));
@@ -249,16 +247,13 @@ const ValueVar* Builder::value_app(const CtorVar* applied, const ArrayRef<const 
 }
 
 const Var* Builder::mod_access(const ModVar* src, const Key* key) {
-    auto [mod_sig, mod_sig_scope] = match_sig_var_enter_incomplete<ModSignature>(scope, src->signature()->as<SigVar>());
-    assert(mod_sig);
-    auto sig_var = mod_sig->lookup(key);
-    assert(sig_var);
-    auto sig = resolve_sig_var(mod_sig_scope, sig_var);
-    if (sig->isa<ModSignature>()) {
+    auto [member, member_s] = lookup_module_member(scope, src->signature(), key);
+    assert(member);
+    if (match_sig_var<ModSignature>(member_s, member)) {
         return mod_mod_access(src, key);
-    } else if (sig->isa<TypeSignature>()) {
+    } else if (match_sig_var<TypeSignature>(member_s, member)) {
         return mod_type_access(src, key);
-    } else if (sig->isa<ValueSignature>()) {
+    } else if (match_sig_var<ValueSignature>(member_s, member)) {
         return mod_value_access(src, key);
     }
     assert(false);

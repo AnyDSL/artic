@@ -70,6 +70,34 @@ const SigDef* resolve_sig_var(const Scope& scope, const SigVar* var) {
     return resolve_var(scope, var)->as<SigDef>();
 }
 
+std::tuple<const SigVar*, const Scope&> lookup_module_member(const Scope& scope, const SigVar* var, const Key* key) {
+    auto def = lookup_sig_var(scope, var);
+    if (def) {
+        if (auto mod_sig = def->isa<ModSignature>()) {
+            auto found = mod_sig->lookup(key);
+            if (found)
+                return { found, scope };
+            return { nullptr, scope };
+        } else if (auto incomplete = def->isa<IncompleteSignature>()) {
+            if (auto ctor = match_ctor_var<SignatureConstructor>(scope, incomplete->ctor)) {
+                auto [body_var, body_scope] = ctor->peek_body();
+                return lookup_module_member(body_scope, body_var->as<SigVar>(), key);
+            }
+            assert(false && "incomplete signature but the body wasn't a body ?");
+        } else if (auto app = def->isa<SigApp>()) {
+            if (auto ctor = match_ctor_var<SignatureConstructor>(scope, app->applicand_)) {
+                auto [body_var, body_scope] = ctor->peek_body();
+                return lookup_module_member(body_scope, body_var->as<SigVar>(), key);
+            }
+            assert(false);
+        } else {
+            assert(false && "can't lookup into this kind of signature");
+        }
+    } else {
+        assert(false && "can't lookup into an unknown signature");
+    }
+}
+
 // ---------------------------------------------------------------------------------------------------------------------
 // Modules
 // ---------------------------------------------------------------------------------------------------------------------

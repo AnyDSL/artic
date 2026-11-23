@@ -55,6 +55,11 @@ struct ReverseIncompleteVars {
         } else if (auto incomplete_sig = match_sig_var<IncompleteSignature>(scope, sig_var)) {
             auto ctor = match_ctor_var<SignatureConstructor>(scope, incomplete_sig->ctor);
             visit(ctor->scope, mod, ctor->body_expr());
+        } else if (auto app = match_sig_var<SigApp>(scope, sig_var)) {
+            // auto ctor = match_ctor_var<SignatureConstructor>(scope, app->applicand());
+            // visit(ctor->scope, mod, ctor->body_expr());
+            assert(app->applied());
+            visit(scope, mod, app->applied()->as<SigVar>());
         } else {
             assert(false);
         }
