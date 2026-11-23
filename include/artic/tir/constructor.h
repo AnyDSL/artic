@@ -62,8 +62,8 @@ private:
 };
 
 struct ConstructorConstructor : public Constructor {
-    const CtorVar* body() const override {
-        return as_dyn<const CtorVar*>(Constructor::body());
+    const Ctor* body() const override {
+        return as_dyn<const Ctor*>(Constructor::body());
     }
 
     CtorExpr body_expr() const {

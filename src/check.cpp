@@ -724,11 +724,10 @@ const CtorVar* PolyParamsInfer::build_ctor_chain(int idx, const CtorVar* ctor) {
         return ctor;
     }
     LetRecBuilder* prev = get_builder(idx - 1);
-    Frame& frame = *frames.back();
-    /*CtorExpr expr = frames.back()->letrec.finish_ctor(ctor);
-    const CtorVar* ctor_ctor = prev->ctor_ctor(frame.abstract.scope, frame.params, expr);
-    return build_ctor_chain(idx - 1, ctor_ctor);*/
-    assert(false && "TODO: implement ctor ctors");
+    Frame& frame = *frames[idx];
+    CtorExpr expr = frame.letrec.finish_ctor(ctor);
+    const CtorVar* ctor_ctor = prev->ctor_ctor(frame.abstract.scope, false, frame.params, expr);
+    return build_ctor_chain(idx - 1, ctor_ctor);
 }
 
 const CtorVar* PolyParamsInfer::build_ctor(const ModVar* mod) {
