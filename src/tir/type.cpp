@@ -833,7 +833,7 @@ bool is_int_type(const TypeDef* type) {
 
 bool is_int_type(const TypeVar* var) {
     assert(var->binder);
-    if (auto [_, def] = lookup_type_var(*var->binder, var); def)
+    if (auto def = match_type_var<PrimType>(*var->binder, var))
         return is_int_type(def);
     return false;
 }
@@ -854,7 +854,7 @@ bool is_float_type(const TypeDef* type) {
 
 bool is_float_type(const TypeVar* var) {
     assert(var->binder);
-    if (auto [_, def] = lookup_type_var(*var->binder, var); def)
+    if (auto def = match_type_var<PrimType>(*var->binder, var))
         return is_float_type(def);
     return false;
 }
@@ -873,7 +873,7 @@ bool is_prim_type(const TypeDef* type, ast::PrimType::Tag tag) {
 
 bool is_prim_type(const TypeVar* var, ast::PrimType::Tag tag) {
     assert(var->binder);
-    if (auto [_, def] = lookup_type_var(*var->binder, var); def)
+    if (auto def = match_type_var<PrimType>(*var->binder, var))
         return is_prim_type(def, tag);
     return false;
 }
@@ -888,7 +888,7 @@ const TypeVar* is_simd_type(const TypeDef* type) {
 
 const TypeVar* is_simd_type(const TypeVar* var) {
     assert(var->binder);
-    if (auto [_, def] = lookup_type_var(*var->binder, var); def)
+    if (auto def = match_type_var<SizedArrayType>(*var->binder, var))
         return is_simd_type(def);
     return nullptr;
 }
@@ -899,7 +899,7 @@ bool is_unit_type(const TypeDef* type) {
 
 bool is_unit_type(const TypeVar* var) {
     assert(var->binder);
-    if (auto [_, def] = lookup_type_var(*var->binder, var); def)
+    if (auto def = match_type_var<TupleType>(*var->binder, var))
         return is_unit_type(def);
     return false;
 }

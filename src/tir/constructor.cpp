@@ -125,16 +125,15 @@ void CtorVar::free_variables(FVSet& vars, Seen& seen) const {
 }
 
 struct Specializer : public Rewriter {
-    LetRecBuilder& b;
-    Scope& s;
-
-    FrameGuard root_frame;
-    Specializer(Arena&, Scope& s, LetRecBuilder& b) : Rewriter(b.arena, b.arena), b(b), s(s), root_frame(*this, b) {}
+    Specializer(Arena& arena) : Rewriter(arena, arena) {}
 
     const Var* lookup(const Var* var) const override {
-        if (!var->binder->is_child_of(&s) && &s != var->binder)
+        auto done =  Rewriter::lookup(var);
+        if (done)
+            return done;
+        if (!lookup_pending(var))
             return var;
-        return Rewriter::lookup(var);
+        return nullptr;
     }
 
     const tir::Node* rewrite(Builder& b, const Def* old) override {
@@ -188,10 +187,15 @@ App::App(Builder& builder, const CtorVar* applicand, const ArrayRef<const Var*>&
     : applicand_(applicand), args(args) {
     UnifyState us(builder);
     assert(check_app(us, builder.scope, applicand->ctor_sig, applicand, args) && "invalid application");
-    if (auto ctor = match_ctor_var<Constructor>(builder.scope, applicand)) {
+    if (auto [chain, ctor, _] = match_ctor_chain<Constructor>(builder.scope, applicand); ctor) {
         if (ctor->transparent) {
             auto& dst = builder.enclosing_let_rec();
-            applied_ = dst.maybe_schedule(ctor->instantiate_with<Specializer>(dst, args, dst));
+            Specializer specializer(arena);
+            auto instantiated = specializer.with_chain_args<const Var*>(dst, chain, args, [&]() -> const Var* {
+                auto [body, _] = ctor->peek_body();
+                return specializer.instantiate_var(body);
+            });
+            applied_ = instantiated;
         }
     } else {
         // assert(false);
