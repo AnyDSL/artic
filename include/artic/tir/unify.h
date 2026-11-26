@@ -11,6 +11,8 @@ struct UnifyVar : public artic::Cast<UnifyVar> {
     virtual bool constrain(const Var*) = 0;
     virtual const Var* resolve() = 0;
 
+    virtual std::unique_ptr<UnifyVar> clone(Builder&) = 0;
+
     virtual ~UnifyVar() {}
     NodeKind kind;
 };
@@ -21,7 +23,23 @@ struct UnifyVarDefault : public UnifyVar {
     bool constrain(const Var*) override;
     const Var* resolve() override;
 
+    std::unique_ptr<UnifyVar> clone(Builder&) override;
+
     const Var* result = nullptr;
+};
+
+struct UnifyVarImplSignature : public UnifyVar {
+    UnifyVarImplSignature(const Scope& scope, const SigVar* sig, std::shared_ptr<SymbolTable> table);
+    const Scope& scope;
+    const SigVar* sig;
+    std::shared_ptr<SymbolTable> table;
+
+    bool constrain(const Var*) override;
+    const ModVar* resolve() override;
+
+    std::unique_ptr<UnifyVar> clone(Builder&) override;
+
+    const ModVar* result = nullptr;
 };
 
 struct UnifyTypeVar : public UnifyVar {
@@ -29,6 +47,8 @@ struct UnifyTypeVar : public UnifyVar {
 
     bool constrain(const Var*) override;
     bool constrain_with_variance(const TypeVar*, TypeVariance);
+
+    std::unique_ptr<UnifyVar> clone(Builder&) override;
 
     const TypeVar* resolve() override;
 private:

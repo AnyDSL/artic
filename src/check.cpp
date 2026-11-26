@@ -1647,12 +1647,14 @@ std::optional<Path::Elem::Inferred> Path::Elem::infer(TypeChecker& checker, Buil
         } else if (auto mod_decl = path.start_decl->isa<ast::ModDecl>()) {
             return Inferred {
                 .var = checker.infer_mod_head(*mod_decl),
+                .decl = mod_decl,
                 .mod_decl = mod_decl
             };
         } else {
             auto var = checker.infer_mod_decl(*path.start_decl);
             return Inferred {
                 .var = var,
+                .decl = path.start_decl
             };
         }
     }
@@ -1685,6 +1687,7 @@ std::optional<Path::Elem::Inferred> Path::Elem::infer(TypeChecker& checker, Buil
                         if (auto mod_decl = decl->isa<ModDecl>()) {
                             return Inferred {
                                 .var = checker.infer_mod_head(*mod_decl),
+                                .decl = mod_decl,
                                 .mod_decl = mod_decl
                             };
                         }
@@ -1694,7 +1697,10 @@ std::optional<Path::Elem::Inferred> Path::Elem::infer(TypeChecker& checker, Buil
                         //         checker.infer_mod_decl(*named_decl);
                         //     return inferred;
                         // }
-                        return Inferred { .var = checker.infer_mod_decl(*named_decl) };
+                        return Inferred {
+                            .var = checker.infer_mod_decl(*named_decl),
+                            .decl = named_decl
+                        };
                     }
                 }
             }
@@ -1826,6 +1832,19 @@ std::optional<Path::Elem::Inferred> Path::Elem::infer_poly_args(TypeChecker& che
         const size_t count = ctor_sig->dom.size();
         std::vector<const Var*> poly_args(count);
         for (size_t i = 0; i < count; i++) {
+            if (inferred.decl) {
+                //assert(inferred.decl->isa<FnDecl>());
+                if (auto fn_decl = inferred.decl->isa<FnDecl>()) {
+                    assert(fn_decl->poly_params && fn_decl->poly_params->params.size() > total_args + i);
+                    if (auto mp = fn_decl->poly_params->params[total_args + i]->isa<ModParam>()) {
+                        if (mp->implicit) {
+                            assert(path.symbol_table);
+                            frame->unified[i] = std::make_unique<UnifyVarImplSignature>(b.scope, frame->ctor->params[i]->as<ModVar>()->signature(), path.symbol_table);
+                        }
+                    }
+                }
+            }
+
             if (total_args + i < args.size()) {
                 if (ctor_sig->dom[i] == NodeKind::Type)
                     poly_args[i] = checker.infer_type(b.enclosing_let_rec(), *args[total_args + i]);

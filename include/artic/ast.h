@@ -227,6 +227,7 @@ struct Path : public Node {
         // These members are set during type-checking
         struct Inferred {
             const tir::Var* var = nullptr;
+            NamedDecl* decl = nullptr;
             ModDecl* mod_decl = nullptr;
             //const tir::Module* module = nullptr;
             struct Option {

@@ -39,15 +39,17 @@ bool unify_vars(const Var* a, const Var* b, UnifyState* us) {
     if (a_var == b_var)
         return true;
 
-    if (auto unify_a = is_unifiable_variable<UnifyVarDefault>(a, us->sub)) {
-        if (unify_a->result)
-            if (unify_vars(unify_a->result, b, us))
-                return true;
-    }
-    if (auto unify_b = is_unifiable_variable<UnifyVarDefault>(b, us->super)) {
-        if (unify_b->result)
-            if (unify_vars(a, unify_b->result, us))
-                return true;
+    if (us) {
+        if (auto unify_a = is_unifiable_variable<UnifyVarDefault>(a, us->sub)) {
+            if (unify_a->result)
+                if (unify_vars(unify_a->result, b, us))
+                    return true;
+        }
+        if (auto unify_b = is_unifiable_variable<UnifyVarDefault>(b, us->super)) {
+            if (unify_b->result)
+                if (unify_vars(a, unify_b->result, us))
+                    return true;
+        }
     }
 
     return false;
@@ -68,6 +70,59 @@ bool UnifyVarDefault::constrain(const Var* var) {
 
 const Var* UnifyVarDefault::resolve() {
     return result;
+}
+
+std::unique_ptr<UnifyVar> UnifyVarDefault::clone(Builder&) {
+    auto uvar = std::make_unique<UnifyVarDefault>(this->kind);
+    uvar->result = result;
+    return uvar;
+}
+
+UnifyVarImplSignature::UnifyVarImplSignature(const Scope& scope, const SigVar* sig, std::shared_ptr<SymbolTable> table) : scope(scope), sig(sig), table(table), UnifyVar(NodeKind::Module) {
+
+}
+
+bool UnifyVarImplSignature::constrain(const Var* var) {
+    auto mod_var = var->as<ModVar>();
+    if (result) {
+        if (!unify_vars(result, var, nullptr))
+            return false;
+    }
+    result = mod_var;
+    return true;
+}
+
+const ModVar* UnifyVarImplSignature::resolve() {
+    if (result)
+        return result;
+    std::shared_ptr<SymbolTable> table = this->table;
+    while (table) {
+        for (auto [_, symbol] : table->symbols) {
+            if (auto mod_decl = symbol.decl->isa<ast::ModDecl>()) {
+                if (mod_decl->is_sig)
+                    continue;
+                // TODO: deal with polymorphic modules
+                if (mod_decl->poly_params)
+                    continue;
+
+                for (auto [impl, sig] : mod_decl->implemented_signatures) {
+                    if (!impl)
+                        continue;
+                    if (unify_vars(sig, this->sig, nullptr)) {
+                        return mod_decl->mod_var;
+                    }
+                }
+            }
+        }
+        table = table->parent;
+    }
+    return nullptr;
+}
+
+std::unique_ptr<UnifyVar> UnifyVarImplSignature::clone(Builder&) {
+    auto uvis = std::make_unique<UnifyVarImplSignature>(scope, sig, table);
+    uvis->result = result;
+    return uvis;
 }
 
 UnifyTypeVar::UnifyTypeVar(Builder& builder) : UnifyVar(NodeKind::Type) {
@@ -114,6 +169,13 @@ bool UnifyTypeVar::constrain_with_variance(const TypeVar* var, TypeVariance vari
 
 const TypeVar* UnifyTypeVar::resolve() {
     return result;
+}
+
+std::unique_ptr<UnifyVar> UnifyTypeVar::clone(Builder& builder) {
+    auto utv = std::make_unique<UnifyTypeVar>(builder);
+    utv->bounds = bounds;
+    utv->result = result;
+    return utv;
 }
 
 std::unique_ptr<UnifyVar> create_unifier(Builder& builder, NodeKind kind) {
