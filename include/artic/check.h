@@ -156,9 +156,6 @@ public:
     template <typename CheckElems>
     const TypeVar* check_array(Builder&, const Loc&, const std::string_view&, const TypeVar*, size_t, bool, const CheckElems&);
 
-    bool try_infer_type_args(const Loc&, ArrayRef<const Var*>, TypeVarMap<TypeBounds>& bounds, TypeVarMap<TypeVariance>& variance, std::vector<const Var*>&, bool);
-    bool infer_fn_args(Builder&, const Loc&, const ValueCtor*, const TypeVar*, const TypeVar*, std::vector<const Var*>&);
-    bool try_infer_implicit_args(Builder&, const Loc&, const ValueCtor*, const TypeVar*, std::vector<const Var*>&);
     const TypeVar* infer_record_type(Builder&, const TypeVar*, const TypeApp*, const StructType*, std::optional<size_t>&);
 
     size_t resolve_integer_constant(const Scope&, const Loc&, const ValueVar*, const ast::Node*, const std::string_view&);
