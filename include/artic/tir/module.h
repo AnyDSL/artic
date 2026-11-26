@@ -118,6 +118,8 @@ struct CtorSignature : public SigDef, PrimDef {
     Array<NodeKind> dom;
     std::variant<const SigVar*, NodeKind> codom;
 
+    int depth(const Scope&) const;
+
     size_t hash() const override;
     bool equals(const Def*) const override;
     void print(Printer& p) const override;

@@ -41,7 +41,7 @@ public:
     void bind_head(ast::Decl&);
     void bind(ast::Node&);
 
-    void push_scope(bool top_level = false) { scopes_.emplace_back(std::make_shared<SymbolTable>(top_level)); }
+    void push_scope(bool top_level = false) { scopes_.emplace_back(std::make_shared<SymbolTable>(top_level ? nullptr : scopes_.back())); }
     void pop_scope();
 
     void insert_symbol(ast::NamedDecl&, const std::string&);
@@ -94,6 +94,7 @@ private:
     std::vector<std::shared_ptr<SymbolTable>> scopes_;
 
     friend struct ast::ModDecl;
+    friend struct ast::Path;
 };
 
 } // namespace artic

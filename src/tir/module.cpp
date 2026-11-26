@@ -134,6 +134,15 @@ CtorSignature::CtorSignature(Builder& builder, const ArrayRef<NodeKind>& dom, st
     // assert(codom->is_simple());
 }
 
+int CtorSignature::depth(const Scope& scope) const {
+    if (auto has_more = std::get_if<const SigVar*>(&codom)) {
+        auto ctor_sig = match_sig_var<CtorSignature>(scope, *has_more);
+        assert(ctor_sig);
+        return 1 + ctor_sig->depth(scope);
+    }
+    return 1;
+}
+
 size_t CtorSignature::hash() const {
     auto h = fnv::Hash();
     for (auto d : dom)

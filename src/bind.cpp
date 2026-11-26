@@ -25,7 +25,7 @@ void NameBinder::pop_scope() {
     for (auto& pair : scopes_.back()->symbols) {
         auto decl = pair.second.decl;
         if (pair.second.use_count == 0 &&
-            !scopes_.back()->top_level &&
+            scopes_.back()->parent &&
             !decl->isa<ast::FieldDecl>() &&
             !decl->isa<ast::OptionDecl>()) {
             warn(decl->loc, "unused identifier '{}'", pair.first);
@@ -59,6 +59,7 @@ namespace ast {
 // Path ----------------------------------------------------------------------------
 
 void Path::bind(NameBinder& binder) {
+    symbol_table = binder.scopes_.back();
     if (elems.front().is_super()) {
         auto mod = binder.cur_mod;
         if (!mod->super)
@@ -583,8 +584,6 @@ void ModDecl::bind(NameBinder& binder) {
     binder.push_scope();
     for (auto& decl : decls) { decl->enclosing_module = this; binder.bind_head(*decl); }
     for (auto& decl : decls) binder.bind(*decl);
-    binder.scopes_.pop_back();
-    binder.pop_scope();
     std::swap(binder.scopes_, old_scopes);
     //std::swap(binder.scopes_.back(), old_scopes.back());
     binder.cur_mod = old_mod;

@@ -1613,11 +1613,12 @@ bool TypeChecker::infer_fn_args(
     const TypeVar* ret_type,
     std::vector<const Var*>& type_args) {
     auto [body, body_scope] = fn_ctor->peek_body();
-    const FnType* body_type = match_type_var<FnType>(body_scope, body->as<ValueVar>()->type());
-    auto bounds = body_type->dom->Type::bounds(b, body_scope, arg_type, *arg_type->binder);
-    if (ret_type)
-        body_type->codom->bounds(b, body_scope, bounds, ret_type, *ret_type->binder, false);
-    auto variance = body_type->Type::variance(body_scope, false);
+    assert(false);
+    /*const FnType* body_type = match_type_var<FnType>(body_scope, body->as<ValueVar>()->type());
+    // auto bounds = body_type->dom->Type::bounds(b, body_scope, arg_type, *arg_type->binder);
+    // if (ret_type)
+    //     body_type->codom->bounds(b, body_scope, bounds, ret_type, *ret_type->binder, false);
+    // auto variance = body_type->Type::variance(body_scope, false);
     UnifyState us {
         .builder = b,
     };
@@ -1634,8 +1635,8 @@ bool TypeChecker::infer_fn_args(
         unify_ok &= unify_types(ret_type, body_type->codom, &us);
     auto [ok2, resolved] = uf.resolve();
     unify_ok &= ok2;
-    bool ok = try_infer_type_args(loc, fn_ctor->params, bounds, variance, type_args, true);
-    assert(ok == unify_ok);
+    // bool ok = try_infer_type_args(loc, fn_ctor->params, bounds, variance, type_args, true);
+    // assert(ok == unify_ok);
     if (ok) {
         for (size_t i = 0, n = type_args.size(); i < n; ++i) {
             assert(resolved[i] == type_args[i]);
@@ -1647,7 +1648,7 @@ bool TypeChecker::infer_fn_args(
             return false;
         }
     }
-    return ok;
+    return ok;*/
 }
 
 bool TypeChecker::try_infer_implicit_args(
@@ -1897,15 +1898,18 @@ std::optional<Path::Elem::Inferred> Path::Elem::infer(TypeChecker& checker, Buil
 std::optional<Path::Elem::Inferred> Path::Elem::infer_poly_args(TypeChecker& checker, tir::Builder& b, size_t path_idx, const Path& path, const Inferred& inferred, std::optional<FnCallInferenceContext> infer_fn_call) const {
     auto path_len = path.elems.size();
     const SigVar* applicand_ctor_sig = nullptr;
+    int depth = 0;
     if (auto ctor_var = inferred.var->isa<CtorVar>()) {
         applicand_ctor_sig = ctor_var->ctor_sig;
+        auto ctor_sig = resolve_sig_var(b.scope, applicand_ctor_sig)->as<CtorSignature>();
+        depth = ctor_sig->depth(b.scope);
 
-        if (auto val_ctor = match_ctor_var<ValueCtor>(b.scope, ctor_var)) {
+        /*if (auto val_ctor = match_ctor_var<ValueCtor>(b.scope, ctor_var)) {
             auto ctor_sig = resolve_sig_var(b.scope, applicand_ctor_sig)->as<CtorSignature>();
             assert(ctor_sig);
 
             // simple type inference is easier if we don't have multiple levels of app/currying going on
-            decltype(ctor_sig->codom) why_is_cpp_like_this = NodeKind::Value;
+            // decltype(ctor_sig->codom) why_is_cpp_like_this = NodeKind::Value;
             if (std::get_if<NodeKind>(&ctor_sig->codom) && args.size() < ctor_sig->dom.size() && infer_fn_call) {
                 std::vector<const Var*> poly_args(ctor_sig->dom.size());
                 auto [body, body_scope] = val_ctor->peek_body();
@@ -1916,63 +1920,75 @@ std::optional<Path::Elem::Inferred> Path::Elem::infer_poly_args(TypeChecker& che
                     .var = inferred.var ? b.enclosing_let_rec().value_app(inferred.var->as<CtorVar>(), poly_args) : nullptr,
                 };
             }
-        }
+        }*/
     }
 
-    std::vector<const Var*> consumed_args;
+    UnifyState us {
+        .builder = b,
+    };
+    std::vector<std::unique_ptr<UnifyFrame>> frames;
+
+    const Var* var = inferred.var;
+
+    //std::vector<const Var*> consumed_args;
+    size_t total_args = 0;
     std::optional<NodeKind> output_kind;
     const Scope* scope = &b.scope;
-    while (consumed_args.size() < args.size()) {
-        if (!applicand_ctor_sig) {
-            checker.error(args[consumed_args.size()]->loc, "polymorphic arguments are not allowed here");
-            return std::nullopt;
-        }
-
+    for (int d = 0; d < depth; d++) {
         auto ctor_sig = resolve_sig_var(b.scope, applicand_ctor_sig)->as<CtorSignature>();
         assert(ctor_sig);
+
+        const CtorVar* ctor_var = var ? var->as<CtorVar>() : nullptr;
+        UnifyFrame* frame = nullptr;
+        if (ctor_var) {
+            if (auto ctor = match_ctor_var<Constructor>(*scope, ctor_var)) {
+                frames.emplace_back(std::make_unique<UnifyFrame>(b, ctor));
+                frame = &*frames.back();
+
+                auto [pvar, pscope] = ctor->peek_body();
+                var = pvar;
+                scope = &pscope;
+            }
+        }
+        if (!frame) {
+            frames.emplace_back(std::make_unique<UnifyFrame>(b, ctor_sig));
+            frame = &*frames.back();
+        }
+        us.super.push_back(frame);
 
         const size_t count = ctor_sig->dom.size();
         std::vector<const Var*> poly_args(count);
         for (size_t i = 0; i < count; i++) {
-            if (ctor_sig->dom[i] == NodeKind::Type)
-                poly_args[i] = checker.infer_type(b.enclosing_let_rec(), *args[consumed_args.size() + i]);
-            else if (ctor_sig->dom[i] == NodeKind::Module)
-                poly_args[i] = checker.infer_module(b.enclosing_let_rec(), *args[consumed_args.size() + i]);
-            else {
-                assert(false);
+            if (total_args + i < args.size()) {
+                if (ctor_sig->dom[i] == NodeKind::Type)
+                    poly_args[i] = checker.infer_type(b.enclosing_let_rec(), *args[total_args + i]);
+                else if (ctor_sig->dom[i] == NodeKind::Module)
+                    poly_args[i] = checker.infer_module(b.enclosing_let_rec(), *args[total_args + i]);
+                else {
+                    assert(false);
+                }
             }
+
+            if (poly_args[i] && frame)
+                frame->unified[i]->constrain(poly_args[i]);
         }
 
-        // Infer type arguments when not all type arguments are given
-        /*if (args.size() < count + consumed_args) {
-            // only infer the last member of a path
-            if (path_idx == path_len - 1) {
-                assert(infer_fn_call);
-                auto val_ctor = match_ctor_var<ValueCtor>(*scope, ctor_var);
-                if (!val_ctor) {
-                    checker.error(loc, "TODO: inference for a non-resolved polymorphic fn?");
-                    return std::nullopt;
-                }
-
-                auto [body, body_scope] = val_ctor->peek_body();
-                auto arg_type = checker.try_coerce(infer_fn_call->callsite_builder, body_scope, infer_fn_call->arg, match_type_var<tir::FnType>(body_scope, body->as<ValueVar>()->type())->dom);
-                if (!checker.infer_fn_args(b, loc, val_ctor, arg_type, infer_fn_call->ret_type, poly_args))
-                    return std::nullopt;
-            } else {
-                checker.error(loc, "expected {} polymorphic argument(s), but got {}", count + consumed_args, args.size());
-                return std::nullopt;
-            }
-        }*/
-
-        for (auto arg : poly_args)
-            consumed_args.push_back(arg);
+        total_args += count;
+        // for (auto arg : poly_args)
+        //     consumed_args.push_back(arg);
 
         if (auto has_more_curry = std::get_if<const SigVar*>(&ctor_sig->codom)) {
             applicand_ctor_sig = *has_more_curry;
         } else {
+            // var = nullptr;
             applicand_ctor_sig = nullptr;
             output_kind = std::get<NodeKind>(ctor_sig->codom);
         }
+    }
+
+    if (args.size() > total_args) {
+        checker.error(args[total_args]->loc, "polymorphic arguments are not allowed here");
+        return std::nullopt;
     }
 
     if (applicand_ctor_sig && !path.is_use_path_) {
@@ -1980,11 +1996,58 @@ std::optional<Path::Elem::Inferred> Path::Elem::infer_poly_args(TypeChecker& che
         auto ctor_sig = match_sig_var<CtorSignature>(*scope, applicand_ctor_sig);
         assert(ctor_sig);
         // todo compute whole domain size
-        checker.error(loc, "expected {} type argument(s), but got {}", consumed_args.size() + ctor_sig->dom.size(), args.size());
+        checker.error(loc, "expected {} type argument(s), but got {}", total_args + ctor_sig->dom.size(), args.size());
         return std::nullopt;
     }
 
-    if (consumed_args.size() > 0) {
+    if (total_args > 0) {
+        //if (std::get_if<NodeKind>(&ctor_sig->codom) && args.size() < ctor_sig->dom.size() && infer_fn_call) {
+            // std::vector<const Var*> poly_args(ctor_sig->dom.size());
+            // auto [body, body_scope] = val_ctor->peek_body();
+        if (output_kind == NodeKind::Value && infer_fn_call) {
+            const tir::FnType* body_type = match_type_var<tir::FnType>(*scope, var->as<ValueVar>()->type());
+            bool fn_unify_ok = true;
+            // this coercion actually makes things worse because it infers the fn argument without constraining it to the fn domain properly
+            // TODO: we can be much smarter about this and coerce the arguments that are explicitly provided at this point
+            if (args.size() < total_args) {
+                auto arg_type = checker.try_coerce(infer_fn_call->callsite_builder, *scope, infer_fn_call->arg, match_type_var<tir::FnType>(*scope, var->as<ValueVar>()->type())->dom);
+                fn_unify_ok &= unify_types(arg_type, body_type->dom, &us);
+            }
+            if (infer_fn_call->ret_type)
+                fn_unify_ok &= unify_types(infer_fn_call->ret_type, body_type->codom, &us);
+            if (!fn_unify_ok) {
+                checker.error(loc, "cannot infer polymorphic arguments for call");
+                return std::nullopt;
+            }
+            // if (!checker.infer_fn_args(b, loc, val_ctor, arg_type, infer_fn_call->ret_type, poly_args))
+            //     return std::nullopt;
+            // return Inferred {
+            //     .var = inferred.var ? b.enclosing_let_rec().value_app(inferred.var->as<CtorVar>(), poly_args) : nullptr,
+            // };
+        }
+
+        // collect final arguments
+        std::vector<const Var*> consumed_args;
+        for (auto& frame : us.super) {
+            auto [ok, resolved] = frame->resolve();
+            if (!ok) {
+                for (size_t i = 0, n = resolved.size(); i < n; ++i) {
+                    if (!resolved[i]) {
+                        size_t idx = consumed_args.size() + i;
+                        if (frame->ctor)
+                            checker.error(loc, "cannot infer {} argument for parameter '{}'", kind2str(frame->unified[i]->kind), frame->ctor->params[i]->id->name);
+                        else
+                            checker.error(loc, "cannot infer {} argument for parameter #{} of '{}'", kind2str(frame->unified[i]->kind), idx, inferred.var);
+                        return std::nullopt;
+                    }
+                }
+                return std::nullopt;
+            }
+            for (auto param : resolved) {
+                consumed_args.push_back(param);
+            }
+        }
+
         assert(output_kind);
         switch (*output_kind) {
             case NodeKind::Type: return Inferred {
@@ -2004,78 +2067,6 @@ std::optional<Path::Elem::Inferred> Path::Elem::infer_poly_args(TypeChecker& che
     } else {
         return inferred;
     }
-
-    /*if (auto ctor = inferred.var->isa<CtorVar>()) {
-        auto ctor_sig = resolve_sig_var(b.scope, ctor->ctor_sig)->as<CtorSignature>();
-        const size_t type_param_count = ctor_sig->dom.size();
-        if (type_param_count == args.size() || (infer_fn_call && type_param_count >= args.size())) {
-            std::vector<const artic::Var*> poly_args(type_param_count);
-            for (size_t j = 0; j < args.size(); ++j) {
-                if (ctor_sig->dom[j] == NodeKind::Type)
-                    poly_args[j] = checker.infer_type(b.enclosing_let_rec(), *args[j]);
-                else if (ctor_sig->dom[j] == NodeKind::Module)
-                    poly_args[j] = checker.infer_module(b.enclosing_let_rec(), *args[j]);
-                else {
-                    assert(false);
-                }
-            }
-
-            // Infer type arguments when not all type arguments are given
-            if (type_param_count != args.size()) {
-                // only infer the last member of a path
-                if (path_idx == path_len - 1) {
-                    assert(infer_fn_call);
-                    auto val_ctor = match_ctor_var<ValueCtor>(b.scope, ctor);
-                    if (!val_ctor) {
-                        checker.error(loc, "TODO: inference for a non-resolved polymorphic fn?");
-                        return std::nullopt;
-                    }
-
-                    auto [body, body_scope] = val_ctor->peek_body();
-                    auto arg_type = checker.try_coerce(infer_fn_call->callsite_builder, body_scope, infer_fn_call->arg, match_type_var<tir::FnType>(body_scope, body->as<ValueVar>()->type())->dom);
-                    if (!checker.infer_fn_args(b, loc, val_ctor, arg_type, infer_fn_call->ret_type, poly_args))
-                        return std::nullopt;
-                } else {
-                    checker.error(loc, "expected {} type argument(s), but got {}", type_param_count, args.size());
-                    return std::nullopt;
-                }
-            }
-
-            // wrap the previously inferred stuff with a new type application
-            switch (std::get<NodeKind>(ctor_sig->codom)) {
-                case NodeKind::Type: return Elem::Inferred {
-                        .var = inferred.var ? b.enclosing_let_rec().type_app(inferred.var->as<CtorVar>(), poly_args) : nullptr,
-                    };
-                    break;
-                case NodeKind::Value: return Elem::Inferred {
-                        .var = inferred.var ? b.enclosing_let_rec().value_app(inferred.var->as<CtorVar>(), poly_args) : nullptr,
-                    };
-                    break;
-                case NodeKind::Module: return Elem::Inferred {
-                        .var = inferred.var ? b.enclosing_let_rec().mod_app(inferred.var->as<CtorVar>(), poly_args) : nullptr,
-                    };
-                    break;
-                case NodeKind::Signature: return Elem::Inferred {
-                        .var = inferred.var ? b.enclosing_let_rec().sig_app(inferred.var->as<CtorVar>(), poly_args) : nullptr,
-                    };
-                    break;
-                default: assert(false); return std::nullopt;
-            }
-        } else if (path.is_use_path_ ) {
-            // we allow leaving out type params when importing definitions
-            return inferred;
-        } else {
-            checker.error(loc, "expected {} type argument(s), but got {}", type_param_count, args.size());
-            return std::nullopt;
-        }
-    }
-
-    if (!args.empty()) {
-        checker.error(loc, "type arguments are not allowed here");
-        return std::nullopt;
-    } else {
-        return inferred;
-    }*/
 }
 
 std::optional<Path::Elem::Inferred> Path::infer_path(TypeChecker& checker, Builder& b, std::optional<tir::NodeKind> expected_kind, std::optional<FnCallInferenceContext> infer_fn_call) const {
@@ -3742,6 +3733,15 @@ const tir::Var* ModDecl::infer_head(TypeChecker& checker, LetRecBuilder& parent_
         head = mod_var;
     }
 
+    if (implements) {
+        for (auto& signature : implements->signatures) {
+            auto sig_var = signature->path.infer(checker, *infer_decls_in_this_builder, NodeKind::Signature)->as<SigVar>();
+            if (!match_sig_var<SigError>(infer_decls_in_this_builder->scope, sig_var)) {
+                implemented_signatures.push_back({signature->is_impl, sig_var});
+            }
+        }
+    }
+
     if (poly_params) {
         head = ctor_var;
     }
@@ -3755,16 +3755,6 @@ const tir::Var* ModDecl::infer(TypeChecker& checker, LetRecBuilder& builder) {
     if (!var)
         var = checker.infer_mod_head(*this);
     assert(var && this->infer_decls_in_this_builder);
-
-    std::vector<const SigVar*> must_implement;
-    if (implements) {
-        for (auto& signature : implements->signatures) {
-            auto sig_var = signature->path.infer(checker, *infer_decls_in_this_builder, NodeKind::Signature)->as<SigVar>();
-            if (!match_sig_var<SigError>(infer_decls_in_this_builder->scope, sig_var)) {
-                must_implement.push_back(sig_var);
-            }
-        }
-    }
 
     std::vector<const Var*> ctor_vars;
     std::unordered_map<const Key*, const tir::Var*> decls;
@@ -3803,9 +3793,9 @@ const tir::Var* ModDecl::infer(TypeChecker& checker, LetRecBuilder& builder) {
         auto unbound_mod = infer_decls_in_this_builder->module(std::move(decls), this);
         infer_decls_in_this_builder->bind(sig_var, unbound_mod->signature());
 
-        for (size_t i = 0; i < must_implement.size(); i++) {
-            auto must_impl = must_implement[i];
-            if (!can_unify_signatures(*infer_decls_in_this_builder, sig_var, must_impl)) {
+        for (size_t i = 0; i < implemented_signatures.size(); i++) {
+            auto [_, sig] = implemented_signatures[i];
+            if (!can_unify_signatures(*infer_decls_in_this_builder, sig_var, sig)) {
                 checker.error(loc, "module '{}' does not implement signature '{}'", id.name, implements->signatures[i]);
                 // signature_implements(sig_var, must_impl);
             }

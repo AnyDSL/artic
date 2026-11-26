@@ -24,11 +24,11 @@ struct Symbol {
 
 /// Table containing a map from symbol name to declaration site.
 struct SymbolTable {
-    bool top_level;
+    std::shared_ptr<SymbolTable> parent;
     std::unordered_map<std::string, Symbol> symbols;
 
-    SymbolTable(bool top_level = false)
-        : top_level(top_level)
+    SymbolTable(std::shared_ptr<SymbolTable> parent)
+        : parent(parent)
     {}
     SymbolTable(const SymbolTable&) = delete;
 

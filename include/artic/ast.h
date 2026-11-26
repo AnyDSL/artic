@@ -258,6 +258,7 @@ struct Path : public Node {
     // is associated with the _first_ element of the path.
     // The rest of the path is resolved during type-checking.
     ast::NamedDecl* start_decl = nullptr;
+    std::shared_ptr<SymbolTable> symbol_table;
 
     // Set during type-checking
     bool is_value = false;
@@ -1603,6 +1604,7 @@ struct ModDecl : public NamedDecl {
     // Created in infer_head
     mutable const tir::Var* head = nullptr;
     std::unique_ptr<PolyParamsInfer>* poly_params_infer_ptr = nullptr;
+    std::vector<std::tuple<bool, const tir::SigVar*>> implemented_signatures;
 
     mutable const tir::SigVar* sig_var = nullptr;
     mutable const tir::ModVar* mod_var = nullptr;
