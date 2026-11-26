@@ -22,8 +22,8 @@ struct ReverseIncompleteVars {
                 // TODO: maybe visit children modules too?
             }
         } else if (auto app = match_mod_var<ModApp>(scope, inspect)) {
-            auto ctor = match_ctor_var<ModCtor>(scope, app->applicand_);
-            visit(ctor->scope, access_through, ctor->body_expr());
+            auto [pvar, pscope] = app->peek_applicand_deep(scope);
+            visit(pscope, access_through, pvar->as<ModVar>());
         } else {
             assert(false);
         }

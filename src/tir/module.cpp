@@ -230,7 +230,6 @@ struct SigVisibilityRewriter : Rewriter {
     LetRecBuilder& dst;
     std::unique_ptr<LetRecBuilder> letrec;
     LetRecBuilder& innermost;
-    Scope& s;
     FrameGuard root_frame;
 
     struct WrapFrame {
@@ -241,13 +240,17 @@ struct SigVisibilityRewriter : Rewriter {
 
     std::vector<WrapFrame> extra;
 
-    SigVisibilityRewriter(LetRecBuilder& dst, Scope& s) : Rewriter(dst.arena, dst.arena), dst(dst), s(s), letrec(std::make_unique<LetRecBuilder>(dst, "sig_body_builder")), innermost(*letrec), root_frame(*this, innermost) {}
+    SigVisibilityRewriter(LetRecBuilder& dst) : Rewriter(dst.arena, dst.arena), dst(dst), letrec(std::make_unique<LetRecBuilder>(dst, "sig_body_builder")), innermost(*letrec), root_frame(*this, innermost) {}
 
     const Var* lookup(const Var* var) const override {
-        if (!var->binder->is_child_of(&s) && &s != var->binder)
+        auto done =  Rewriter::lookup(var);
+        if (done)
+            return done;
+        if (!lookup_pending(var))
             return var;
-        return Rewriter::lookup(var);
+        return nullptr;
     }
+
 
     const Node* rewrite(Builder& b, const Def* old) override {
         // if (old->isa<TypeSignature>())
@@ -316,12 +319,11 @@ const SigVar* extract_mod_app_signature(LetRecBuilder& builder, const CtorVar* c
     const Scope* dst_scope = builder.vars_scope(set);
     Builder* dst = builder.find_suitable_builder(dst_scope, NodeKind::Type);
 
-    auto ctor = match_ctor_var<ModCtor>(builder.scope, ctor_var);
-    SigVisibilityRewriter extractor(*dst->as<LetRecBuilder>(), ctor->scope);
-    for (size_t i = 0; i < args.size(); i++) {
-        extractor.frame().insert(ctor->params[i], args[i]);
-    }
-    return extractor.extract_sig_wrapped(ctor->body_expr());
+    SigVisibilityRewriter extractor(*dst->as<LetRecBuilder>());
+    auto [chain, ctor, ctor_scope] = match_ctor_chain<ModCtor>(builder.scope, ctor_var);
+    return extractor.with_chain_args<const SigVar*>(builder, chain, args, [&]() -> const SigVar* {
+        return extractor.extract_sig_wrapped(ctor->body_expr());
+    });
 }
 
 /*const Node* Sig::to_error(Builder& builder) const {

@@ -705,8 +705,6 @@ struct MemberTypeExtractor : public Rewriter {
     }
 
     const Var* lookup(const Var* var) const override {
-        // if (!s || (!var->binder->is_child_of(s) && s != var->binder))
-        //     return var;
         auto done =  Rewriter::lookup(var);
         if (done)
             return done;
@@ -784,11 +782,10 @@ struct MemberTypeExtractor : public Rewriter {
         if (auto app = match_mod_var<ModApp>(scope, mod)) {
             reverse.visit(scope, mod, mod);
             FrameGuard guard(*this, dst);
-            auto ctor = match_ctor_var<ModCtor>(scope, app->applicand());
-            assert(ctor && ctor->params.size() == app->args.size());
-            for (size_t i = 0, n = app->args.size(); i < n; ++i)
-                frame().insert(ctor->params[i], app->args[i]);
-            return extract_module_member(ctor->scope, ctor->body_expr(), key);
+            auto [chain, ctor, ctor_scope] = match_ctor_chain<ModCtor>(scope, app->applicand());
+            return with_chain_args<const TypeVar*>(dst, chain, app->args, [&]() -> const TypeVar* {
+                return extract_module_member(ctor->scope, ctor->body_expr(), key);
+            });
         }
         // TODO: module mod accesses
         if (auto module = match_mod_var<Module>(scope, mod)) {
