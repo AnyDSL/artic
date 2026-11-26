@@ -9,7 +9,7 @@ namespace artic::tir {
 struct UnifyVar : public artic::Cast<UnifyVar> {
     UnifyVar(NodeKind kind) : kind(kind) {}
     virtual bool constrain(const Var*) = 0;
-    virtual const Var* resolve() = 0;
+    virtual const Var* resolve(UnifyState&) = 0;
 
     virtual std::unique_ptr<UnifyVar> clone(Builder&) = 0;
 
@@ -21,7 +21,7 @@ struct UnifyVarDefault : public UnifyVar {
     UnifyVarDefault(NodeKind);
 
     bool constrain(const Var*) override;
-    const Var* resolve() override;
+    const Var* resolve(UnifyState&) override;
 
     std::unique_ptr<UnifyVar> clone(Builder&) override;
 
@@ -35,7 +35,7 @@ struct UnifyVarImplSignature : public UnifyVar {
     std::shared_ptr<SymbolTable> table;
 
     bool constrain(const Var*) override;
-    const ModVar* resolve() override;
+    const ModVar* resolve(UnifyState&) override;
 
     std::unique_ptr<UnifyVar> clone(Builder&) override;
 
@@ -50,7 +50,7 @@ struct UnifyTypeVar : public UnifyVar {
 
     std::unique_ptr<UnifyVar> clone(Builder&) override;
 
-    const TypeVar* resolve() override;
+    const TypeVar* resolve(UnifyState&) override;
 private:
     const TypeVar* result = nullptr;
     TypeBounds bounds;
@@ -61,7 +61,7 @@ struct UnifyFrame {
     UnifyFrame(Builder&, const Constructor*);
     UnifyFrame(Builder&, const CtorSignature*);
 
-    std::tuple<bool, Array<const Var*>> resolve();
+    std::tuple<bool, Array<const Var*>> resolve(UnifyState&);
 
     const Constructor* ctor;
     Array<std::unique_ptr<UnifyVar>> unified;

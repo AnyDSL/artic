@@ -68,7 +68,7 @@ bool UnifyVarDefault::constrain(const Var* var) {
     return true;
 }
 
-const Var* UnifyVarDefault::resolve() {
+const Var* UnifyVarDefault::resolve(UnifyState&) {
     return result;
 }
 
@@ -92,7 +92,7 @@ bool UnifyVarImplSignature::constrain(const Var* var) {
     return true;
 }
 
-const ModVar* UnifyVarImplSignature::resolve() {
+const ModVar* UnifyVarImplSignature::resolve(UnifyState& us) {
     if (result)
         return result;
     std::shared_ptr<SymbolTable> table = this->table;
@@ -108,7 +108,7 @@ const ModVar* UnifyVarImplSignature::resolve() {
                 for (auto [impl, sig] : mod_decl->implemented_signatures) {
                     if (!impl)
                         continue;
-                    if (unify_vars(sig, this->sig, nullptr)) {
+                    if (unify_signatures(sig, this->sig, &us)) {
                         return mod_decl->mod_var;
                     }
                 }
@@ -167,7 +167,7 @@ bool UnifyTypeVar::constrain_with_variance(const TypeVar* var, TypeVariance vari
     return true;
 }
 
-const TypeVar* UnifyTypeVar::resolve() {
+const TypeVar* UnifyTypeVar::resolve(UnifyState&) {
     return result;
 }
 
@@ -203,11 +203,11 @@ UnifyFrame::UnifyFrame(Builder& builder, const CtorSignature* ctor_sig) : ctor(n
     }
 }
 
-std::tuple<bool, Array<const Var*>> UnifyFrame::resolve() {
+std::tuple<bool, Array<const Var*>> UnifyFrame::resolve(UnifyState& us) {
     bool ok = true;
     Array<const Var*> resolved(unified.size());
     for (size_t i = 0; i < unified.size(); i++) {
-        resolved[i] = unified[i]->resolve();
+        resolved[i] = unified[i]->resolve(us);
         ok &= (resolved[i] != nullptr);
         // assert(resolved[i] && "unification failed");
     }
@@ -392,7 +392,7 @@ bool unify_signatures(const SigVar* s, const SigVar* other, UnifyState* us) {
             auto unified = unify_signatures(s, body_sig, us);
             if (!unified)
                 return false;
-            auto [ok, resolved] = frame.resolve();
+            auto [ok, resolved] = frame.resolve(*us);
             us->super.pop_back();
             // other = b.sig_app(incomplete->ctor, resolved);
             if (ok)
@@ -409,7 +409,7 @@ bool unify_signatures(const SigVar* s, const SigVar* other, UnifyState* us) {
             auto unified = unify_signatures(body_sig, other, us);
             if (!unified)
                 return false;
-            auto [ok, resolved] = frame.resolve();
+            auto [ok, resolved] = frame.resolve(*us);
             us->sub.pop_back();
             // other = b.sig_app(incomplete->ctor, resolved);
             if (ok)

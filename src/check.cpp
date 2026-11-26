@@ -1915,7 +1915,7 @@ std::optional<Path::Elem::Inferred> Path::Elem::infer_poly_args(TypeChecker& che
         // collect final arguments
         std::vector<const Var*> consumed_args;
         for (auto& frame : us.super) {
-            auto [ok, resolved] = frame->resolve();
+            auto [ok, resolved] = frame->resolve(us);
             if (!ok) {
                 for (size_t i = 0, n = resolved.size(); i < n; ++i) {
                     if (!resolved[i]) {
