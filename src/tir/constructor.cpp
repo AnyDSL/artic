@@ -182,8 +182,8 @@ bool check_app(UnifyState& us, const Scope& scope, const SigVar* applicand_sig, 
                 assert(ok);
             }
             if (recurse_codom) {
-                UnifyFrame uf(us.builder, ctor);
-                us.super.push_back(&uf);
+                us.super.push_back(std::make_unique<UnifyFrame>(us.builder, ctor));
+                auto& uf = *us.super.back();
                 for (size_t i = 0; i < ctor->params.size(); i++) {
                     uf.unified[i]->constrain(args[i]);
                 }

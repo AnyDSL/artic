@@ -1792,10 +1792,8 @@ std::optional<Path::Elem::Inferred> Path::Elem::infer_poly_args(TypeChecker& che
         }*/
     }
 
-    UnifyState us {
-        .builder = b,
-    };
-    std::vector<std::unique_ptr<UnifyFrame>> frames;
+    UnifyState us(b);
+    // std::vector<std::unique_ptr<UnifyFrame>> frames;
 
     const Var* var = inferred.var;
 
@@ -1811,8 +1809,8 @@ std::optional<Path::Elem::Inferred> Path::Elem::infer_poly_args(TypeChecker& che
         UnifyFrame* frame = nullptr;
         if (ctor_var) {
             if (auto ctor = match_ctor_var<Constructor>(*scope, ctor_var)) {
-                frames.emplace_back(std::make_unique<UnifyFrame>(b, ctor));
-                frame = &*frames.back();
+                us.super.emplace_back(std::make_unique<UnifyFrame>(b, ctor));
+                frame = &*us.super.back();
 
                 auto [pvar, pscope] = ctor->peek_body();
                 var = pvar;
@@ -1820,10 +1818,10 @@ std::optional<Path::Elem::Inferred> Path::Elem::infer_poly_args(TypeChecker& che
             }
         }
         if (!frame) {
-            frames.emplace_back(std::make_unique<UnifyFrame>(b, ctor_sig));
-            frame = &*frames.back();
+            us.super.emplace_back(std::make_unique<UnifyFrame>(b, ctor_sig));
+            frame = &*us.super.back();
         }
-        us.super.push_back(frame);
+        // us.super.push_back(frame);
 
         const size_t count = ctor_sig->dom.size();
         std::vector<const Var*> poly_args(count);

@@ -14,7 +14,7 @@ const TypeVar* join_types(Builder& b, const TypeVar* lhs, const TypeVar* other) 
 }
 
 template<typename T>
-T* is_unifiable_variable(const Var* var, std::vector<UnifyFrame*>& frames) {
+T* is_unifiable_variable(const Var* var, std::vector<std::unique_ptr<UnifyFrame>>& frames) {
     for (auto& frame : frames) {
         if (!frame->ctor)
             continue;
@@ -206,8 +206,8 @@ bool unify_types(const TypeVar* t, const TypeVar* other, UnifyState* us) {
         if (auto other_fn_type = match_type_var<FnType>(*other->binder, other)) {
             // fn (V) -> W <: fn (T) -> U if T <: V and W <: U
             if (us) {
-                UnifyState inverted_us = *us;
-                std::swap(inverted_us.sub, inverted_us.super);
+                UnifyState inverted_us = us->flipped();
+                // std::swap(inverted_us.sub, inverted_us.super);
                 if (!unify_types(other_fn_type->dom, fn_type->dom, &inverted_us))
                     return false;
             } else if (!unify_types(other_fn_type->dom, fn_type->dom, nullptr))
@@ -325,13 +325,13 @@ bool unify_signatures(const SigVar* s, const SigVar* other, UnifyState* us) {
             assert(ctor);
             auto [body, body_s] = ctor->peek_body();
             auto body_sig = body->as<SigVar>();
-            UnifyFrame frame(us->builder, ctor);
-            us->super.push_back(&frame);
+            us->super.push_back(std::make_unique<UnifyFrame>(us->builder, ctor));
+            auto& frame = *us->super.back();
             auto unified = unify_signatures(s, body_sig, us);
-            us->super.pop_back();
             if (!unified)
                 return false;
             auto [ok, resolved] = frame.resolve();
+            us->super.pop_back();
             // other = b.sig_app(incomplete->ctor, resolved);
             if (ok)
                 return true;
@@ -342,13 +342,13 @@ bool unify_signatures(const SigVar* s, const SigVar* other, UnifyState* us) {
             assert(ctor);
             auto [body, body_s] = ctor->peek_body();
             auto body_sig = body->as<SigVar>();
-            UnifyFrame frame(us->builder, ctor);
-            us->sub.push_back(&frame);
+            us->sub.push_back(std::make_unique<UnifyFrame>(us->builder, ctor));
+            auto& frame = *us->sub.back();
             auto unified = unify_signatures(body_sig, other, us);
-            us->sub.pop_back();
             if (!unified)
                 return false;
             auto [ok, resolved] = frame.resolve();
+            us->sub.pop_back();
             // other = b.sig_app(incomplete->ctor, resolved);
             if (ok)
                 return true;
@@ -367,9 +367,7 @@ bool signature_implements(const SigVar* s, const SigVar* other) {
 }
 
 bool can_unify_signatures(Builder& b, const SigVar* s, const SigVar* other) {
-    UnifyState us {
-        .builder = b,
-    };
+    UnifyState us(b);
 
     return unify_signatures(s, other, &us);
 }

@@ -49,8 +49,24 @@ struct UnifyFrame {
 
 struct UnifyState {
     Builder& builder;
-    std::vector<UnifyFrame*> sub;
-    std::vector<UnifyFrame*> super;
+private:
+    struct Internal {
+        std::vector<std::unique_ptr<UnifyFrame>> sub;
+        std::vector<std::unique_ptr<UnifyFrame>> super;
+    };
+    std::optional<Internal> internal_;
+public:
+    std::vector<std::unique_ptr<UnifyFrame>>& sub;
+    std::vector<std::unique_ptr<UnifyFrame>>& super;
+
+    UnifyState(Builder& builder) : builder(builder), internal_(Internal{}), sub(internal_->sub), super(internal_->super) {}
+    UnifyState(const UnifyState&) = delete;
+
+    UnifyState flipped() const {
+        return UnifyState(builder, super, sub);
+    }
+private:
+    UnifyState(Builder& builder, std::vector<std::unique_ptr<UnifyFrame>>& sub, std::vector<std::unique_ptr<UnifyFrame>>& super) : builder(builder), sub(sub), super(super) {}
 };
 
 const TypeVar* join_types(Builder&, const TypeVar*, const TypeVar*);
