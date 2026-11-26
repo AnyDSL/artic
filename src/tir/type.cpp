@@ -746,11 +746,10 @@ struct MemberTypeExtractor : public Rewriter {
 
         if (auto type_app = old_user_ty_def->isa<TypeApp>()) {
             FrameGuard guard(*this, dst);
-            auto ctor = match_ctor_var<TypeCtor>(scope, type_app->applicand());
-            assert(ctor && ctor->params.size() == type_app->args.size());
-            for (size_t i = 0, n = type_app->args.size(); i < n; ++i)
-                frame().insert(ctor->params[i], type_app->args[i]);
-            return extract_member_type(ctor->scope, ctor->body_expr());
+            auto [chain, ctor, ctor_scope] = match_ctor_chain<TypeCtor>(scope, type_app->applicand());
+            return with_chain_args<const TypeVar*>(dst, chain, type_app->args, [&]() -> const TypeVar* {
+                return extract_member_type(ctor->scope, ctor->body_expr());
+            });
         }
 
         if (auto mta = old_user_ty_def->isa<ModTypeAccess>()) {

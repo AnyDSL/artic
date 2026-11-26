@@ -43,6 +43,24 @@ size_t App::hash() const {
     return h;
 }
 
+std::tuple<const Var*, const Scope&> App::peek_applicand_deep(const Scope& scope) const {
+    const Scope* s = &scope;
+    const Var* var = applicand();
+    assert(var->isa<CtorVar>());
+    const CtorSignature* ctor_sig = match_sig_var<CtorSignature>(*s, var->as<CtorVar>()->ctor_sig);
+    assert(ctor_sig);
+    while (!holds_alternative<NodeKind>(ctor_sig->codom)) {
+        auto c = match_ctor_var<Constructor>(*s, var->as<CtorVar>());
+        auto [peeked, peeked_s] = c->peek_body();
+        var = peeked;
+        s = &peeked_s;
+        ctor_sig = ctor_sig = match_sig_var<CtorSignature>(*s, std::get<const SigVar*>(ctor_sig->codom));
+    }
+    auto c = match_ctor_var<Constructor>(*s, var->as<CtorVar>());
+    auto [peeked, peeked_s] = c->peek_body();
+    return {peeked, peeked_s};
+}
+
 Ctor::Ctor(const SigVar* ctor_sig) : ctor_sig(ctor_sig) {}
 
 void Ctor::free_variables(FVSet& vars, Seen& seen) const {
@@ -156,24 +174,27 @@ bool check_app(UnifyState& us, const Scope& scope, const SigVar* applicand_sig, 
 
     const Scope* next_scope = &scope;
     const CtorVar* next_applicand = nullptr;
-    if (auto ctor = match_ctor_var<Constructor>(scope, applicand)) {
-        for (size_t i = 0; i < ctor->params.size(); i++) {
-            bool ok = ctor->params[i]->can_bind(us, args[i]);
-            assert(ok);
-        }
-        if (recurse_codom) {
-            UnifyFrame uf(us.builder, ctor);
-            us.super.push_back(&uf);
+    if (applicand) {
+        auto ctor = match_ctor_var<Constructor>(scope, applicand);
+        if (ctor) {
             for (size_t i = 0; i < ctor->params.size(); i++) {
-                uf.unified[i]->constrain(args[i]);
+                bool ok = ctor->params[i]->can_bind(us, args[i]);
+                assert(ok);
             }
+            if (recurse_codom) {
+                UnifyFrame uf(us.builder, ctor);
+                us.super.push_back(&uf);
+                for (size_t i = 0; i < ctor->params.size(); i++) {
+                    uf.unified[i]->constrain(args[i]);
+                }
 
-            //std::tie(next_applicand, *next_scope) = ctor->peek_body();
-            auto [next_applicand_, next_scope_] = ctor->peek_body();
-            next_applicand = next_applicand_->as<CtorVar>();
-            next_scope = &next_scope_;
+                //std::tie(next_applicand, *next_scope) = ctor->peek_body();
+                auto [next_applicand_, next_scope_] = ctor->peek_body();
+                next_applicand = next_applicand_->as<CtorVar>();
+                next_scope = &next_scope_;
 
-            return check_app(us, *next_scope, *recurse_codom, next_applicand, args.skip_front(ctor_sig->dom.size()));
+                return check_app(us, *next_scope, *recurse_codom, next_applicand, args.skip_front(ctor_sig->dom.size()));
+            }
         }
     }
 

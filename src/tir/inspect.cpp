@@ -191,8 +191,8 @@ std::tuple<const TypeApp*, const TypeVar*, const Scope&> match_type_app_unapplie
     }
     auto type_app = match_type_var<TypeApp>(scope, var);
     if (type_app) {
-        auto type_ctor = match_ctor_var<TypeCtor>(scope, type_app->applicand());
-        auto [type_var, def_scope] = enter_type_expr_generic(type_ctor->scope, type_ctor->body_expr());
+        auto [peeked_var, def_scope] = type_app->peek_applicand_deep(scope);
+        auto type_var = peeked_var->as<TypeVar>();
         return { type_app, type_var, def_scope };
     }
     return { nullptr, var, scope };

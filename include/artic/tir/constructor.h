@@ -100,6 +100,8 @@ struct App : public PrimDef {
     const CtorVar* applicand() const { return applicand_; };
     virtual const Var* applied() const { return applied_; }
 
+    std::tuple<const Var*, const Scope&> peek_applicand_deep(const Scope&) const;
+
     size_t hash() const override;
     bool equals(const Def* other) const override;
     void print(Printer&) const override;
