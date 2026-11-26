@@ -13,6 +13,16 @@ struct UnifyVar : public artic::Cast<UnifyVar> {
     virtual ~UnifyVar() {}
 };
 
+struct UnifyVarDefault : public UnifyVar {
+    UnifyVarDefault(Builder& builder, const Var* var);
+
+    bool constrain(const Var*) override;
+    const Var* resolve() override;
+
+private:
+    const Var* result = nullptr;
+};
+
 struct UnifyTypeVar : public UnifyVar {
     UnifyTypeVar(Builder&, const TypeVar*);
 

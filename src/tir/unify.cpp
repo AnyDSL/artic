@@ -13,6 +13,33 @@ const TypeVar* join_types(Builder& b, const TypeVar* lhs, const TypeVar* other) 
     return b.top_type();
 }
 
+bool unify_vars(const Var* a, const Var* b, UnifyState* us) {
+    assert(a->kind() == b->kind());
+    if (a->kind() == NodeKind::Type) {
+        return unify_types(a->as<TypeVar>(), b->as<TypeVar>(), us);
+    }
+    auto [a_var, _]  = lookup_var(*a->binder, a);
+    auto [b_var, _2]  = lookup_var(*b->binder, b);
+    return a_var == b_var;
+}
+
+UnifyVarDefault::UnifyVarDefault(Builder& builder, const Var* var) {
+
+}
+
+bool UnifyVarDefault::constrain(const Var* var) {
+    if (result) {
+        if (!unify_vars(result, var, nullptr))
+            return false;
+    }
+    result = var;
+    return true;
+}
+
+const Var* UnifyVarDefault::resolve() {
+    return result;
+}
+
 UnifyTypeVar::UnifyTypeVar(Builder& builder, const TypeVar* subject) : subject(subject) {
     bounds = {
         .lower = builder.top_type(),
@@ -62,7 +89,7 @@ const TypeVar* UnifyTypeVar::resolve() {
 std::unique_ptr<UnifyVar> create_unifier(Builder& builder, const Var* var) {
     switch (var->kind()) {
         case NodeKind::Type: return std::make_unique<UnifyTypeVar>(builder, var->as<TypeVar>());
-        default: assert(false);
+        default: return std::make_unique<UnifyVarDefault>(builder, var);
     }
 }
 
@@ -94,16 +121,6 @@ T* is_unifiable_variable(const Var* var, std::vector<UnifyFrame*>& frames) {
         }
     }
     return nullptr;
-}
-
-bool unify_vars(const Var* a, const Var* b, UnifyState* us) {
-    assert(a->kind() == b->kind());
-    if (a->kind() == NodeKind::Type) {
-        return unify_types(a->as<TypeVar>(), b->as<TypeVar>(), us);
-    }
-    auto [a_var, _]  = lookup_var(*a->binder, a);
-    auto [b_var, _2]  = lookup_var(*b->binder, b);
-    return a_var == b_var;
 }
 
 bool unify_types(const TypeVar* t, const TypeVar* other, UnifyState* us) {
