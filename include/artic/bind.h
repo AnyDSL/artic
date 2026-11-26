@@ -41,8 +41,9 @@ public:
     void bind_head(ast::Decl&);
     void bind(ast::Node&);
 
-    void push_scope(bool top_level = false) { scopes_.emplace_back(top_level); }
+    void push_scope(bool top_level = false) { scopes_.emplace_back(std::make_shared<SymbolTable>(top_level)); }
     void pop_scope();
+
     void insert_symbol(ast::NamedDecl&, const std::string&);
     void insert_symbol(ast::NamedDecl& decl) {
         insert_symbol(decl, decl.id.name);
@@ -50,8 +51,8 @@ public:
 
     void remove_symbol(const std::string& name) {
         for (auto it = scopes_.rbegin(); it != scopes_.rend(); it++) {
-            if (auto symbol = it->find(name)) {
-                it->erase(name);
+            if (auto symbol = (*it)->find(name)) {
+                (*it)->erase(name);
                 return;
             }
         }
@@ -59,7 +60,7 @@ public:
 
     Symbol* find_symbol(const std::string& name) {
         for (auto it = scopes_.rbegin(); it != scopes_.rend(); it++) {
-            if (auto symbol = it->find(name)) {
+            if (auto symbol = (*it)->find(name)) {
                 symbol->use_count++;
                 return symbol;
             }
@@ -71,7 +72,7 @@ public:
         Symbol* best = nullptr;
         auto min = levenshtein_threshold();
         for (auto it = scopes_.rbegin(); it != scopes_.rend(); it++)
-            best = it->find_similar(name, min, levenshtein);
+            best = (*it)->find_similar(name, min, levenshtein);
         return best;
     }
 
@@ -90,7 +91,7 @@ private:
         return std::min(d1, std::min(d2, d3));
     }
 
-    std::vector<SymbolTable> scopes_;
+    std::vector<std::shared_ptr<SymbolTable>> scopes_;
 
     friend struct ast::ModDecl;
 };

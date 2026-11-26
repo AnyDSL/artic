@@ -30,6 +30,7 @@ struct SymbolTable {
     SymbolTable(bool top_level = false)
         : top_level(top_level)
     {}
+    SymbolTable(const SymbolTable&) = delete;
 
     Symbol* find(const std::string& name) {
         auto it = symbols.find(name);

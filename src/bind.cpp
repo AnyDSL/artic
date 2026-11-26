@@ -22,10 +22,10 @@ void NameBinder::bind(ast::Node& node) {
 }
 
 void NameBinder::pop_scope() {
-    for (auto& pair : scopes_.back().symbols) {
+    for (auto& pair : scopes_.back()->symbols) {
         auto decl = pair.second.decl;
         if (pair.second.use_count == 0 &&
-            !scopes_.back().top_level &&
+            !scopes_.back()->top_level &&
             !decl->isa<ast::FieldDecl>() &&
             !decl->isa<ast::OptionDecl>()) {
             warn(decl->loc, "unused identifier '{}'", pair.first);
@@ -43,7 +43,7 @@ void NameBinder::insert_symbol(ast::NamedDecl& decl, const std::string& name) {
     if (name[0] == '_') return;
 
     auto shadow_symbol = find_symbol(name);
-    if (!scopes_.back().insert(name, Symbol(&decl))) {
+    if (!scopes_.back()->insert(name, Symbol(&decl))) {
         error(decl.loc, "identifier '{}' already declared", name);
         note(shadow_symbol->decl->loc, "previously declared here");
     } else if (
@@ -575,7 +575,7 @@ void ModDecl::bind(NameBinder& binder) {
 
     // Symbols defined outside the module are not visible inside it.
     // except for the scope in which type_params live!
-    std::vector<SymbolTable> old_scopes;
+    std::vector<std::shared_ptr<SymbolTable>> old_scopes;
     old_scopes.push_back(binder.scopes_.back());
     std::swap(binder.scopes_, old_scopes);
     auto old_mod = binder.cur_mod;
@@ -583,9 +583,10 @@ void ModDecl::bind(NameBinder& binder) {
     binder.push_scope();
     for (auto& decl : decls) { decl->enclosing_module = this; binder.bind_head(*decl); }
     for (auto& decl : decls) binder.bind(*decl);
+    binder.scopes_.pop_back();
     binder.pop_scope();
     std::swap(binder.scopes_, old_scopes);
-    std::swap(binder.scopes_.back(), old_scopes.back());
+    //std::swap(binder.scopes_.back(), old_scopes.back());
     binder.cur_mod = old_mod;
     binder.pop_scope();
 }
