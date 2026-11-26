@@ -242,11 +242,12 @@ Ptr<ast::TypeParam> Parser::parse_type_param() {
 
 Ptr<ast::ModParam> Parser::parse_module_param() {
     Tracker tracker(this);
+    bool is_impl = accept(Token::Impl);
     eat(Token::Mod);
     auto id = parse_id();
     expect(Token::Colon);
     auto sig = parse_path();
-    return _arena.make_ptr<ast::ModParam>(tracker(), std::move(id), false, std::move(sig));
+    return _arena.make_ptr<ast::ModParam>(tracker(), std::move(id), is_impl, std::move(sig));
 }
 
 Ptr<ast::PolyParamList> Parser::parse_poly_params() {
@@ -254,8 +255,7 @@ Ptr<ast::PolyParamList> Parser::parse_poly_params() {
     eat(Token::LBracket);
     PtrVector<ast::PolyParam> type_params;
     parse_list(Token::RBracket, Token::Comma, [&] {
-        // bool implicit = accept(Token::Implicit);
-        if (ahead().tag() == Token::Mod)
+        if (ahead().tag() == Token::Mod || ahead().tag() == Token::Impl)
             type_params.emplace_back(parse_module_param());
         else
             type_params.emplace_back(parse_type_param());
@@ -263,23 +263,28 @@ Ptr<ast::PolyParamList> Parser::parse_poly_params() {
     return _arena.make_ptr<ast::PolyParamList>(tracker(), std::move(type_params));
 }
 
+Ptr<ast::Signature> Parser::parse_signature() {
+    Tracker tracker(this);
+    bool is_impl = accept(Token::Impl);
+    if (ahead().tag() != Token::Id && ahead().tag() != Token::Super) {
+        error(ahead().loc(), "expected signature, got '{}'", ahead().string());
+        return nullptr;
+    }
+    auto path = parse_path();
+    return _arena.make_ptr<ast::Signature>(tracker(), is_impl, std::move(path));
+}
+
 Ptr<ast::SignaturesList> Parser::parse_signatures_list() {
     Tracker tracker(this);
     eat(Token::Colon);
-    std::vector<ast::Path> paths;
+    PtrVector<ast::Signature> signatures;
     do {
-        if (ahead().tag() != Token::Id) {
-            error(ahead().loc(), "expected signature, got '{}'", ahead().string());
-            return nullptr;
-        } else {
-            auto path = parse_path();
-            paths.emplace_back(std::move(path));
-        }
+        auto signature = parse_signature();
+        if (!signature)
+            break;
+        signatures.emplace_back(std::move(signature));
     } while (accept(Token::Comma));
-    // parse_list(Token::LBrace, Token::Comma, [&] {
-    //     paths.emplace_back(parse_path());
-    // });
-    return _arena.make_ptr<ast::SignaturesList>(tracker(), std::move(paths));
+    return _arena.make_ptr<ast::SignaturesList>(tracker(), std::move(signatures));
 }
 
 Ptr<ast::ModDecl> Parser::parse_mod_decl(bool sig) {

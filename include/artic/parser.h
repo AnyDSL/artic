@@ -42,6 +42,7 @@ private:
     Ptr<ast::TypeParam>     parse_type_param();
     Ptr<ast::ModParam>      parse_module_param();
     Ptr<ast::PolyParamList> parse_poly_params();
+    Ptr<ast::Signature>     parse_signature();
     Ptr<ast::SignaturesList> parse_signatures_list();
     Ptr<ast::ModDecl>       parse_mod_decl(bool);
     Ptr<ast::UseDecl>       parse_use_decl();

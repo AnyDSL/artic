@@ -3758,8 +3758,8 @@ const tir::Var* ModDecl::infer(TypeChecker& checker, LetRecBuilder& builder) {
 
     std::vector<const SigVar*> must_implement;
     if (implements) {
-        for (auto& signature_path : implements->signatures) {
-            auto sig_var = signature_path.infer(checker, *infer_decls_in_this_builder, NodeKind::Signature)->as<SigVar>();
+        for (auto& signature : implements->signatures) {
+            auto sig_var = signature->path.infer(checker, *infer_decls_in_this_builder, NodeKind::Signature)->as<SigVar>();
             if (!match_sig_var<SigError>(infer_decls_in_this_builder->scope, sig_var)) {
                 must_implement.push_back(sig_var);
             }

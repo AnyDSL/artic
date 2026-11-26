@@ -628,9 +628,15 @@ void TypeDecl::print(Printer& p) const {
     p << ';';
 }
 
+void Signature::print(Printer& p) const {
+    if (is_impl)
+        p << log::keyword_style("impl") << ' ';
+    path.print(p);
+}
+
 void SignaturesList::print(Printer& p) const {
     print_list(p, ", ", signatures, [&] (auto& sig) {
-        sig.print(p);
+        sig->print(p);
     });
 }
 

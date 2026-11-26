@@ -32,6 +32,7 @@ namespace artic {
     f(Type, "type") \
     f(Static, "static") \
     f(Implicit, "implicit") \
+    f(Impl, "impl") \
     f(Summon, "summon") \
     f(Mod, "mod") \
     f(Sig, "sig") \

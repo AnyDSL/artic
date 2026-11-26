@@ -1568,11 +1568,23 @@ struct TypeDecl : public NamedDecl {
     void print(Printer&) const override;
 };
 
+struct Signature : public Node {
+    bool is_impl;
+    Path path;
+
+    Signature(const Loc& loc, bool is_impl, Path&& path)
+        : Node(loc), is_impl(is_impl), path(std::move(path))
+    {}
+
+    void bind(NameBinder&) override;
+    void print(Printer&) const override;
+};
+
 /// List of signatures implemented by a module
 struct SignaturesList : public Node {
-    std::vector<Path> signatures;
+    PtrVector<Signature> signatures;
 
-    SignaturesList(const Loc& loc, std::vector<Path>&& signatures)
+    SignaturesList(const Loc& loc, PtrVector<Signature>&& signatures)
         : Node(loc), signatures(std::move(signatures))
     {}
 

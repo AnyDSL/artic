@@ -552,9 +552,13 @@ void TypeDecl::bind(NameBinder& binder) {
     binder.pop_scope();
 }
 
+void Signature::bind(NameBinder& binder) {
+    path.bind(binder);
+}
+
 void SignaturesList::bind(NameBinder& binder) {
     for (auto& sig : signatures) {
-        sig.bind(binder);
+        binder.bind(*sig);
     }
 }
 
