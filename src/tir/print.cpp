@@ -287,7 +287,7 @@ void Module::print(Printer& p) const {
     for (auto [key, val] : decls) {
         p.print(*key, true);
         p << " = ";
-        p.print(*val, true);
+        p.print(*val);
         if (++i < decls.size())
             p << p.endl();
     }

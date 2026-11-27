@@ -8,6 +8,7 @@
 #include "artic/tir/module.h"
 #include "artic/tir/inspect.h"
 #include "artic/tir/unify.h"
+#include "artic/tir/rewrite.h"
 
 namespace artic {
 
@@ -1770,6 +1771,84 @@ std::optional<Path::Elem::Inferred> Path::Elem::infer(TypeChecker& checker, Buil
     return std::nullopt;
 }
 
+struct R : Rewriter {
+    R(Arena& a) : Rewriter(a, a) {}
+
+    const Var* lookup(const Var* var) const override {
+        auto done =  Rewriter::lookup(var);
+        if (done)
+            return done;
+        if (!lookup_pending(var))
+            return var;
+        return nullptr;
+    }
+
+    const tir::Node* rewrite(Builder& b, const Def* old) override {
+        assert((!old->isa<TypeDef>() || old->isa<PrimDef>()));
+        return old->rewrite(*this, b);
+    }
+};
+
+bool check_mod_implements_sig(TypeChecker& checker, Builder& builder, const Loc& loc, UnifyState& us, const ModVar* mod, const SigVar* super_sig, bool failure_as_error) {
+    if (unify_signatures(mod->signature(), super_sig, &us))
+        return true;
+
+    // actual modules should not have 'incomplete' signatures!
+    const ModSignature* ms = match_sig_var<ModSignature>(builder.scope, mod->signature());
+    assert(ms);
+
+    bool unification_success = enter_incomplete_signatures(true, *super_sig->binder, super_sig, us, [&](const Scope& scope, const SigVar* inner_must_implement_sig) -> bool {
+        const ModSignature* must_implement_mod_sig = match_sig_var<ModSignature>(scope, inner_must_implement_sig);
+        for (auto [key, super_elem] : must_implement_mod_sig->elems) {
+            auto sig = ms->lookup(key);
+            if (!sig) {
+                if (failure_as_error)
+                    checker.error("missing member '{}', required by signature '{}'", key->name, *super_sig);
+                return false;
+            }
+            // and we must fit their types
+            if (!unify_signatures(sig, super_elem, &us)) {
+                if (failure_as_error)
+                    checker.error("member '{}' does not conform to signature '{}' requirements", key->name, *super_sig);
+                return false;
+            }
+        }
+        return true;
+    });
+    // if (!can_unify_signatures(*infer_decls_in_this_builder, sig_var, must_implement_sig)) {
+    if (!unification_success) {
+        if (failure_as_error)
+            checker.error(loc, "module '{}' does not implement signature '{}'", *mod, *super_sig);
+        return false;
+        // signature_implements(sig_var, must_impl);
+    }
+    return true;
+}
+
+const ModVar* find_valid_impl(const SigVar* required_sig, UnifyState& us, std::shared_ptr<SymbolTable> table) {
+    while (table) {
+        for (auto [_, symbol] : table->symbols) {
+            if (auto mod_decl = symbol.decl->isa<ast::ModDecl>()) {
+                if (mod_decl->is_sig)
+                    continue;
+                // TODO: deal with polymorphic modules
+                if (mod_decl->poly_params)
+                    continue;
+
+                for (auto [impl, sig] : mod_decl->implemented_signatures) {
+                    if (!impl)
+                        continue;
+                    if (unify_signatures(sig, required_sig, &us)) {
+                        return mod_decl->mod_var;
+                    }
+                }
+            }
+        }
+        table = table->parent;
+    }
+    return nullptr;
+}
+
 std::optional<Path::Elem::Inferred> Path::Elem::infer_poly_args(TypeChecker& checker, tir::Builder& b, size_t path_idx, const Path& path, const Inferred& inferred, std::optional<FnCallInferenceContext> infer_fn_call) const {
     auto path_len = path.elems.size();
     const SigVar* applicand_ctor_sig = nullptr;
@@ -1778,24 +1857,6 @@ std::optional<Path::Elem::Inferred> Path::Elem::infer_poly_args(TypeChecker& che
         applicand_ctor_sig = ctor_var->ctor_sig;
         auto ctor_sig = resolve_sig_var(b.scope, applicand_ctor_sig)->as<CtorSignature>();
         depth = ctor_sig->depth(b.scope);
-
-        /*if (auto val_ctor = match_ctor_var<ValueCtor>(b.scope, ctor_var)) {
-            auto ctor_sig = resolve_sig_var(b.scope, applicand_ctor_sig)->as<CtorSignature>();
-            assert(ctor_sig);
-
-            // simple type inference is easier if we don't have multiple levels of app/currying going on
-            // decltype(ctor_sig->codom) why_is_cpp_like_this = NodeKind::Value;
-            if (std::get_if<NodeKind>(&ctor_sig->codom) && args.size() < ctor_sig->dom.size() && infer_fn_call) {
-                std::vector<const Var*> poly_args(ctor_sig->dom.size());
-                auto [body, body_scope] = val_ctor->peek_body();
-                auto arg_type = checker.try_coerce(infer_fn_call->callsite_builder, body_scope, infer_fn_call->arg, match_type_var<tir::FnType>(body_scope, body->as<ValueVar>()->type())->dom);
-                if (!checker.infer_fn_args(b, loc, val_ctor, arg_type, infer_fn_call->ret_type, poly_args))
-                    return std::nullopt;
-                return Inferred {
-                    .var = inferred.var ? b.enclosing_let_rec().value_app(inferred.var->as<CtorVar>(), poly_args) : nullptr,
-                };
-            }
-        }*/
     }
 
     UnifyState us(b);
@@ -1832,25 +1893,14 @@ std::optional<Path::Elem::Inferred> Path::Elem::infer_poly_args(TypeChecker& che
         const size_t count = ctor_sig->dom.size();
         std::vector<const Var*> poly_args(count);
         for (size_t i = 0; i < count; i++) {
-            if (inferred.decl) {
-                //assert(inferred.decl->isa<FnDecl>());
-                if (auto fn_decl = inferred.decl->isa<FnDecl>()) {
-                    assert(fn_decl->poly_params && fn_decl->poly_params->params.size() > total_args + i);
-                    if (auto mp = fn_decl->poly_params->params[total_args + i]->isa<ModParam>()) {
-                        if (mp->implicit) {
-                            assert(path.symbol_table);
-                            frame->unified[i] = std::make_unique<UnifyVarImplSignature>(b.scope, frame->ctor->params[i]->as<ModVar>()->signature(), path.symbol_table);
-                        }
-                    }
-                }
-            }
-
             if (total_args + i < args.size()) {
                 if (ctor_sig->dom[i] == NodeKind::Type)
                     poly_args[i] = checker.infer_type(b.enclosing_let_rec(), *args[total_args + i]);
-                else if (ctor_sig->dom[i] == NodeKind::Module)
-                    poly_args[i] = checker.infer_module(b.enclosing_let_rec(), *args[total_args + i]);
-                else {
+                else if (ctor_sig->dom[i] == NodeKind::Module) {
+                    auto mod_arg = checker.infer_module(b.enclosing_let_rec(), *args[total_args + i]);
+                    check_mod_implements_sig(checker, b, loc, us, mod_arg, frame->ctor->params[i]->as<ModVar>()->signature(), true);
+                    poly_args[i] = mod_arg;
+                } else {
                     assert(false);
                 }
             }
@@ -1912,12 +1962,37 @@ std::optional<Path::Elem::Inferred> Path::Elem::infer_poly_args(TypeChecker& che
             // };
         }
 
+        R rewriter(checker.arena());
+        std::vector<std::unique_ptr<Rewriter::FrameGuard>> rewrite_frames;
+
         // collect final arguments
         std::vector<const Var*> consumed_args;
         Array<UnifyFrame*> frames(us.super.size());
         for (size_t i = 0; i < frames.size(); i++)
             frames[i] = &*us.super[i];
         for (auto frame : frames) {
+            rewrite_frames.push_back(std::make_unique<Rewriter::FrameGuard>(rewriter, b));
+            for (size_t i = 0; i < frame->unified.size(); i++) {
+                if (!frame->unified[i]->resolve()) {
+                    if (inferred.decl) {
+                        //assert(inferred.decl->isa<FnDecl>());
+                        if (auto fn_decl = inferred.decl->isa<FnDecl>()) {
+                            assert(fn_decl->poly_params && fn_decl->poly_params->params.size() > consumed_args.size() + i);
+                            if (auto mp = fn_decl->poly_params->params[consumed_args.size() + i]->isa<ModParam>()) {
+                                if (mp->implicit) {
+                                    assert(path.symbol_table);
+                                    auto required_sig = frame->ctor->params[i]->as<ModVar>()->signature();
+                                    auto impl = find_valid_impl(required_sig, us, path.symbol_table);
+                                    if (impl) {
+                                        frame->unified[i]->constrain(impl);
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+
             auto [ok, resolved] = frame->resolve(us);
             if (!ok) {
                 for (size_t i = 0, n = resolved.size(); i < n; ++i) {
@@ -1932,8 +2007,22 @@ std::optional<Path::Elem::Inferred> Path::Elem::infer_poly_args(TypeChecker& che
                 }
                 return std::nullopt;
             }
-            for (auto param : resolved) {
-                consumed_args.push_back(param);
+            size_t idx = 0;
+            for (auto arg : resolved) {
+                auto param = frame->ctor->params[idx++];
+                if (auto mod_arg = arg->isa<ModVar>()) {
+                    auto sig = param->as<ModVar>()->signature();
+                    auto external_sig = rewriter.instantiate_var(sig);
+                    arg = b.mod_cast(external_sig, mod_arg);
+                }
+                consumed_args.push_back(arg);
+                rewriter.frame().insert(param, arg);
+            }
+            const tir::Node* ctor_body = frame->ctor->body();
+            while (artic::isa<const tir::LetRec*>(ctor_body)) {
+                auto letrec = artic::as_dyn<const tir::LetRec*>(ctor_body);
+                rewriter.record_letrec(b, letrec);
+                ctor_body = letrec->body();
             }
         }
 
@@ -3683,35 +3772,10 @@ const tir::Var* ModDecl::infer(TypeChecker& checker, LetRecBuilder& builder) {
         auto unbound_mod = infer_decls_in_this_builder->module(std::move(decls), this);
         infer_decls_in_this_builder->bind(sig_var, unbound_mod->signature());
 
-        // actual modules should not have 'incomplete' signatures!
-        const ModSignature* ms = match_sig_var<ModSignature>(infer_decls_in_this_builder->scope, unbound_mod->signature());
-        assert(ms);
-
         for (size_t i = 0; i < implemented_signatures.size(); i++) {
             auto [_, must_implement_sig] = implemented_signatures[i];
-
             UnifyState us(builder);
-            bool unification_success = enter_incomplete_signatures(true, *must_implement_sig->binder, must_implement_sig, us, [&](const Scope& scope, const SigVar* inner_must_implement_sig) -> bool {
-                const ModSignature* must_implement_mod_sig = match_sig_var<ModSignature>(scope, inner_must_implement_sig);
-                for (auto [key, super_elem] : must_implement_mod_sig->elems) {
-                    auto sig = ms->lookup(key);
-                    if (!sig) {
-                        checker.error("missing member '{}', required by signature '{}'", key->name, *must_implement_sig);
-                        return false;
-                    }
-                    // and we must fit their types
-                    if (!unify_signatures(sig, super_elem, &us)) {
-                        checker.error("member '{}' does not conform to signature '{}' requirements", key->name, *must_implement_sig);
-                        return false;
-                    }
-                }
-                return true;
-            });
-            // if (!can_unify_signatures(*infer_decls_in_this_builder, sig_var, must_implement_sig)) {
-            if (!unification_success) {
-                checker.error(loc, "module '{}' does not implement signature '{}'", id.name, implements->signatures[i]);
-                // signature_implements(sig_var, must_impl);
-            }
+            check_mod_implements_sig(checker, *infer_decls_in_this_builder, loc, us, unbound_mod, must_implement_sig, true);
         }
 
         infer_decls_in_this_builder->bind(mod_var, unbound_mod);

@@ -9,7 +9,7 @@ namespace artic::tir {
 struct UnifyVar : public artic::Cast<UnifyVar> {
     UnifyVar(NodeKind kind) : kind(kind) {}
     virtual bool constrain(const Var*) = 0;
-    virtual const Var* resolve(UnifyState&) = 0;
+    virtual const Var* resolve() const = 0;
 
     virtual std::unique_ptr<UnifyVar> clone(Builder&) = 0;
 
@@ -21,14 +21,14 @@ struct UnifyVarDefault : public UnifyVar {
     UnifyVarDefault(NodeKind);
 
     bool constrain(const Var*) override;
-    const Var* resolve(UnifyState&) override;
+    const Var* resolve() const override;
 
     std::unique_ptr<UnifyVar> clone(Builder&) override;
 
     const Var* result = nullptr;
 };
 
-struct UnifyVarImplSignature : public UnifyVar {
+/*struct UnifyVarImplSignature : public UnifyVar {
     UnifyVarImplSignature(const Scope& scope, const SigVar* sig, std::shared_ptr<SymbolTable> table);
     const Scope& scope;
     const SigVar* sig;
@@ -40,7 +40,7 @@ struct UnifyVarImplSignature : public UnifyVar {
     std::unique_ptr<UnifyVar> clone(Builder&) override;
 
     const ModVar* result = nullptr;
-};
+};*/
 
 struct UnifyTypeVar : public UnifyVar {
     UnifyTypeVar(Builder&);
@@ -50,7 +50,7 @@ struct UnifyTypeVar : public UnifyVar {
 
     std::unique_ptr<UnifyVar> clone(Builder&) override;
 
-    const TypeVar* resolve(UnifyState&) override;
+    const TypeVar* resolve() const override;
 private:
     const TypeVar* result = nullptr;
     TypeBounds bounds;
@@ -96,6 +96,7 @@ bool can_unify_signatures(Builder&, const SigVar*, const SigVar*);
 bool enter_incomplete_signatures(bool, const Scope&, const SigVar*, UnifyState&, std::function<bool(const Scope&, const SigVar*)>);
 
 bool unify_types(const TypeVar* t, const TypeVar* other, UnifyState* us);
+bool unify_modules(const ModVar* t, const ModVar* other, UnifyState* us);
 bool unify_signatures(const SigVar* s, const SigVar* other, UnifyState* us);
 
 }
