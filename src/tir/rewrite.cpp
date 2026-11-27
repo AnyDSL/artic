@@ -593,7 +593,7 @@ const SigVar* ModSignature::rewrite(Rewriter& rewriter, Builder& b) const {
     for (auto [key, sig] : elems) {
         nelems.emplace(rewriter.instantiate_key(key), rewriter.instantiate_var(sig));
     }
-    return b.mod_signature(std::move(nelems));
+    return b.mod_signature(nominal, std::move(nelems));
 }
 
 const SigVar* CtorSignature::rewrite(Rewriter& rewriter, Builder& b) const {

@@ -67,8 +67,12 @@ const SigDef* resolve_sig_var(const Scope&, const SigVar*);
 template <typename T = SigDef>
 const T* match_sig_var(const Scope& scope, const SigVar* var) {
     auto def = lookup_sig_var(scope, var);
-    if (def)
-        return def->isa<T>();
+    if (def) {
+        if (auto t = def->isa<T>())
+            return t;
+        if (auto sig_app = def->isa<SigApp>(); sig_app && sig_app->applied())
+            return match_sig_var<T>(scope, sig_app->applied());
+    }
     return nullptr;
 }
 

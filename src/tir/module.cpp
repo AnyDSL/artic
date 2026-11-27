@@ -95,8 +95,8 @@ bool TypeSignature::equals(const Def* other) const {
     return false;
 }
 
-ModSignature::ModSignature(Builder& builder, std::unordered_map<const Key*, const SigVar*>&& elems)
-    : Node(builder.arena), SigDef(), PrimDef(), elems(std::move(elems))
+ModSignature::ModSignature(Builder& builder, bool nominal, std::unordered_map<const Key*, const SigVar*>&& elems)
+    : Node(builder.arena), SigDef(), PrimDef(), nominal(nominal), elems(std::move(elems))
 {}
 
 size_t ModSignature::hash() const {
@@ -108,6 +108,10 @@ size_t ModSignature::hash() const {
 
 bool ModSignature::equals(const Def* other) const {
     if (auto other_ms = other->isa<ModSignature>()) {
+        if (nominal != other_ms->nominal)
+            return false;
+        if (nominal)
+            return this == other_ms;
         if (other_ms->elems.size() != elems.size())
             return false;
         return other_ms->elems == elems;

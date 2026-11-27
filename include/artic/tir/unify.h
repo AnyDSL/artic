@@ -93,6 +93,7 @@ const TypeVar* join_types(Builder&, const TypeVar*, const TypeVar*);
 
 // bool unify_signatures(Builder&, const SigVar*, const SigVar*&);
 bool can_unify_signatures(Builder&, const SigVar*, const SigVar*);
+bool enter_incomplete_signatures(bool, const Scope&, const SigVar*, UnifyState&, std::function<bool(const Scope&, const SigVar*)>);
 
 bool unify_types(const TypeVar* t, const TypeVar* other, UnifyState* us);
 bool unify_signatures(const SigVar* s, const SigVar* other, UnifyState* us);

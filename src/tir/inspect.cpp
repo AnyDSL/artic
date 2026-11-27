@@ -93,11 +93,13 @@ std::tuple<const SigVar*, const Scope&> lookup_module_member(const Scope& scope,
             }
             assert(false && "incomplete signature but the body wasn't a body ?");
         } else if (auto app = def->isa<SigApp>()) {
-            if (auto ctor = match_ctor_var<SignatureConstructor>(scope, app->applicand_)) {
-                auto [body_var, body_scope] = ctor->peek_body();
-                return lookup_module_member(body_scope, body_var->as<SigVar>(), key);
-            }
-            assert(false);
+            assert(app->applied());
+            return lookup_module_member(scope, app->applied()->as<SigVar>(), key);
+            // if (auto ctor = match_ctor_var<SignatureConstructor>(scope, app->applicand_)) {
+            //     auto [body_var, body_scope] = ctor->peek_body();
+            //     return lookup_module_member(body_scope, body_var->as<SigVar>(), key);
+            // }
+            // assert(false);
         } else {
             assert(false && "can't lookup into this kind of signature");
         }

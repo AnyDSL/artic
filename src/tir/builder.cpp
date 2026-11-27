@@ -210,8 +210,16 @@ const ModVar* Builder::module(std::unordered_map<const Key*, const Var*>&& decls
     for (auto [key, val] : decls) {
         sig_elems[key] = Sig::from_node(*this, val);
     }
-    auto sig = mod_signature(std::move(sig_elems));
+    auto sig = mod_signature(false, std::move(sig_elems));
     return schedule_mod(unsafe().module(std::move(decls), sig, decl));
+}
+
+const SigVar* Builder::module_signature(std::unordered_map<const Key*, const Var*>&& decls, const ast::ModDecl* decl) {
+    std::unordered_map<const Key*, const SigVar*> sig_elems;
+    for (auto [key, val] : decls) {
+        sig_elems[key] = Sig::from_node(*this, val);
+    }
+    return mod_signature(true, std::move(sig_elems));
 }
 
 const Mod* Builder::Unsafe::mod_mod_access(const ModVar* src, const Key* key) {
@@ -649,12 +657,12 @@ ValueExpr ExprBuilder::finish(ValueExpr expr) {
     return finish(enclosing_let_rec().unit());
 }*/
 
-const ModSignature* Builder::Unsafe::mod_signature(std::unordered_map<const Key*, const SigVar*>&& elems) {
-    return builder.arena.insert<ModSignature>(builder, std::move(elems));
+const ModSignature* Builder::Unsafe::mod_signature(bool nominal, std::unordered_map<const Key*, const SigVar*>&& elems) {
+    return builder.arena.insert<ModSignature>(builder, nominal, std::move(elems));
 }
 
-const SigVar* Builder::mod_signature(std::unordered_map<const Key*, const SigVar*>&& elems) {
-    return schedule_sig(unsafe().mod_signature(std::move(elems)));
+const SigVar* Builder::mod_signature(bool nominal, std::unordered_map<const Key*, const SigVar*>&& elems) {
+    return schedule_sig(unsafe().mod_signature(nominal, std::move(elems)));
 }
 
 const ValueSignature* Builder::Unsafe::value_signature(const TypeVar* inner) {

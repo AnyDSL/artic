@@ -337,6 +337,10 @@ bool unify_signatures(const SigVar* s, const SigVar* other, UnifyState* us) {
         }
     } else if (auto ms = match_sig_var<ModSignature>(*s->binder, s)) {
         if (auto other_ms = match_sig_var<ModSignature>(*other->binder, other)) {
+            if (ms->nominal != other_ms->nominal)
+                return false;
+            if (ms->nominal)
+                return ms == other_ms;
             for (auto [key, super_elem] : other_ms->elems) {
                 auto sig = ms->lookup(key);
                 if (!sig) {
@@ -371,15 +375,25 @@ bool unify_signatures(const SigVar* s, const SigVar* other, UnifyState* us) {
             }
             return true;
         }
+    } else if (auto sig_app = match_sig_var<SigApp>(*s->binder, s)) {
+        if (auto other_app = match_sig_var<SigApp>(*other->binder, other)) {
+            if (unify_vars(sig_app->applicand(), other_app->applicand(), us) && sig_app->args.size() == other_app->args.size()) {
+                bool ok = true;
+                for (size_t i = 0, n = sig_app->args.size(); i < n; i++) {
+                    ok &= unify_vars(sig_app->args[i], other_app->args[i], us);
+                }
+                if (ok)
+                    return true;
+            }
+        }
     }
 
-    if (auto other_app = match_sig_var<SigApp>(*other->binder, other)) {
-        return unify_signatures(s, other_app->applied()->as<SigVar>(), us);
-    }
-
-    if (auto s_app = match_sig_var<SigApp>(*s->binder, s)) {
-        return unify_signatures(s_app->applied()->as<SigVar>(), other, us);
-    }
+    // if (auto other_app = match_sig_var<SigApp>(*other->binder, other)) {
+    //     return unify_signatures(s, other_app->applied()->as<SigVar>(), us);
+    // }
+    // if (auto s_app = match_sig_var<SigApp>(*s->binder, s)) {
+    //     return unify_signatures(s_app->applied()->as<SigVar>(), other, us);
+    // }
 
     if (us) {
         if (auto incomplete = match_sig_var<IncompleteSignature>(*other->binder, other); incomplete) {
@@ -418,6 +432,27 @@ bool unify_signatures(const SigVar* s, const SigVar* other, UnifyState* us) {
     }
 
     return false;
+}
+
+bool enter_incomplete_signatures(bool sub_super, const Scope& scope, const SigVar* var, UnifyState& us, std::function<bool(const Scope&, const SigVar*)> f) {
+    auto& stack = sub_super ? us.super : us.sub;
+    if (auto incomplete = match_sig_var<IncompleteSignature>(*var->binder, var)) {
+        auto ctor = match_ctor_var<SignatureConstructor>(*incomplete->ctor->binder, incomplete->ctor);
+        assert(ctor);
+        auto [body, body_s] = ctor->peek_body();
+        auto body_sig = body->as<SigVar>();
+        stack.push_back(std::make_unique<UnifyFrame>(us.builder, ctor));
+        auto& frame = *stack.back();
+        if (!enter_incomplete_signatures(sub_super, body_s, body_sig, us, f)) {
+            stack.pop_back();
+            return false;
+        }
+        auto [ok, _] = frame.resolve(us);
+        stack.pop_back();
+        return ok;
+    } else {
+        return f(scope, var);
+    }
 }
 
 bool is_subtype(const TypeVar* t, const TypeVar* other) {

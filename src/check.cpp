@@ -3676,18 +3676,43 @@ const tir::Var* ModDecl::infer(TypeChecker& checker, LetRecBuilder& builder) {
         // infer_decls_in_this_builder->bind(sig_var, imported_sig);
         build_body_there->bind(sig_var, build_body_there->incomplete_sig(sig_ctor));
     } else {
-        auto unbound_mod = infer_decls_in_this_builder->module(std::move(decls), this);
-        infer_decls_in_this_builder->bind(sig_var, unbound_mod->signature());
+        // auto unbound_mod = infer_decls_in_this_builder->module(std::move(decls), this);
+        // infer_decls_in_this_builder->bind(sig_var, unbound_mod->signature());
+        auto module_signature = infer_decls_in_this_builder->module_signature(std::move(decls), this);
+        infer_decls_in_this_builder->bind(sig_var, module_signature);
+
+        // actual modules should not have 'incomplete' signatures!
+        const ModSignature* ms = match_sig_var<ModSignature>(infer_decls_in_this_builder->scope, module_signature);
+        assert(ms);
 
         for (size_t i = 0; i < implemented_signatures.size(); i++) {
-            auto [_, sig] = implemented_signatures[i];
-            if (!can_unify_signatures(*infer_decls_in_this_builder, sig_var, sig)) {
+            auto [_, must_implement_sig] = implemented_signatures[i];
+
+            UnifyState us(builder);
+            bool unification_success = enter_incomplete_signatures(true, *must_implement_sig->binder, must_implement_sig, us, [&](const Scope& scope, const SigVar* inner_must_implement_sig) -> bool {
+                const ModSignature* must_implement_mod_sig = match_sig_var<ModSignature>(scope, inner_must_implement_sig);
+                for (auto [key, super_elem] : must_implement_mod_sig->elems) {
+                    auto sig = ms->lookup(key);
+                    if (!sig) {
+                        checker.error("missing member '{}', required by signature '{}'", key->name, *must_implement_sig);
+                        return false;
+                    }
+                    // and we must fit their types
+                    if (!unify_signatures(sig, super_elem, &us)) {
+                        checker.error("member '{}' does not conform to signature '{}' requirements", key->name, *must_implement_sig);
+                        return false;
+                    }
+                }
+                return true;
+            });
+            // if (!can_unify_signatures(*infer_decls_in_this_builder, sig_var, must_implement_sig)) {
+            if (!unification_success) {
                 checker.error(loc, "module '{}' does not implement signature '{}'", id.name, implements->signatures[i]);
                 // signature_implements(sig_var, must_impl);
             }
         }
 
-        infer_decls_in_this_builder->bind(mod_var, unbound_mod);
+        // infer_decls_in_this_builder->bind(mod_var, unbound_mod);
     }
 
     auto& poly_params_infer = *poly_params_infer_ptr;
