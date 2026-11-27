@@ -109,7 +109,8 @@ const ModVar* UnifyVarImplSignature::resolve(UnifyState& us) {
                     if (!impl)
                         continue;
                     if (unify_signatures(sig, this->sig, &us)) {
-                        return mod_decl->mod_var;
+                        return us.builder.mod_cast(this->sig, mod_decl->mod_var);
+                        // return mod_decl->mod_var;
                     }
                 }
             }

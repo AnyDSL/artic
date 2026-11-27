@@ -1914,7 +1914,10 @@ std::optional<Path::Elem::Inferred> Path::Elem::infer_poly_args(TypeChecker& che
 
         // collect final arguments
         std::vector<const Var*> consumed_args;
-        for (auto& frame : us.super) {
+        Array<UnifyFrame*> frames(us.super.size());
+        for (size_t i = 0; i < frames.size(); i++)
+            frames[i] = &*us.super[i];
+        for (auto frame : frames) {
             auto [ok, resolved] = frame->resolve(us);
             if (!ok) {
                 for (size_t i = 0, n = resolved.size(); i < n; ++i) {
@@ -3659,13 +3662,14 @@ const tir::Var* ModDecl::infer(TypeChecker& checker, LetRecBuilder& builder) {
     }
 
     if (is_sig) {
-        auto unbound_mod = infer_decls_in_this_builder->module(std::move(decls), this);
+        auto module_signature = infer_decls_in_this_builder->module_signature(std::move(decls), this);
+        // infer_decls_in_this_builder->bind(sig_var, module_signature);
 
         //ModExpr mod_expr = infer_decls_in_this_builder->finish_module(unbound_mod);
-        SigExpr sig_expr = infer_decls_in_this_builder->finish_signature(unbound_mod->signature());
+        SigExpr sig_expr = infer_decls_in_this_builder->finish_signature(module_signature);
 
         //auto incomplete_mod_ctor = infer_decls_in_this_builder->unsafe().mod_ctor(signature_incomplete_module_abs->scope, ctor_vars, mod_expr);
-        auto sig_ctor = infer_decls_in_this_builder->sig_ctor(signature_incomplete_module_abs->scope, ctor_vars, sig_expr);
+        auto sig_ctor = build_body_there->sig_ctor(signature_incomplete_module_abs->scope, ctor_vars, sig_expr);
 
         //infer_decls_in_this_builder->bind(sig_var, )
 
@@ -3676,13 +3680,11 @@ const tir::Var* ModDecl::infer(TypeChecker& checker, LetRecBuilder& builder) {
         // infer_decls_in_this_builder->bind(sig_var, imported_sig);
         build_body_there->bind(sig_var, build_body_there->incomplete_sig(sig_ctor));
     } else {
-        // auto unbound_mod = infer_decls_in_this_builder->module(std::move(decls), this);
-        // infer_decls_in_this_builder->bind(sig_var, unbound_mod->signature());
-        auto module_signature = infer_decls_in_this_builder->module_signature(std::move(decls), this);
-        infer_decls_in_this_builder->bind(sig_var, module_signature);
+        auto unbound_mod = infer_decls_in_this_builder->module(std::move(decls), this);
+        infer_decls_in_this_builder->bind(sig_var, unbound_mod->signature());
 
         // actual modules should not have 'incomplete' signatures!
-        const ModSignature* ms = match_sig_var<ModSignature>(infer_decls_in_this_builder->scope, module_signature);
+        const ModSignature* ms = match_sig_var<ModSignature>(infer_decls_in_this_builder->scope, unbound_mod->signature());
         assert(ms);
 
         for (size_t i = 0; i < implemented_signatures.size(); i++) {
@@ -3712,7 +3714,7 @@ const tir::Var* ModDecl::infer(TypeChecker& checker, LetRecBuilder& builder) {
             }
         }
 
-        // infer_decls_in_this_builder->bind(mod_var, unbound_mod);
+        infer_decls_in_this_builder->bind(mod_var, unbound_mod);
     }
 
     auto& poly_params_infer = *poly_params_infer_ptr;

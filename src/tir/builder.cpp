@@ -238,6 +238,14 @@ const ModTypeAccess* Builder::Unsafe::mod_type_access(const ModVar* src, const K
     return builder.arena.insert<ModTypeAccess>(builder, src, key);
 }
 
+const ModVar* Builder::mod_cast(const SigVar* dst, const ModVar* src) {
+    return maybe_schedule_mod(unsafe().mod_cast(dst, src));
+}
+
+const ModCast* Builder::Unsafe::mod_cast(const SigVar* dst, const ModVar* src) {
+    return builder.arena.insert<ModCast>(builder, dst, src);
+}
+
 const TypeVar* Builder::mod_type_access(const ModVar* src, const Key* key) {
     if (auto mod = match_mod_var<Module>(scope, src)) {
         if (auto found = mod->lookup(key))
