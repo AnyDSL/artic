@@ -290,10 +290,6 @@ const ModVar* ModApp::rewrite(Rewriter& r, Builder& b) const {
     return b.mod_app(r.instantiate_var(applicand()), nargs);
 }
 
-const ModVar* ModCast::rewrite(Rewriter& r, Builder& b) const {
-    return b.mod_cast(r.instantiate_var(dst), r.instantiate_var(src));
-}
-
 const ModVar* ModModAccess::rewrite(Rewriter& r, Builder& b) const {
     return b.mod_mod_access(r.instantiate_var(mod), r.instantiate_key(key));
 }

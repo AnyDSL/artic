@@ -460,16 +460,6 @@ bool unify_modules(const ModVar* s, const ModVar* other, UnifyState* us) {
     if (s_var == o_var)
         return true;
 
-    if (auto cast = match_mod_var<ModCast>(*s->binder, s)) {
-        if (unify_modules(cast->src, other, us))
-            return true;
-    }
-
-    if (auto other_cast = match_mod_var<ModCast>(*other->binder, other)) {
-        if (unify_modules(s, other_cast->src, us))
-            return true;
-    }
-
     if (auto app = match_mod_var<ModApp>(*s->binder, s)) {
         if (auto other_app = match_mod_var<ModApp>(*other->binder, other)) {
             if (unify_vars(app->applicand(), other_app->applicand(), us) && app->args.size() == other_app->args.size()) {

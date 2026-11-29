@@ -255,31 +255,6 @@ const SigVar* ModApp::signature() const {
     return signature_;
 }
 
-ModCast::ModCast(Builder& builder, const SigVar* dst, const ModVar* src)
-    : ModDef(), Node(builder.arena), dst(dst), src(src) {}
-
-size_t ModCast::hash() const {
-    auto h = fnv::Hash().combine(dst);
-    h = h.combine(src);
-    return h;
-}
-
-bool ModCast::equals(const Def* def) const {
-    if (auto other_cast = def->isa<ModCast>()) {
-        return other_cast->dst == dst && other_cast->src == src;
-    }
-    return false;
-}
-
-void ModCast::free_variables(FVSet& vars, Seen& seen) const {
-    src->free_variables(vars, seen);
-    dst->free_variables(vars, seen);
-}
-
-const SigVar* ModCast::signature() const {
-    return dst;
-}
-
 ModError::ModError(Builder& builder)
     : ModDef(), PrimDef(), Node(builder.arena), signature_(builder.enclosing_let_rec().sig_error()) {}
 

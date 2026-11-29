@@ -125,21 +125,6 @@ private:
     friend Emitter;
 };
 
-struct ModCast : public ModDef, public PrimDef {
-    size_t hash() const override;
-    bool equals(const Def*) const override;
-    void print(Printer&) const override;
-    const ModVar* rewrite(Rewriter&, Builder&) const override;
-    void free_variables(FVSet&, Seen&) const override;
-    void emit(Emitter&) const override;
-
-    const SigVar* signature() const override;
-
-    ModCast(Builder&, const SigVar*, const ModVar*);
-    const SigVar* dst;
-    const ModVar* src;
-};
-
 struct LetRecMod : public Mod, public LetRec {
     const Mod* body() const override {
         return as_dyn<const Mod*>(LetRec::body());

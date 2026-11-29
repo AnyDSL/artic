@@ -543,10 +543,6 @@ void ModApp::emit(Emitter&) const {
     assert(false && "TODO");
 }
 
-void ModCast::emit(Emitter&) const {
-    assert(false && "TODO");
-}
-
 void ModError::emit(Emitter&) const {
     assert(false && "TODO");
 }
@@ -1989,9 +1985,6 @@ std::tuple<Ptr<ast::ModDecl>, std::unique_ptr<Root>, bool> compile(
     }
 
     if (!lower_app(root_module))
-        return std::make_tuple(std::move(program), nullptr, false);
-
-    if (!drop_nominal_signatures(root_module))
         return std::make_tuple(std::move(program), nullptr, false);
 
     if (!lower_reflection(root_module))

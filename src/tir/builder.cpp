@@ -234,14 +234,6 @@ const ModVar* Builder::mod_mod_access(const ModVar* src, const Key* key) {
     return maybe_schedule_mod(unsafe().mod_mod_access(src, key));
 }
 
-const ModVar* Builder::mod_cast(const SigVar* dst, const ModVar* src) {
-    return maybe_schedule_mod(unsafe().mod_cast(dst, src));
-}
-
-const ModCast* Builder::Unsafe::mod_cast(const SigVar* dst, const ModVar* src) {
-    return builder.arena.insert<ModCast>(builder, dst, src);
-}
-
 const ModTypeAccess* Builder::Unsafe::mod_type_access(const ModVar* src, const Key* key) {
     return builder.arena.insert<ModTypeAccess>(builder, src, key);
 }

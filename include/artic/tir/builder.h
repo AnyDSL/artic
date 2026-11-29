@@ -106,7 +106,6 @@ public:
     const CtorVar* mod_ctor(Scope&, const ArrayRef<const Var*>&, ModExpr);
     const ModVar* mod_app(const CtorVar*, const ArrayRef<const Var*>&);
     const ModVar* mod_mod_access(const ModVar*, const Key*);
-    const ModVar* mod_cast(const SigVar*, const ModVar*);
     const ModVar* mod_error();
     const Var* mod_access(const ModVar*, const Key*);
 
@@ -217,7 +216,6 @@ public:
         const ModCtor* mod_ctor(Scope&, const ArrayRef<const Var*>&, ModExpr);
         const ModApp* mod_app(const CtorVar*, const ArrayRef<const Var*>&);
         const Mod* mod_mod_access(const ModVar*, const Key*);
-        const ModCast* mod_cast(const SigVar*, const ModVar*);
         const LetRecMod* mod_let_rec(const ArrayRef<std::tuple<const Var*, const Node*>>&, ModExpr);
 
         const ModTypeAccess* mod_type_access(const ModVar*, const Key*);

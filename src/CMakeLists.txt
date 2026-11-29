@@ -48,8 +48,7 @@ add_library(libartic
     tir/mod_access_common.h
     passes/lower_match.cpp
     passes/lower_reflection.cpp
-    passes/lower_app.cpp
-    passes/drop_nominal_sigs.cpp)
+    passes/lower_app.cpp)
 
 set_target_properties(libartic PROPERTIES PREFIX "" CXX_STANDARD 20)
 

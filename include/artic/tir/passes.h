@@ -20,7 +20,6 @@ struct Root {
 bool lower_match(std::unique_ptr<Root>& module, Log& log);
 bool lower_reflection(std::unique_ptr<Root>& module);
 bool lower_app(std::unique_ptr<Root>& module);
-bool drop_nominal_signatures(std::unique_ptr<Root>& root);
 bool gc(std::unique_ptr<Root>& module);
 
 }

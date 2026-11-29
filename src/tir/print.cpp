@@ -425,13 +425,6 @@ void ModAccess::print(Printer& p) const {
     p.print(*key, true);
 }
 
-void ModCast::print(Printer& p) const {
-    p << log::keyword_style("mod") << " " << log::keyword_style("cast") << " ";
-    p.print(*src);
-    p << " " << log::keyword_style("to") << " ";
-    p.print(*dst);
-}
-
 void ModError::print(Printer& p) const {
     p << log::error_style("<invalid module>");
 }
