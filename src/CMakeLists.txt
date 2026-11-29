@@ -17,6 +17,7 @@ add_library(libartic
     ../include/artic/tir/builder.h
     ../include/artic/tir/type.h
     ../include/artic/tir/value.h
+    ../include/artic/tir/signature.h
     ../include/artic/tir/module.h
     ../include/artic/tir/inspect.h
     ../include/artic/tir/scope.h
@@ -38,6 +39,7 @@ add_library(libartic
     tir/rewrite.cpp
     tir/value.cpp
     tir/type.cpp
+    tir/signature.cpp
     tir/module.cpp
     tir/inspect.cpp
     tir/scope.cpp

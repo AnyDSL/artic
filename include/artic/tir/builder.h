@@ -4,6 +4,7 @@
 #include "artic/tir/tir.h"
 #include "artic/tir/type.h"
 #include "artic/tir/value.h"
+#include "artic/tir/signature.h"
 #include "artic/tir/module.h"
 
 namespace artic {

@@ -2,6 +2,7 @@
 #define ARTIC_TIR_UNIFY_H
 
 #include "artic/tir/type.h"
+#include "artic/tir/signature.h"
 #include "artic/cast.h"
 
 namespace artic::tir {

@@ -1,6 +1,7 @@
 #include "artic/tir/print.h"
 #include "artic/tir/type.h"
 #include "artic/tir/value.h"
+#include "artic/tir/signature.h"
 #include "artic/tir/module.h"
 
 #include "artic/log.h"
