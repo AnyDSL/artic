@@ -1789,18 +1789,18 @@ struct R : Rewriter {
     }
 };
 
-bool check_mod_implements_sig(TypeChecker& checker, Builder& builder, const Loc& loc, UnifyState& us, const ModVar* mod, const SigVar* super_sig, bool failure_as_error) {
-    if (unify_signatures(mod->signature(), super_sig, &us))
-        return true;
+bool check_mod_implements_sig(TypeChecker& checker, Builder& builder, const Loc& loc, UnifyState& us, const ModDecl& decl, const std::unordered_map<const Key*, const SigVar*>& contents, const SigVar* super_sig, bool failure_as_error) {
+    // if (unify_signatures(mod->signature(), super_sig, &us))
+    //     return true;
 
     // actual modules should not have 'incomplete' signatures!
-    const ModSignature* ms = match_sig_var<ModSignature>(builder.scope, mod->signature());
-    assert(ms);
+    // const ModSignature* ms = match_sig_var<ModSignature>(builder.scope, mod->signature());
+    // assert(ms);
 
     bool unification_success = enter_incomplete_signatures(true, *super_sig->binder, super_sig, us, [&](const Scope& scope, const SigVar* inner_must_implement_sig) -> bool {
         const ModSignature* must_implement_mod_sig = match_sig_var<ModSignature>(scope, inner_must_implement_sig);
         for (auto [key, super_elem] : must_implement_mod_sig->elems) {
-            auto sig = ms->lookup(key);
+            const SigVar* sig = contents.contains(key) ? contents.find(key)->second : nullptr;
             if (!sig) {
                 if (failure_as_error)
                     checker.error("missing member '{}', required by signature '{}'", key->name, *super_sig);
@@ -1818,7 +1818,7 @@ bool check_mod_implements_sig(TypeChecker& checker, Builder& builder, const Loc&
     // if (!can_unify_signatures(*infer_decls_in_this_builder, sig_var, must_implement_sig)) {
     if (!unification_success) {
         if (failure_as_error)
-            checker.error(loc, "module '{}' does not implement signature '{}'", *mod, *super_sig);
+            checker.error(loc, "module '{}' does not implement signature '{}'", decl, *super_sig);
         return false;
         // signature_implements(sig_var, must_impl);
     }
@@ -1898,7 +1898,7 @@ std::optional<Path::Elem::Inferred> Path::Elem::infer_poly_args(TypeChecker& che
                     poly_args[i] = checker.infer_type(b.enclosing_let_rec(), *args[total_args + i]);
                 else if (ctor_sig->dom[i] == NodeKind::Module) {
                     auto mod_arg = checker.infer_module(b.enclosing_let_rec(), *args[total_args + i]);
-                    check_mod_implements_sig(checker, b, loc, us, mod_arg, frame->ctor->params[i]->as<ModVar>()->signature(), true);
+                    //check_mod_implements_sig(checker, b, loc, us, mod_arg, frame->ctor->params[i]->as<ModVar>()->signature(), true);
                     poly_args[i] = mod_arg;
                 } else {
                     assert(false);
@@ -2009,21 +2009,21 @@ std::optional<Path::Elem::Inferred> Path::Elem::infer_poly_args(TypeChecker& che
             }
             size_t idx = 0;
             for (auto arg : resolved) {
-                auto param = frame->ctor->params[idx++];
-                if (auto mod_arg = arg->isa<ModVar>()) {
-                    auto sig = param->as<ModVar>()->signature();
-                    auto external_sig = rewriter.instantiate_var(sig);
-                    arg = b.mod_cast(external_sig, mod_arg);
-                }
+                // auto param = frame->ctor->params[idx++];
+                // if (auto mod_arg = arg->isa<ModVar>()) {
+                //     auto sig = param->as<ModVar>()->signature();
+                //     auto external_sig = rewriter.instantiate_var(sig);
+                //     // arg = b.mod_cast(external_sig, mod_arg);
+                // }
                 consumed_args.push_back(arg);
-                rewriter.frame().insert(param, arg);
+                // rewriter.frame().insert(param, arg);
             }
-            const tir::Node* ctor_body = frame->ctor->body();
-            while (artic::isa<const tir::LetRec*>(ctor_body)) {
-                auto letrec = artic::as_dyn<const tir::LetRec*>(ctor_body);
-                rewriter.record_letrec(b, letrec);
-                ctor_body = letrec->body();
-            }
+            // const tir::Node* ctor_body = frame->ctor->body();
+            // while (artic::isa<const tir::LetRec*>(ctor_body)) {
+            //     auto letrec = artic::as_dyn<const tir::LetRec*>(ctor_body);
+            //     rewriter.record_letrec(b, letrec);
+            //     ctor_body = letrec->body();
+            // }
         }
 
         assert(output_kind);
@@ -3736,6 +3736,7 @@ const tir::Var* ModDecl::infer(TypeChecker& checker, LetRecBuilder& builder) {
 
     std::vector<const Var*> ctor_vars;
     std::unordered_map<const Key*, const tir::Var*> decls;
+    std::unordered_map<const Key*, const tir::SigVar*> decl_sigs;
     for (auto& decl : this->decls) {
         if (auto use = decl->isa<UseDecl>(); use && use->is_alias())
             continue;
@@ -3743,6 +3744,7 @@ const tir::Var* ModDecl::infer(TypeChecker& checker, LetRecBuilder& builder) {
         if (auto named_decl = decl->isa<NamedDecl>()) {
             auto key = checker.infer_key(*named_decl);
             decls.emplace(key, var);
+            decl_sigs.emplace(key, Sig::from_node(*infer_decls_in_this_builder, var));
             if (is_sig && undefined_sig_members.contains(key)) {
                 // collect constructor variables, ordered by decl order
                 ctor_vars.emplace_back(undefined_sig_members[key]);
@@ -3751,7 +3753,8 @@ const tir::Var* ModDecl::infer(TypeChecker& checker, LetRecBuilder& builder) {
     }
 
     if (is_sig) {
-        auto module_signature = infer_decls_in_this_builder->module_signature(std::move(decls), this);
+        std::unordered_set<const SigVar*> empty_impls;
+        auto module_signature = infer_decls_in_this_builder->module_signature(std::move(decls), std::move(empty_impls), this);
         // infer_decls_in_this_builder->bind(sig_var, module_signature);
 
         //ModExpr mod_expr = infer_decls_in_this_builder->finish_module(unbound_mod);
@@ -3769,14 +3772,16 @@ const tir::Var* ModDecl::infer(TypeChecker& checker, LetRecBuilder& builder) {
         // infer_decls_in_this_builder->bind(sig_var, imported_sig);
         build_body_there->bind(sig_var, build_body_there->incomplete_sig(sig_ctor));
     } else {
-        auto unbound_mod = infer_decls_in_this_builder->module(std::move(decls), this);
-        infer_decls_in_this_builder->bind(sig_var, unbound_mod->signature());
-
+        std::unordered_set<const SigVar*> implements_set;
         for (size_t i = 0; i < implemented_signatures.size(); i++) {
             auto [_, must_implement_sig] = implemented_signatures[i];
             UnifyState us(builder);
-            check_mod_implements_sig(checker, *infer_decls_in_this_builder, loc, us, unbound_mod, must_implement_sig, true);
+            check_mod_implements_sig(checker, *infer_decls_in_this_builder, loc, us, *this, decl_sigs, must_implement_sig, true);
+            implements_set.emplace(must_implement_sig);
         }
+
+        auto unbound_mod = infer_decls_in_this_builder->module(std::move(decls), std::move(implements_set), this);
+        infer_decls_in_this_builder->bind(sig_var, unbound_mod->signature());
 
         infer_decls_in_this_builder->bind(mod_var, unbound_mod);
     }

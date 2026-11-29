@@ -90,8 +90,8 @@ public:
 
     // Signatures
     const SigVar* sig_var(std::optional<ast::Identifier> id);
-    const SigVar* mod_signature(bool, std::unordered_map<const Key*, const SigVar*>&&);
-    const SigVar* module_signature(std::unordered_map<const Key*, const Var*>&& decls, const ast::ModDecl* decl);
+    const SigVar* module_signature(bool, std::unordered_map<const Key*, const SigVar*>&&, std::unordered_set<const SigVar*>&&);
+    const SigVar* module_signature(std::unordered_map<const Key*, const Var*>&& decls, std::unordered_set<const SigVar*>&&, const ast::ModDecl* decl);
     const SigVar* value_signature(const TypeVar*);
     const SigVar* type_signature(const TypeVar*);
     const SigVar* ctor_signature(const ArrayRef<NodeKind>&, std::variant<const SigVar*, NodeKind>);
@@ -102,7 +102,7 @@ public:
 
     // Modules
     const ModVar* mod_var(std::optional<ast::Identifier> id, const SigVar*);
-    const ModVar* module(std::unordered_map<const Key*, const Var*>&&, const ast::ModDecl* = nullptr);
+    const ModVar* module(std::unordered_map<const Key*, const Var*>&&, std::unordered_set<const SigVar*>&&, const ast::ModDecl* = nullptr);
     const CtorVar* mod_ctor(Scope&, const ArrayRef<const Var*>&, ModExpr);
     const ModVar* mod_app(const CtorVar*, const ArrayRef<const Var*>&);
     const ModVar* mod_mod_access(const ModVar*, const Key*);
@@ -225,7 +225,7 @@ public:
         const TypeCtor* type_ctor(Scope&, bool, const ArrayRef<const Var*>&, TypeExpr);
         const TypeApp* type_app(const CtorVar*, const ArrayRef<const Var*>&);
 
-        const ModSignature* mod_signature(bool, std::unordered_map<const Key*, const SigVar*>&&);
+        const ModSignature* module_signature(bool, std::unordered_map<const Key*, const SigVar*>&&, std::unordered_set<const SigVar*>&&);
         const ValueSignature* value_signature(const TypeVar*);
         const TypeSignature* type_signature(const TypeVar*);
         const CtorSignature* ctor_signature(const ArrayRef<NodeKind>&, std::variant<const SigVar*, NodeKind>);

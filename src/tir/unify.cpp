@@ -320,6 +320,24 @@ bool unify_types(const TypeVar* t, const TypeVar* other, UnifyState* us) {
     return false;
 }
 
+bool module_decls_unify_with(const ModSignature* ms, const ModSignature* other_ms, UnifyState* us) {
+    if (ms->nominal != other_ms->nominal)
+        return false;
+    if (ms->nominal)
+        return ms == other_ms;
+    for (auto [key, super_elem] : other_ms->elems) {
+        auto sig = ms->lookup(key);
+        if (!sig) {
+            // if (diagnose) diagnose->note("missing member '{}'", key->name);
+            return false;
+        }
+        // and we must fit their types
+        if (!unify_signatures(sig, super_elem, us))
+            return false;
+    }
+    return true;
+}
+
 bool unify_signatures(const SigVar* s, const SigVar* other, UnifyState* us) {
     auto [s_var, t_def] = lookup_var(*s->binder, s);
     auto [o_var, o_def] = lookup_var(*other->binder, other);
@@ -341,21 +359,12 @@ bool unify_signatures(const SigVar* s, const SigVar* other, UnifyState* us) {
         }
     } else if (auto ms = match_sig_var<ModSignature>(*s->binder, s)) {
         if (auto other_ms = match_sig_var<ModSignature>(*other->binder, other)) {
-            if (ms->nominal != other_ms->nominal)
-                return false;
-            if (ms->nominal)
-                return ms == other_ms;
-            for (auto [key, super_elem] : other_ms->elems) {
-                auto sig = ms->lookup(key);
-                if (!sig) {
-                    // if (diagnose) diagnose->note("missing member '{}'", key->name);
-                    return false;
-                }
-                // and we must fit their types
-                if (!unify_signatures(sig, super_elem, us))
-                    return false;
-            }
-            return true;
+            if (module_decls_unify_with(ms, other_ms, us))
+                return true;
+        }
+        for (auto supersig : ms->implements) {
+            if (unify_signatures(supersig, other, us))
+                return true;
         }
     } else if (auto cs = match_sig_var<CtorSignature>(*s->binder, s)) {
         if (auto other_cs = match_sig_var<CtorSignature>(*other->binder, other)) {

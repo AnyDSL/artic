@@ -365,7 +365,17 @@ void ModSignature::print(Printer& p) const {
     p << log::keyword_style("sig") << " ";
     if (nominal)
         p << log::keyword_style("nominal") << " ";
-    p << log::keyword_style("mod") << " {" << p.indent() << p.endl();
+    p << log::keyword_style("mod");
+    if (!implements.empty()) {
+        p << " : ";
+        size_t i = 0;
+        for (auto impl : implements) {
+            p.print(*impl);
+            if (i++ + 1 < implements.size())
+                p << ", ";
+        }
+    }
+    p << " {" << p.indent() << p.endl();
     size_t i = 0;
     for (auto [key, sub_signature] : elems) {
         p.print(*key, true);

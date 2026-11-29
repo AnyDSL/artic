@@ -87,6 +87,7 @@ struct TypeSignature : public SigDef, PrimDef {
 struct ModSignature : public SigDef, PrimDef {
     bool nominal;
     std::unordered_map<const Key*, const SigVar*> elems;
+    std::unordered_set<const SigVar*> implements;
 
     size_t hash() const override;
     bool equals(const Def*) const override;
@@ -99,7 +100,7 @@ struct ModSignature : public SigDef, PrimDef {
     const SigVar* lookup(const Key*) const;
     const Key* lookup_key(const ast::Identifier&) const;
 
-    ModSignature(Builder&, bool, std::unordered_map<const Key*, const SigVar*>&&);
+    ModSignature(Builder&, bool, std::unordered_map<const Key*, const SigVar*>&&, std::unordered_set<const SigVar*>&&);
 };
 
 struct CtorSignature : public SigDef, PrimDef {

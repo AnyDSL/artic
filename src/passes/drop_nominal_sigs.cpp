@@ -13,7 +13,11 @@ struct DropNominalSignatures : public Rewriter {
             for (auto [key, sig] : mod_signature->elems) {
                 nelems.emplace(instantiate_key(key), instantiate_var(sig));
             }
-            return builder.mod_signature(false, std::move(nelems));
+            std::unordered_set<const SigVar*> nimplements;
+            for (auto sig : mod_signature->implements) {
+                nimplements.emplace(instantiate_var(sig));
+            }
+            return builder.module_signature(false, std::move(nelems), std::move(nimplements));
         }
         if (auto mod_cast = old->isa<ModCast>())
             return instantiate_var(mod_cast->src);

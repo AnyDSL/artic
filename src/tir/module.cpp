@@ -322,6 +322,8 @@ void TypeSignature::free_variables(FVSet& vars, Seen& seen) const {
 void ModSignature::free_variables(FVSet& vars, Seen& seen) const {
     for (auto [_, val] : elems)
         val->free_variables(vars, seen);
+    for (auto sig : implements)
+        sig->free_variables(vars, seen);
 }
 
 void CtorSignature::free_variables(FVSet& vars, Seen& seen) const {
