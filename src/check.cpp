@@ -8,7 +8,6 @@
 #include "artic/tir/module.h"
 #include "artic/tir/inspect.h"
 #include "artic/tir/unify.h"
-#include "artic/tir/rewrite.h"
 
 namespace artic {
 
@@ -1771,24 +1770,6 @@ std::optional<Path::Elem::Inferred> Path::Elem::infer(TypeChecker& checker, Buil
     return std::nullopt;
 }
 
-struct R : Rewriter {
-    R(Arena& a) : Rewriter(a, a) {}
-
-    const Var* lookup(const Var* var) const override {
-        auto done =  Rewriter::lookup(var);
-        if (done)
-            return done;
-        if (!lookup_pending(var))
-            return var;
-        return nullptr;
-    }
-
-    const tir::Node* rewrite(Builder& b, const Def* old) override {
-        assert((!old->isa<TypeDef>() || old->isa<PrimDef>()));
-        return old->rewrite(*this, b);
-    }
-};
-
 bool check_mod_implements_sig(TypeChecker& checker, Builder& builder, const Loc& loc, UnifyState& us, const ModDecl& decl, const std::unordered_map<const Key*, const SigVar*>& contents, const SigVar* super_sig, bool failure_as_error) {
     // if (unify_signatures(mod->signature(), super_sig, &us))
     //     return true;
@@ -1962,16 +1943,12 @@ std::optional<Path::Elem::Inferred> Path::Elem::infer_poly_args(TypeChecker& che
             // };
         }
 
-        R rewriter(checker.arena());
-        std::vector<std::unique_ptr<Rewriter::FrameGuard>> rewrite_frames;
-
         // collect final arguments
         std::vector<const Var*> consumed_args;
         Array<UnifyFrame*> frames(us.super.size());
         for (size_t i = 0; i < frames.size(); i++)
             frames[i] = &*us.super[i];
         for (auto frame : frames) {
-            rewrite_frames.push_back(std::make_unique<Rewriter::FrameGuard>(rewriter, b));
             for (size_t i = 0; i < frame->unified.size(); i++) {
                 if (!frame->unified[i]->resolve()) {
                     if (inferred.decl) {
@@ -2007,23 +1984,9 @@ std::optional<Path::Elem::Inferred> Path::Elem::infer_poly_args(TypeChecker& che
                 }
                 return std::nullopt;
             }
-            size_t idx = 0;
             for (auto arg : resolved) {
-                // auto param = frame->ctor->params[idx++];
-                // if (auto mod_arg = arg->isa<ModVar>()) {
-                //     auto sig = param->as<ModVar>()->signature();
-                //     auto external_sig = rewriter.instantiate_var(sig);
-                //     // arg = b.mod_cast(external_sig, mod_arg);
-                // }
                 consumed_args.push_back(arg);
-                // rewriter.frame().insert(param, arg);
             }
-            // const tir::Node* ctor_body = frame->ctor->body();
-            // while (artic::isa<const tir::LetRec*>(ctor_body)) {
-            //     auto letrec = artic::as_dyn<const tir::LetRec*>(ctor_body);
-            //     rewriter.record_letrec(b, letrec);
-            //     ctor_body = letrec->body();
-            // }
         }
 
         assert(output_kind);
