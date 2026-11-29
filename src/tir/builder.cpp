@@ -205,15 +205,6 @@ const Module* Builder::Unsafe::module(std::unordered_map<const Key*, const Var*>
     return builder.arena.insert<Module>(builder, std::move(decls), sig, decl);
 }
 
-const ModVar* Builder::module(std::unordered_map<const Key*, const Var*>&& decls, std::unordered_set<const SigVar*>&& implements, const ast::ModDecl* decl) {
-    std::unordered_map<const Key*, const SigVar*> sig_elems;
-    for (auto [key, val] : decls) {
-        sig_elems[key] = Sig::from_node(*this, val);
-    }
-    auto sig = module_signature(false, std::move(sig_elems), std::move(implements));
-    return schedule_mod(unsafe().module(std::move(decls), sig, decl));
-}
-
 const SigVar* Builder::module_signature(std::unordered_map<const Key*, const Var*>&& decls, std::unordered_set<const SigVar*>&& implements, const ast::ModDecl* decl) {
     std::unordered_map<const Key*, const SigVar*> sig_elems;
     for (auto [key, val] : decls) {

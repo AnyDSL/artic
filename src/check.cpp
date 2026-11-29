@@ -3743,9 +3743,9 @@ const tir::Var* ModDecl::infer(TypeChecker& checker, LetRecBuilder& builder) {
             implements_set.emplace(must_implement_sig);
         }
 
-        auto unbound_mod = infer_decls_in_this_builder->module(std::move(decls), std::move(implements_set), this);
-        infer_decls_in_this_builder->bind(sig_var, unbound_mod->signature());
-
+        auto mod_sig = infer_decls_in_this_builder->module_signature(false, std::move(decl_sigs), std::move(implements_set));
+        infer_decls_in_this_builder->bind(sig_var, mod_sig);
+        auto unbound_mod = infer_decls_in_this_builder->unsafe().module(std::move(decls), mod_sig, this);
         infer_decls_in_this_builder->bind(mod_var, unbound_mod);
     }
 
