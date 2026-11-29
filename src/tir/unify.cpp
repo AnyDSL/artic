@@ -401,14 +401,14 @@ bool unify_signatures(const SigVar* s, const SigVar* other, UnifyState* us) {
         }
     }
 
-    if (auto other_app = match_sig_var<SigApp>(*other->binder, other)) {
-        if (unify_signatures(s, other_app->applied()->as<SigVar>(), us))
-            return true;
-    }
-    if (auto s_app = match_sig_var<SigApp>(*s->binder, s)) {
-        if (unify_signatures(s_app->applied()->as<SigVar>(), other, us))
-            return true;
-    }
+    // if (auto other_app = match_sig_var<SigApp>(*other->binder, other)) {
+    //     if (unify_signatures(s, other_app->applied()->as<SigVar>(), us))
+    //         return true;
+    // }
+    // if (auto s_app = match_sig_var<SigApp>(*s->binder, s)) {
+    //     if (unify_signatures(s_app->applied()->as<SigVar>(), other, us))
+    //         return true;
+    // }
 
     if (us) {
         if (auto incomplete = match_sig_var<IncompleteSignature>(*other->binder, other); incomplete) {
