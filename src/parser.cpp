@@ -199,9 +199,9 @@ Ptr<ast::ExtTypeDecl> Parser::parse_ext_type_decl() {
     eat(Token::TypeExt);
     auto id = parse_id();
 
-    Ptr<ast::TypeParamList> type_params;
+    Ptr<ast::PolyParamList> type_params;
     // if (ahead().tag() == Token::LBracket)
-    //     type_params = parse_type_params();
+    //     type_params = parse_poly_params();
 
     std::vector<std::variant<Ptr<ast::Type>, Ptr<ast::Expr>>> args;
     expect(Token::Eq);

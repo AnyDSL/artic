@@ -457,6 +457,21 @@ private:
     friend class Arena;
 };
 
+struct ExtType : public UserType {
+    const ast::ExtTypeDecl* decl;
+    mutable std::vector<const Var*> args;
+    void print(Printer&) const override;
+
+    ExtType(Builder&, const ast::ExtTypeDecl*);
+
+    const ExtType* rewrite(Rewriter&, Builder&) const override;
+    const thorin::Type* convert_head(Emitter&) const override;
+    const thorin::Type* convert(Emitter&) const override;
+    void free_variables(FVSet&, Seen&) const override;
+
+    std::string stringify(Emitter&) const override;
+};
+
 /// An application of a complex type with polymorphic parameters.
 struct TypeApp : public TypeDef, public App {
     // const UserType* applied;

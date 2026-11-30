@@ -145,6 +145,11 @@ const EnumType* Builder::Unsafe::enum_type(const ast::EnumDecl* decl) {
     return builder.arena.insert<EnumType>(builder.arena, decl);
 }
 
+
+const ExtType* Builder::Unsafe::ext_type(const ast::ExtTypeDecl* decl) {
+    return builder.arena.insert<ExtType>(builder, decl);
+}
+
 const TypeVar* Builder::type_var(std::optional<ast::Identifier> id) {
     return arena.insert<TypeVar>(arena, id);
 }

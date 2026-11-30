@@ -3506,25 +3506,28 @@ const tir::Var* ModDecl::infer_head(TypeChecker& checker, LetRecBuilder& parent_
     return head;
 }
 
-const tir::TypeVar* ExtTypeDecl::infer(TypeChecker& checker) {
+const tir::Var* ExtTypeDecl::infer(TypeChecker& checker, LetRecBuilder& builder) {
     if (!checker.enter_decl(this))
-        return checker.type_table.type_error();
-    const ExtType* ext_type = checker.type_table.ext_type(*this);
+        return builder.type_error();
+    const ExtType* ext_type = builder.unsafe().ext_type(this);
     // Set the type before entering the args
-    type = ext_type;
+    var = builder.type_var(id);
+    builder.tie_var(var);
+    std::vector<const Var*> args;
     for (auto& arg : args_) {
         if (auto t = std::get_if<Ptr<Type>>(&arg))
-            args_types_.emplace_back(checker.infer(**t));
+            args.emplace_back(checker.infer_type(builder, **t));
         else if (auto e = std::get_if<Ptr<Expr>>(&arg)) {
-            checker.infer(**e);
-            if (!(*e)->is_constant())
-                checker.error((*e)->loc, "only constants are allowed as external type members");
-            args_types_.emplace_back(nullptr);
+            assert(false && "TODO: implement infer_constant");
+            // if (!(*e)->is_constant())
+            //     checker.error((*e)->loc, "only constants are allowed as external type members");
+            // args.emplace_back(checker.infer_constant(builder, *t));
         } else
             assert(false);
     }
     checker.exit_decl(this);
-    return ext_type;
+    builder.bind(var, ext_type);
+    return var;
 }
 
 const tir::Var* ModDecl::infer(TypeChecker& checker, LetRecBuilder& builder) {

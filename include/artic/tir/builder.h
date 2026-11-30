@@ -202,6 +202,7 @@ public:
         const TypeError*         type_error();
         const StructType*        struct_type(const ast::RecordDecl*);
         const EnumType*          enum_type(const ast::EnumDecl*);
+        const ExtType*           ext_type(const ast::ExtTypeDecl*);
 
         const SigError* sig_error();
         const ModError* mod_error();

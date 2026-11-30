@@ -1539,16 +1539,16 @@ struct SignaturesList : public Node {
 };
 
 struct ExtTypeDecl : public NamedDecl {
-    Ptr<TypeParamList> type_params;
+    Ptr<PolyParamList> type_params;
     std::string type_name;
     std::vector<std::variant<Ptr<Type>, Ptr<Expr>>> args_;
-    std::vector<const artic::Type*> args_types_;
+    // std::vector<const artic::Type*> args_types_;
 
     ExtTypeDecl(
         const Loc& loc,
         Identifier&& id,
         std::string&& type_name,
-        Ptr<TypeParamList>&& type_params,
+        Ptr<PolyParamList>&& type_params,
         std::vector<std::variant<Ptr<Type>, Ptr<Expr>>>&& args)
         : NamedDecl(loc, std::move(id))
         , type_name(type_name)
@@ -1556,11 +1556,9 @@ struct ExtTypeDecl : public NamedDecl {
         , args_(std::move(args)) {
     }
 
-    const thorin::Def* emit(Emitter&) const override;
-    const artic::Type* infer(TypeChecker&) override;
+    const tir::Var* infer(TypeChecker&, tir::LetRecBuilder&) override;
     void bind_head(NameBinder&) override;
     void bind(NameBinder&) override;
-    void resolve_summons(Summoner&) override {};
     void print(Printer&) const override;
 };
 

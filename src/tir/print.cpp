@@ -225,6 +225,17 @@ void EnumType::print(Printer& p) const {
     p << p.unindent() << p.endl() << "}";
 }
 
+void ExtType::print(Printer& p) const {
+    p << log::keyword_style("ext_type");
+    p << " {" << p.indent() << p.endl();
+    for (size_t i = 0; i < args.size(); i++) {
+        p.print(*args[i]);
+        if (i + 1 < args.size())
+            p << ", ";
+    }
+    p << p.unindent() << p.endl() << "}";
+}
+
 void App::print(Printer& p) const {
     p << log::keyword_style("app") << " ";
     p.print(*applicand_);

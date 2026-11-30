@@ -161,6 +161,15 @@ const EnumType* EnumType::rewrite(Rewriter& r, Builder&) const {
     return ne;
 }
 
+const ExtType* ExtType::rewrite(Rewriter& r, Builder&) const {
+    auto next = r.unsafe_builder().ext_type(decl);
+    //r.insert(this, ne);
+    for (auto elem : args) {
+        next->args.push_back(r.instantiate_var(elem));
+    }
+    return next;
+}
+
 const TypeVar* SizedArrayType::rewrite(Rewriter& r, Builder& b) const {
     return b.sized_array_type(r.instantiate_var(elem), size, is_simd);
 }

@@ -90,6 +90,10 @@ EnumType::EnumType(Arena& arena, const ast::EnumDecl* decl)
 
 void EnumType::validate() const {}
 
+ExtType::ExtType(Builder& builder, const ast::ExtTypeDecl* decl)
+        : UserType(), Node(builder.arena), decl(decl)
+{}
+
 TypeApp::TypeApp(Builder& builder, const CtorVar* applicand, const ArrayRef<const Var*>& args)
     : TypeDef(), Node(builder.arena), App(builder, applicand, args)
 {}
@@ -553,6 +557,14 @@ void ComplexType::free_variables(FVSet& vars, Seen& seen) const {
     for (size_t i = 0, n = member_count(); i < n; ++i) {
         member_type(i)->free_variables(vars, seen);
     }
+    seen.erase(this);
+}
+
+void ExtType::free_variables(FVSet& vars, Seen& seen) const {
+    if (!seen.insert(this).second)
+        return;
+    for (auto arg : args)
+        arg->free_variables(vars, seen);
     seen.erase(this);
 }
 
