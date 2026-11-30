@@ -7,12 +7,14 @@ fn gen_test() -> test {
     bitcast[test](a)
 }
 
+#[export]
 fn consume_test(a : test) -> i32 {
     bitcast[i32](a)
 }
 
 #[export]
 fn main() -> i32 {
-    let x = consume_test(gen_test());
-    x - 42
+    let x = gen_test();
+    let y = consume_test(x);
+    y - 42
 }
