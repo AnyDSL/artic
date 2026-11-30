@@ -1,5 +1,6 @@
 #include "artic/bind.h"
 #include "artic/ast.h"
+#include "artic/array.h"
 
 namespace artic {
 
@@ -607,15 +608,90 @@ std::optional<OptionDecl*> EnumDecl::find_member(const std::string_view& name) c
     return std::nullopt;
 }
 
+const NamedDecl* look_in_mod(const ModDecl* mod, const std::string name) {
+    const NamedDecl* next = nullptr;
+    for (auto& decl : mod->decls) {
+        if (auto named_decl = decl->isa<NamedDecl>()) {
+            if (named_decl->id.name == name) {
+                next = named_decl;
+                break;
+            }
+        }
+    }
+    return next;
+}
+
+const ModDecl* find_mod_decl(NameBinder& binder, const ModDecl* cur, const Loc& loc, ArrayRef<const Path::Elem> elems) {
+    const ModDecl* mod = nullptr;
+
+    Symbol* s = binder.find_symbol(elems.front().id.name);
+    if (s) {
+        mod = s->decl->isa<ModDecl>();
+        if (auto mod_param = s->decl->isa<ModParam>()) {
+            mod = find_mod_decl(binder, cur->super, loc, mod_param->signature.elems);
+            // Symbol* mod_s = binder.find_symbol(mod_param.)
+        }
+        if (!mod) {
+            binder.error(loc, "{} should be a module for wildcard imports", *s->decl);
+            return nullptr;
+        }
+        elems = elems.skip_front();
+    } else {
+        mod = cur;
+    }
+
+    while (!elems.empty()) {
+        const Decl* next = look_in_mod(mod, elems.front().id.name);
+        if (!next) {
+            binder.error(elems.front().loc, "cannot find declaration '{}' in {}", elems.front().id.name, *mod);
+            return nullptr;
+        } else {
+            mod = next->isa<ModDecl>();
+            if (!mod) {
+                binder.error(loc, "{} should be a module for wildcard imports", *next);
+                return nullptr;
+            }
+            elems = elems.skip_front();
+        }
+    }
+
+    return mod;
+}
+
 void UseDecl::bind_head(NameBinder& binder) {
     if (id.name != "")
         binder.insert_symbol(*this);
-    else if (path.elems.back().id.name != "*")
+    else if (path.elems.back().id.name == "*") {
+        auto ref = ArrayRef<Path::Elem>(path.elems);
+        auto mod_decl = find_mod_decl(binder, binder.cur_mod, loc, ref.skip_back());
+        if (mod_decl) {
+            for (auto& decl : mod_decl->decls) {
+                if (auto named_decl = decl->isa<NamedDecl>()) {
+                    std::vector<Path::Elem> member_path_elements;
+                    for (auto& elem : path.elems) {
+                        assert(elem.args.empty());
+                        auto nelem = Path::Elem(elem.loc, std::move(Identifier(elem.id)), std::move(PtrVector<Type>()));
+                        member_path_elements.emplace_back(std::move(nelem));
+                    }
+                    member_path_elements.back().id.name = named_decl->id.name;
+                    Path member_path(path.loc, true, std::move(member_path_elements));
+                    Identifier nid = named_decl->id;
+                    wildcard_imports.push_back(binder.arena_.make_ptr<UseDecl>(loc, std::move(member_path), std::move(nid)));
+                    wildcard_imports.back()->enclosing_module = enclosing_module;
+                    wildcard_imports.back()->bind_head(binder);
+                }
+            }
+        }
+    } else
         binder.insert_symbol(*this, path.elems.back().id.name);
 }
 
 void UseDecl::bind(NameBinder& binder) {
     binder.bind(path);
+
+    for (auto& m : wildcard_imports) {
+        m->bind(binder);
+    }
 }
 
 void ErrorDecl::bind(NameBinder&) {}

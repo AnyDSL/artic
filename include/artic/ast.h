@@ -1658,6 +1658,8 @@ struct UseDecl : public NamedDecl {
     bool is_alias() const {
         return id.name.empty();
     }
+
+    PtrVector<UseDecl> wildcard_imports;
 };
 
 /// Incorrect declaration, coming from parsing.

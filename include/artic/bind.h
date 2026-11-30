@@ -44,6 +44,8 @@ public:
     void push_scope(bool top_level = false) { scopes_.emplace_back(std::make_shared<SymbolTable>(top_level ? nullptr : scopes_.back())); }
     void pop_scope();
 
+    std::shared_ptr<SymbolTable> current_scope() { return scopes_.back(); }
+
     void insert_symbol(ast::NamedDecl&, const std::string&);
     void insert_symbol(ast::NamedDecl& decl) {
         insert_symbol(decl, decl.id.name);

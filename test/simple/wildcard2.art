@@ -1,0 +1,13 @@
+sig S {
+    type T;
+}
+
+mod M : S {
+    type T = i32;
+}
+
+mod Moo[mod M : S] {
+    use M::*;
+
+    fn hi() -> T;
+}
