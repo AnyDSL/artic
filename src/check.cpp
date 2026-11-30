@@ -1831,7 +1831,11 @@ const ModVar* find_valid_impl(const SigVar* required_sig, UnifyState& us, std::s
 }
 
 std::optional<Path::Elem::Inferred> Path::Elem::infer_poly_args(TypeChecker& checker, tir::Builder& b, size_t path_idx, const Path& path, const Inferred& inferred, std::optional<FnCallInferenceContext> infer_fn_call) const {
-    auto path_len = path.elems.size();
+    // if this is a use and we're not providing args, bail on inference
+    if (path.is_use_path_ && args.size() == 0) {
+        return inferred;
+    }
+
     const SigVar* applicand_ctor_sig = nullptr;
     int depth = 0;
     if (auto ctor_var = inferred.var->isa<CtorVar>()) {
