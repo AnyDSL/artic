@@ -3786,7 +3786,7 @@ const tir::Var* UseDecl::infer(TypeChecker& checker, LetRecBuilder& builder) {
     }
 
     if (!checker.enter_decl(this))
-        return nullptr;
+        return builder.mod_error();
 
     if (auto inferred = path.infer_path(checker, builder, std::nullopt)) {
         // if the use isn't an alias, we're re-exporting the definitions which means we need to have fully inferred them!
