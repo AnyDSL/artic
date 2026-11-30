@@ -1,0 +1,14 @@
+#[import(cc = "builtin")] fn bitcast[T, U](_src: U) -> T;
+#[import(cc = "device", name = "spirv.builtin")] fn spirv_get_builtin[T](i32) -> T;
+
+type_ext vector_3 = "spirv.type" {23, ((), 3), type u32};
+
+fn get_global_invocation_id() {
+    *spirv_get_builtin[&mut addrspace(8) vector_3](28 /* BuiltInGlobalInvocationId */)
+}
+
+#[export]
+fn main() -> vector_3 {
+    let id_ext = get_global_invocation_id();
+    id_ext
+}

@@ -32,6 +32,7 @@ private:
     Ptr<ast::EnumDecl>      parse_enum_decl();
     Ptr<ast::StaticDecl>    parse_static_decl();
     Ptr<ast::TypeDecl>      parse_type_decl(bool);
+    Ptr<ast::ExtTypeDecl>   parse_ext_type_decl();
     Ptr<ast::TypeParam>     parse_type_param();
     Ptr<ast::ModParam>      parse_module_param();
     Ptr<ast::PolyParamList> parse_poly_params();

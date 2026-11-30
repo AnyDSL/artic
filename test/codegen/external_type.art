@@ -1,0 +1,20 @@
+#[import(cc = "builtin")] fn bitcast[T, U](_src: U) -> T;
+
+type_ext test = "c.typedef" { "struct S { int a; }" };
+
+fn gen_test() -> test {
+    let a = 42;
+    bitcast[test](a)
+}
+
+#[export]
+fn consume_test(a : test) -> i32 {
+    bitcast[i32](a)
+}
+
+#[export]
+fn main() -> i32 {
+    let x = gen_test();
+    let y = consume_test(x);
+    y - 42
+}
