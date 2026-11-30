@@ -1,0 +1,16 @@
+fn bitcast[D, S](S) -> D;
+
+type_ext test = "c.typedef" { "struct S { int a; }" };
+
+fn gen_test() -> test {
+    let a = 42;
+    bitcast[test](a)
+}
+
+fn consume_test(a : test) -> i32 {
+    bitcast[i32](a)
+}
+
+fn test_fn() -> i32 {
+    consume_test(gen_test())
+}
