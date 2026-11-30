@@ -597,28 +597,6 @@ bool CastExpr::is_constant() const {
     return expr->is_constant();
 }
 
-/*bool ImplicitCastExpr::is_jumping() const {
-    return expr->is_jumping();
-}
-
-bool ImplicitCastExpr::has_side_effect() const {
-    return expr->has_side_effect();
-}
-
-bool ImplicitCastExpr::is_constant() const {
-    assert(false && "TODO");
-    // assert(expr->type);
-    // if (auto path_expr = expr->isa<PathExpr>();
-    //     path_expr && path_expr->path.elems.back().decl)
-    // {
-    //     if (auto static_decl = path_expr->path.elems.back().decl->isa<StaticDecl>()) {
-    //         // Allow using other constant static declarations as constants
-    //         return !static_decl->is_mut;
-    //     }
-    // }
-    // return expr->is_constant();
-}*/
-
 bool AsmExpr::has_side_effect() const {
     return !outs.empty() || std::find(opts.begin(), opts.end(), "volatile") != opts.end();
 }
@@ -626,31 +604,5 @@ bool AsmExpr::has_side_effect() const {
 // Decls ---------------------------------------------------------------------------
 
 // Patterns ------------------------------------------------------------------------
-
-const Expr* TypedPtrn::to_expr(Arena& arena) {
-    if (!ptrn)
-        return nullptr;
-    return ptrn->to_expr(arena);
-}
-
-const Expr* IdPtrn::to_expr(Arena& arena) {
-    if (as_expr)
-        return as_expr.get();
-    Identifier id = decl->id;
-    std::vector<Path::Elem> elems;
-    elems.push_back(Path::Elem( loc, std::move(id), {} ));
-    Path path = Path(loc, false, std::move(elems));
-    path.start_decl = decl.get();
-    path.is_value = true;
-    as_expr = arena.make_ptr<PathExpr>(std::move(path));
-    return as_expr.get();
-}
-
-const Expr* LiteralPtrn::to_expr(Arena& arena) {
-    if (as_expr)
-        return as_expr.get();
-    as_expr = arena.make_ptr<LiteralExpr>(loc, lit);
-    return as_expr.get();
-}
 
 } // namespace artic::ast

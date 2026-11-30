@@ -163,11 +163,6 @@ void RefType::print(Printer& p) const {
     p.print(*pointee);
 }
 
-void ImplicitParamType::print(Printer& p) const {
-    p << "implicit ";
-    p.print(*underlying);
-}
-
 void FnType::print(Printer& p) const {
     p << log::keyword_style("fn") << ' ';
     p << '(';

@@ -194,7 +194,6 @@ public:
         const UnsizedArrayType*  unsized_array_type(const TypeVar*);
         const PtrType*           ptr_type(const TypeVar*, bool, size_t);
         const RefType*           ref_type(const TypeVar*, bool, size_t);
-        const ImplicitParamType* implicit_param_type(const TypeVar*);
         const FnType*            fn_type(const TypeVar*, const TypeVar*);
         const FnType*            cn_type(const TypeVar*);
         const BottomType*        bottom_type();

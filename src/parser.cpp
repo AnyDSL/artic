@@ -42,7 +42,6 @@ Ptr<ast::Decl> Parser::parse_decl(bool is_top_level, bool signature) {
             case Token::Struct:   decl = parse_struct_decl();       break;
             case Token::Enum:     decl = parse_enum_decl();         break;
             case Token::Type:     decl = parse_type_decl(false);    break;
-            case Token::Implicit: decl = parse_implicit_decl();     break;
             case Token::Static:   decl = parse_static_decl();       break;
             case Token::Mod:      decl = parse_mod_decl(false); break;
             case Token::Sig:      decl = parse_mod_decl(true);  break;
@@ -70,7 +69,7 @@ Ptr<ast::FnDecl> Parser::parse_fn_decl() {
 
     Ptr<ast::Ptrn> param;
     if (ahead().tag() == Token::LParen)
-        param = parse_tuple_ptrn(true, ParseImplicits::Allow);
+        param = parse_tuple_ptrn(true);
     else
         error(ahead().loc(), "parameter list expected in function definition");
 
@@ -194,28 +193,6 @@ Ptr<ast::TypeDecl> Parser::parse_type_decl(bool allow_incomplete) {
     return _arena.make_ptr<ast::TypeDecl>(tracker(), std::move(id), std::move(type_params), std::move(aliased_type));
 }
 
-Ptr<ast::ImplicitDecl> Parser::parse_implicit_decl() {
-    Tracker tracker(this);
-    eat(Token::Implicit);
-
-    Ptr<ast::PolyParamList> type_params = nullptr;
-    if (ahead().tag() == Token::LBracket)
-        type_params = parse_poly_params();
-
-    Ptr<ast::Type> type = nullptr;
-    if (ahead().tag() != Token::Eq)
-        type = parse_type();
-
-    Ptr<ast::Ptrn> dependencies = nullptr;
-    if (ahead().tag() != Token::Eq)
-        dependencies = parse_tuple_ptrn(false, ParseImplicits::OnlyImplicits);
-
-    expect(Token::Eq);
-    auto body = parse_expr(true);
-    expect(Token::Semi);
-    return _arena.make_ptr<ast::ImplicitDecl>(tracker(), std::move(type), std::move(type_params), std::move(dependencies), std::move(body));
-}
-
 Ptr<ast::StaticDecl> Parser::parse_static_decl() {
     Tracker tracker(this);
     eat(Token::Static);
@@ -335,12 +312,7 @@ Ptr<ast::ErrorDecl> Parser::parse_error_decl() {
 
 // Patterns ------------------------------------------------------------------------
 
-Ptr<ast::Ptrn> Parser::parse_ptrn(bool allow_types, ParseImplicits allow_implicits) {
-    if (allow_implicits == ParseImplicits::OnlyImplicits && ahead().tag() != Token::Implicit) {
-        note(ahead().loc(), "Only implicit parameters accepted here");
-        return parse_error_ptrn();
-    }
-
+Ptr<ast::Ptrn> Parser::parse_ptrn(bool allow_types) {
     Ptr<ast::Ptrn> ptrn;
     switch (ahead().tag()) {
         case Token::Super:
@@ -376,7 +348,7 @@ Ptr<ast::Ptrn> Parser::parse_ptrn(bool allow_types, ParseImplicits allow_implici
                 ptrn = parse_id_ptrn(parse_id(), true);
             }
             break;
-        case Token::LParen: ptrn = parse_tuple_ptrn(allow_types, ParseImplicits::Disallow); break;
+        case Token::LParen: ptrn = parse_tuple_ptrn(allow_types); break;
         case Token::Lit:    ptrn = parse_literal_ptrn(); break;
         case Token::Simd:
         case Token::LBracket:
@@ -392,14 +364,6 @@ Ptr<ast::Ptrn> Parser::parse_ptrn(bool allow_types, ParseImplicits allow_implici
                 return _arena.make_ptr<ast::TypedPtrn>(type->loc, Ptr<ast::Ptrn>(), std::move(type));
             }
             [[fallthrough]];
-        case Token::Implicit:
-            {
-                if (allow_implicits == ParseImplicits::Disallow)
-                    return parse_error_ptrn();
-                eat(Token::Implicit);
-                auto underlying = parse_ptrn();
-                return _arena.make_ptr<ast::ImplicitParamPtrn>(underlying->loc, std::move(underlying));
-            }
         default:
             ptrn = parse_error_ptrn();
             break;
@@ -469,12 +433,12 @@ Ptr<ast::CtorPtrn> Parser::parse_ctor_ptrn(ast::Path&& path) {
     return _arena.make_ptr<ast::CtorPtrn>(tracker(), std::move(path), std::move(arg));
 }
 
-Ptr<ast::Ptrn> Parser::parse_tuple_ptrn(bool allow_types, ParseImplicits allow_implicits, Token::Tag beg, Token::Tag end) {
+Ptr<ast::Ptrn> Parser::parse_tuple_ptrn(bool allow_types, Token::Tag beg, Token::Tag end) {
     Tracker tracker(this);
     eat(beg);
     PtrVector<ast::Ptrn> args;
     parse_list(end, Token::Comma, [&] {
-        args.emplace_back(parse_ptrn(allow_types, allow_implicits));
+        args.emplace_back(parse_ptrn(allow_types));
     });
     if (args.size() == 1) {
         args[0]->loc = tracker();
@@ -506,7 +470,7 @@ Ptr<ast::ErrorPtrn> Parser::parse_error_ptrn() {
 Ptr<ast::Stmt> Parser::parse_stmt() {
     if (ahead().tag() == Token::Let)
         return parse_let_stmt();
-    if (ahead().tag() == Token::Fn || ahead().tag() == Token::Implicit)
+    if (ahead().tag() == Token::Fn)
         return parse_rec_decls_stmt();
     Tracker tracker(this);
     Ptr<ast::Expr> expr;
@@ -536,7 +500,7 @@ Ptr<ast::LetStmt> Parser::parse_let_stmt() {
 Ptr<ast::RecDeclsStmt> Parser::parse_rec_decls_stmt() {
     Tracker tracker(this);
     PtrVector<ast::Decl> decls;
-    while (ahead().tag() == Token::Fn || ahead().tag() == Token::Implicit) {
+    while (ahead().tag() == Token::Fn) {
         decls.push_back(parse_decl(true));
     }
     return _arena.make_ptr<ast::RecDeclsStmt>(tracker(), std::move(decls));
@@ -570,15 +534,6 @@ Ptr<ast::LiteralExpr> Parser::parse_literal_expr() {
     Tracker tracker(this);
     auto lit = parse_lit();
     return _arena.make_ptr<ast::LiteralExpr>(tracker(), lit);
-}
-
-Ptr<ast::SummonExpr> Parser::parse_summon_expr() {
-    Tracker tracker(this);
-    eat(Token::Summon);
-    expect(Token::LBracket);
-    auto t = parse_type();
-    expect(Token::RBracket);
-    return _arena.make_ptr<ast::SummonExpr>(tracker(), std::move(t));
 }
 
 Ptr<ast::FieldExpr> Parser::parse_field_expr() {
@@ -690,7 +645,6 @@ Ptr<ast::BlockExpr> Parser::parse_block_expr() {
             case Token::Asm:
             case Token::Simd:
             case Token::Let:
-            case Token::Implicit:
             case Token::Summon:
             case Token::Fn:
                 if (!last_semi && !stmts.empty() && stmts.back()->needs_semicolon())
@@ -720,7 +674,7 @@ Ptr<ast::FnExpr> Parser::parse_fn_expr(Ptr<ast::Filter>&& filter, bool nested) {
         parse_nested = parse_list(
             std::array<Token::Tag, 2>{ Token::Or, Token::LogicOr },
             std::array<Token::Tag, 1>{ Token::Comma }, [&] {
-                args.emplace_back(parse_ptrn(false, ParseImplicits::Allow));
+                args.emplace_back(parse_ptrn(false));
             }) == 1;
         if (args.size() == 1) {
             ptrn = std::move(args.front());
@@ -845,7 +799,7 @@ Ptr<ast::Expr> Parser::parse_for_expr() {
         ahead(2).tag() == Token::Mut ||
         ahead(2).tag() == Token::Comma ||
         ahead(2).tag() == Token::Colon)
-        ptrn = parse_tuple_ptrn(false, ParseImplicits::Disallow, Token::For, Token::In);
+        ptrn = parse_tuple_ptrn(false, Token::For, Token::In);
     else {
         eat(Token::For);
         ptrn = _arena.make_ptr<ast::TuplePtrn>(tracker(), PtrVector<ast::Ptrn>{});
@@ -935,7 +889,6 @@ Ptr<ast::Expr> Parser::parse_primary_expr(bool allow_structs, bool allow_casts) 
         case Token::Continue: expr = parse_continue_expr(); break;
         case Token::Return:   expr = parse_return_expr();   break;
         case Token::Asm:      expr = parse_asm_expr();      break;
-        case Token::Summon:   expr = parse_summon_expr();   break;
         default:
             expr = parse_error_expr();
             break;

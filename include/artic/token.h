@@ -31,7 +31,6 @@ namespace artic {
     f(Enum, "enum") \
     f(Type, "type") \
     f(Static, "static") \
-    f(Implicit, "implicit") \
     f(Impl, "impl") \
     f(Summon, "summon") \
     f(Mod, "mod") \

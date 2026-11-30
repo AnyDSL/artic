@@ -52,11 +52,6 @@ RefType::RefType(Arena& arena, const TypeVar* pointee, bool is_mut, size_t addr_
     : AddrType(arena, pointee, is_mut, addr_space), Node(arena)
 {}
 
-ImplicitParamType::ImplicitParamType(Arena& arena, const TypeVar* underlying)
-    : TypeDef(), PrimDef(), Node(arena)
-    , underlying(underlying)
-{}
-
 FnType::FnType(Arena& arena, const TypeVar* dom, const TypeVar* codom)
     : TypeDef(), PrimDef(), dom(dom), codom(codom), Node(arena)
 {}
@@ -168,12 +163,6 @@ bool AddrType::equals(const Def* other) const {
         other->as<AddrType>()->is_mut == is_mut;
 }
 
-bool ImplicitParamType::equals(const Def* other) const {
-    return
-        other->isa<ImplicitParamType>() &&
-        other->as<ImplicitParamType>()->underlying == underlying;
-}
-
 bool FnType::equals(const Def* other) const {
     return
         other->isa<FnType>() &&
@@ -233,12 +222,6 @@ size_t AddrType::hash() const {
         .combine(typeid(*this).hash_code())
         .combine(pointee)
         .combine(is_mut);
-}
-
-size_t ImplicitParamType::hash() const {
-    return fnv::Hash()
-        .combine(typeid(*this).hash_code())
-        .combine(underlying);
 }
 
 size_t FnType::hash() const {
@@ -313,12 +296,6 @@ bool AddrType::visits(const VisitTypeFn& fn, std::unordered_set<const Var*>& see
     return pointee->visits(fn, seen);
 }
 
-bool ImplicitParamType::visits(const VisitTypeFn& fn, std::unordered_set<const Var*>& seen) const {
-    if (fn(this))
-        return true;
-    return underlying->visits(fn, seen);
-}
-
 bool FnType::visits(const VisitTypeFn& fn, std::unordered_set<const Var*>& seen) const {
     if (fn(this))
         return true;
@@ -354,10 +331,6 @@ bool ModTypeAccess::visits(const VisitTypeFn& fn, std::unordered_set<const Var *
 
 size_t Type::order(const Scope& scope, std::unordered_set<const Type*>&) const {
     return 0;
-}
-
-size_t ImplicitParamType::order(const Scope& scope, std::unordered_set<const Type*>& seen) const {
-    return underlying->order(scope, seen);
 }
 
 size_t FnType::order(const Scope& scope, std::unordered_set<const Type*>& seen) const {
@@ -424,10 +397,6 @@ void FnType::variance(const Scope& scope, std::unordered_map<const TypeVar*, Typ
     codom->variance(scope, vars, dir);
 }
 
-void ImplicitParamType::variance(const Scope& scope, TypeVarMap<TypeVariance>& vars, bool dir) const {
-    return underlying->variance(scope, vars, dir);
-}
-
 void TypeVar::variance(const Scope& scope, std::unordered_map<const TypeVar*, TypeVariance>& vars, bool dir) const {
     // if the variable is bound to something, look up the variance of that thing
     if (auto resolved = lookup_type_var_single(scope, this))
@@ -468,10 +437,6 @@ void AddrType::bounds(Builder& b, const Scope& scope, std::unordered_map<const T
         pointee->bounds(b, scope, bounds, addr_type->pointee, arg_scope, dir);
 }
 
-void ImplicitParamType::bounds(Builder& b, const Scope& scope, TypeVarMap<TypeBounds>& bounds, const TypeVar* type, const Scope& arg_scope, bool dir) const {
-    underlying->bounds(b, scope, bounds, type, arg_scope, dir);
-}
-
 void FnType::bounds(Builder& b, const Scope& scope, std::unordered_map<const TypeVar*, TypeBounds>& bounds, const TypeVar* type, const Scope& arg_scope, bool dir) const {
     if (auto fn_type = match_type_var<FnType>(arg_scope, type)) {
         dom->bounds(b, scope, bounds, fn_type->dom, arg_scope, !dir);
@@ -506,10 +471,6 @@ void TypeVar::bounds(Builder& b, const Scope& scope, std::unordered_map<const Ty
 
 bool Type::is_sized(const Scope& scope, std::unordered_set<const Type*>&) const {
     return true;
-}
-
-bool ImplicitParamType::is_sized(const Scope& scope, std::unordered_set<const Type*>& seen) const {
-    return underlying->is_sized(scope, seen);
 }
 
 bool FnType::is_sized(const Scope& scope, std::unordered_set<const Type*>& seen) const {
@@ -579,10 +540,6 @@ void ArrayType::free_variables(FVSet& vars, Seen& seen) const {
 
 void AddrType::free_variables(FVSet& vars, Seen& seen) const {
     pointee->free_variables(vars, seen);
-}
-
-void ImplicitParamType::free_variables(FVSet& vars, Seen& seen) const {
-    underlying->free_variables(vars, seen);
 }
 
 void FnType::free_variables(FVSet& vars, Seen& seen) const {

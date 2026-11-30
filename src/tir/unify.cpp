@@ -229,9 +229,6 @@ bool unify_types(const TypeVar* t, const TypeVar* other, UnifyState* us) {
     if (o_def && o_def->isa<TopType>())
         return true;
 
-    if (auto implicit = match_type_var<ImplicitParamType>(*other->binder, other))
-        return unify_types(t, implicit->underlying, us) || is_unit_type(t);
-
     auto other_ptr_type = match_type_var<PtrType>(*other->binder, other);
 
     // Take the address of values automatically:

@@ -120,17 +120,6 @@ void LiteralExpr::print(Printer& p) const {
     p << std::showpoint << log::literal_style(lit);
 }
 
-void SummonExpr::print(Printer& p) const {
-    if (resolved) {
-        resolved->print(p);
-        return;
-    }
-    p << log::keyword_style("summon") << "[";
-    //if (type) type->print(p);
-    if (type_expr) type_expr->print(p);
-    p << "]";
-}
-
 void FieldExpr::print(Printer& p) const {
     p << id.name << " = ";
     expr->print(p);
@@ -407,11 +396,6 @@ void LiteralPtrn::print(Printer& p) const {
     p << std::showpoint << log::literal_style(lit);
 }
 
-void ImplicitParamPtrn::print(Printer& p) const {
-    p << log::keyword_style("implicit") << ' ';
-    underlying->print(p);
-}
-
 void FieldPtrn::print(Printer& p) const {
     if (is_etc()) {
         p << "...";
@@ -484,34 +468,6 @@ void PtrnDecl::print(Printer& p) const {
     if (is_mut) p << log::keyword_style("mut") << ' ';
     p << id.name;
 }
-
-void ImplicitDecl::print(Printer& p) const {
-    p << log::keyword_style("implicit");
-    // if (type) {
-    //     p << ' ';
-    //     type->print(p);
-    // }
-    if (dependencies) {
-        print_parens(p, dependencies);
-    }
-    p << " = ";
-    body->print(p);
-    p << ';';
-}
-
-/*void ImplicitInstantiationExpr::print(Printer& p) const {
-    p << log::keyword_style("implicit_instantiation");
-    p << "[";
-    //impl->type->print(p);
-    if (!type_args.empty()) {
-        p << " with [";
-        print_list(p, ", ", type_args, [&] (auto& type_arg) {
-            type_arg->print(p);
-        });
-        p << "]";
-    }
-    p << ']';
-}*/
 
 void StaticDecl::print(Printer& p) const {
     if (attrs) attrs->print(p);

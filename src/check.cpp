@@ -588,100 +588,6 @@ const Function* TypeChecker::build_fn(Builder& b, const ValueVar* param, const s
     return fn;
 }
 
-// Implicits summoning -------------------------------------------------------------
-
-std::optional<std::tuple<Ptr<ast::Expr>, int>> ImplicitSrc::provide(TypeChecker& checker, const artic::Type* type, const artic::Loc& at) {
-    assert(false && "TODO");
-    /*if (expr) {
-        if (expr->type == type) {
-            return {{ expr.duplicate(), 0 }};
-        }
-    } else {
-        checker.infer(*decl);
-        Ptr<ast::Expr> arg = nullptr;
-        const artic::Type* dependencies_type = nullptr;
-        if (decl->dependencies)
-            dependencies_type = decl->dependencies->type;
-
-        std::vector<const artic::Type*> type_args;
-
-        int cost = 0;
-
-        const artic::Type* decl_type = decl->type;
-
-        if (auto forall = decl_type->isa<ForallType>()) {
-            type_args.resize(forall->type_params()->params.size());
-            if (checker.try_infer_implicit_type_args(at, forall, type, type_args)) {
-                cost += 8;
-                decl_type = forall->instantiate(type_args);
-
-                if (dependencies_type) {
-                    std::unordered_map<const TypeVar*, const Type*> map;
-                    assert(forall->type_params() && forall->type_params()->params.size() == type_args.size());
-                    for (size_t i = 0, n = type_args.size(); i < n; ++i) {
-                        assert(forall->type_params()->params[i]->type);
-                        map.emplace(forall->type_params()->params[i]->type->as<TypeVar>(), type_args[i]);
-                    }
-                    dependencies_type = dependencies_type->replace(map);
-                }
-            } else {
-                // implicit match failure
-                return std::nullopt;
-            }
-        }
-
-        if (decl_type == type) {
-            cost += 0; // exact match
-        } else {
-            return std::nullopt;
-        }
-
-        if (dependencies_type) {
-            PtrVector<ast::Expr> empty;
-            arg = checker._arena.make_ptr<ast::TupleExpr>(at, std::move(empty));
-            checker.coerce(arg, dependencies_type);
-        }
-
-        auto instance = checker._arena.make_ptr<ast::ImplicitInstantiationExpr>(decl, std::move(type_args), std::move(arg));
-        checker.infer(*instance);
-        return {{ std::move(instance), cost }};
-    }
-
-    THORIN_UNREACHABLE;*/
-}
-
-/*Ptr<ast::Expr> TypeChecker::summon(const artic::Type* t, const artic::Loc& at) {
-    for (auto& scope : scopes) {
-        // TODO: refactor this to allow for implicit casts when it's part of type inference
-        int best_score = INT_MAX;
-        std::vector<Ptr<ast::Expr>> valid_options;
-        for (auto& provider : scope) {
-            auto provided = provider.provide(*this, t, at);
-            if (provided) {
-                auto& [expr, score] = *provided;
-                if (score < best_score) {
-                    valid_options.clear();
-                    best_score = score;
-                }
-                valid_options.push_back(expr.duplicate());
-            }
-        }
-
-        if (valid_options.size() == 1)
-            return valid_options[0].duplicate();
-        if (!valid_options.empty()) {
-            error("More than one available implicit value of type {} at {}", *t, at);
-            return nullptr;
-        }
-    }
-    error("Could not summon an implicit value of type {} at {}", *t, at);
-    return nullptr;
-}*/
-
-ValueVar* TypeChecker::summon_value(const TypeVar*, const artic::Loc& at) {
-    assert(false && "TODO");
-}
-
 PolyParamsInfer::Frame::Frame(Builder& parent)
 : abstract(parent, "poly_param_abs"), letrec(abstract, "poly_param_letrec") {}
 
@@ -903,49 +809,7 @@ static bool is_unit(const ast::Expr* expr) {
     return tuple_expr && tuple_expr->args.empty();
 }
 
-static bool is_tuple_type_with_implicits(const artic::TypeVar* type) {
-    if (!type->binder)
-        return false;
-    if (auto tuple_t = match_type_var<artic::TupleType>(*type->binder, type); tuple_t && !is_unit_type(tuple_t))
-        return std::any_of(tuple_t->args.begin(), tuple_t->args.end(), [&](auto arg){ return match_type_var<ImplicitParamType>(*arg->binder, arg); });
-    return false;
-}
-
 const ValueVar* TypeChecker::coerce(ExprBuilder& expr_builder, ast::Expr* expr, const TypeVar* expected) {
-    if (auto implicit = match_type_var<ImplicitParamType>(*expected->binder, expected)) {
-        // Only the empty tuple () can be coerced into a Summon[T]
-        if (is_unit(expr))
-            return summon_value(implicit->underlying, expr->loc);
-    } else if (is_tuple_type_with_implicits(expected)) {
-        assert(false && "TODO");
-        /*auto loc = expr->loc;
-        auto deconstructed = expr->isa<ast::TupleExpr>();
-        auto tuple_t = expected->as<TupleType>();
-        PtrVector<const Value*> args;
-        for (size_t i = 0; i < tuple_t->args.size(); i++) {
-            if (!deconstructed) {
-                if (i == 0 && !is_unit(expr)) {
-                    args.push_back(std::move(expr));
-                    continue;
-                }
-            } else {
-                if (i < deconstructed->args.size()) {
-                    args.push_back(std::move(deconstructed->args[i]));
-                    continue;
-                }
-            }
-
-            if (auto implicit = tuple_t->args[i]->isa<ImplicitParamType>()) {
-                auto summoned = summon_value(implicit->underlying, loc);
-                args.push_back(std::move(summoned));
-                continue;
-            }
-
-            bad_arguments(loc, "non-implicit arguments", i, tuple_t->args.size());
-        }
-        expr = _arena.make_ptr<ast::TupleExpr>(loc, std::move(args));*/
-    }
-
     if (!expr->value)
         check_expr(expr_builder, *expr, expected);
 
@@ -2294,16 +2158,6 @@ const tir::Var* LiteralExpr::check(TypeChecker& checker, ExprBuilder& expr_build
     return checker.check(expr_builder, loc, lit, expected);
 }
 
-const tir::Var* SummonExpr::infer(artic::TypeChecker& checker, ExprBuilder& expr_builder) {
-    assert(false && "TODO");
-    /*if (type_expr) {
-        resolved = &*checker.summon(type = checker.infer(*type_expr), loc);
-        return type;
-    }
-    checker.error(loc, "summoning a value without a type");
-    return checker.builder().type_error();*/
-}
-
 const tir::Var* FieldExpr::check(TypeChecker& checker, ExprBuilder& expr_builder, const artic::TypeVar* expected) {
     return checker.coerce(expr_builder, &*expr, expected);
 }
@@ -3253,48 +3107,6 @@ const tir::Var* PtrnDecl::check(TypeChecker& checker, LetRecBuilder& builder, co
     return builder.value_var(id, expected);
 }
 
-const tir::Var* ImplicitDecl::infer(TypeChecker& checker, LetRecBuilder& builder) {
-    assert(false && "TODO");
-    /*const artic::ForallType* forall = nullptr;
-    if (type_params) {
-        forall = checker.builder().forall_type(*this);
-        for (auto& param : type_params->params)
-            checker.infer(*param);
-    }
-    if (!checker.enter_decl(this))
-        return checker.builder().type_error();
-
-    if (dependencies)
-        checker.infer(*dependencies);
-
-    const artic::Type* t = nullptr;
-    if (type_annotation) {
-        t = checker.infer(*type_annotation);
-        checker.coerce(body, t);
-    } else {
-        t = checker.infer(*body);
-    }
-
-    type = forall ? forall : t;
-
-    if (!is_top_level)
-        checker.scopes.front().push_back(TypeChecker::ImplicitSrc {
-            .decl = this,
-        });
-
-    if (forall)
-        forall->body = t;
-    checker.exit_decl(this);
-    return type;*/
-}
-
-/*const tir::Node* ImplicitInstantiationExpr::infer(TypeChecker& checker) {
-    if (!type_args.empty()) {
-        return checker.infer(*impl)->as<ForallType>()->instantiate(type_args);
-    }
-    return checker.infer(*impl);
-}*/
-
 const tir::Var* StaticDecl::infer(TypeChecker& checker, LetRecBuilder& builder) {
     auto& b = builder.enclosing_let_rec();
     if (!checker.enter_decl(this))
@@ -3838,18 +3650,6 @@ const tir::Var* IdPtrn::check(TypeChecker& checker, LetRecBuilder& b, const arti
     if (sub_ptrn)
         checker.check_ptrn(b, *sub_ptrn, expected);
     return expected;
-}
-
-const tir::Var* ImplicitParamPtrn::infer(artic::TypeChecker& checker, LetRecBuilder& b) {
-    return b.implicit_param_type(checker.infer_ptrn(b, *underlying));
-}
-
-const tir::Var* ImplicitParamPtrn::check(artic::TypeChecker& checker, LetRecBuilder& b, const artic::TypeVar* expected) {
-    checker.check_ptrn(b, *underlying, expected);
-    // checker.scopes.front().push_back(TypeChecker::ImplicitSrc {
-    //     .expr = arena_ptr((Expr*) this->to_expr(checker._arena)),
-    // });
-    return b.implicit_param_type(underlying->type);
 }
 
 const tir::Var* FieldPtrn::check(TypeChecker& checker, LetRecBuilder& b, const artic::TypeVar* expected) {

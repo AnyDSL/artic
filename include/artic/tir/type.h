@@ -301,29 +301,6 @@ private:
 };
 std::pair<const RefType*, const TypeVar*> remove_ref(const Scope& scope, const TypeVar* type);
 
-struct ImplicitParamType : public TypeDef, PrimDef {
-    const TypeVar* underlying;
-
-    void print(Printer&) const override;
-    bool equals(const Def*) const override;
-    size_t hash() const override;
-    virtual bool visits(const VisitTypeFn& fn, std::unordered_set<const Var*>& seen) const;
-    const TypeVar* rewrite(Rewriter&, Builder&) const override;
-    void free_variables(FVSet&, Seen&) const override;
-
-    const thorin::Type* convert(Emitter&) const override;
-    std::string stringify(Emitter&) const override;
-
-    size_t order(const Scope&, std::unordered_set<const Type*>&) const override;
-    void variance(const Scope&, TypeVarMap<TypeVariance>&, bool) const override;
-    void bounds(Builder&, const Scope&, TypeVarMap<TypeBounds>&, const TypeVar*, const Scope&, bool) const override;
-    bool is_sized(const Scope&, std::unordered_set<const Type*>&) const override;
-private:
-    ImplicitParamType(Arena&, const TypeVar*);
-
-    friend class Arena;
-};
-
 /// Function type (can represent continuations when the codomain is a `NoRetType`).
 struct FnType : public TypeDef, PrimDef {
     const TypeVar* dom;

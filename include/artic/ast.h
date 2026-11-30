@@ -202,9 +202,6 @@ struct Ptrn : public Node {
     virtual const tir::Var* infer(TypeChecker&, tir::LetRecBuilder&);
     /// Checks that the pattern types and has the given type.
     virtual const tir::Var* check(TypeChecker&, tir::LetRecBuilder&, const tir::TypeVar*);
-
-    /// Rewrites the pattern into an expression
-    virtual const Expr* to_expr(Arena&) { return as_expr.get(); }
 };
 
 // Path ----------------------------------------------------------------------------
@@ -623,21 +620,6 @@ struct LiteralExpr : public Expr {
 
     const tir::Var* infer(TypeChecker&, tir::ExprBuilder&) override;
     const tir::Var* check(TypeChecker&, tir::ExprBuilder&, const tir::TypeVar*) override;
-    void bind(NameBinder&) override;
-    void print(Printer&) const override;
-};
-
-/// Expression summoning an implicit value.
-struct SummonExpr : public Expr {
-    Ptr<Type> type_expr;
-
-    const Expr* resolved = nullptr;
-
-    SummonExpr(const Loc& loc, Ptr<Type>&& type_expr)
-        : Expr(loc), type_expr(std::move(type_expr))
-    {}
-
-    const tir::Var* infer(TypeChecker&, tir::ExprBuilder&) override;
     void bind(NameBinder&) override;
     void print(Printer&) const override;
 };
@@ -1332,44 +1314,6 @@ struct PtrnDecl : public ValueDecl {
     void print(Printer&) const override;
 };
 
-/// Declaration that introduces an implicit value, or implicit value generator in the scope
-struct ImplicitDecl : public Decl {
-    Ptr<Type> type_annotation;
-    Ptr<PolyParamList> poly_params;
-    Ptr<Ptrn> dependencies;
-    Ptr<Expr> body;
-
-    ImplicitDecl(const Loc& loc,
-                 Ptr<Type>&& type_annotation,
-                 Ptr<PolyParamList>&& poly_params,
-                 Ptr<Ptrn>&& dependencies,
-                 Ptr<Expr>&& value)
-            : Decl(loc)
-            , type_annotation(std::move(type_annotation))
-            , poly_params(std::move(poly_params))
-            , dependencies(std::move(dependencies))
-            , body(std::move(value))
-    {}
-
-    const tir::Var* infer(TypeChecker&, tir::LetRecBuilder&) override;
-    void bind(NameBinder&) override;
-    void print(Printer&) const override;
-};
-
-/*struct ImplicitInstantiationExpr : public Expr {
-    ImplicitDecl* impl;
-    std::vector<const tir::Type*> type_args;
-    Ptr<Expr> arg;
-
-    ImplicitInstantiationExpr(ImplicitDecl* impl, std::vector<const tir::Type*>&& type_args, Ptr<Expr>&& arg) : Expr(impl->loc), impl(impl), type_args(std::move(type_args)), arg(std::move(arg)) {}
-
-    const tir::Var* infer(TypeChecker&) override;
-    void bind(NameBinder&) override {
-        assert(false);
-    };
-    void print(Printer&) const override;
-};*/
-
 /// Static (top-level) declaration.
 struct StaticDecl : public ValueDecl {
     Ptr<Type> type;
@@ -1683,7 +1627,6 @@ struct TypedPtrn : public Ptrn {
 
     const tir::Var* infer(TypeChecker&, tir::LetRecBuilder&) override;
     void bind(NameBinder&) override;
-    const Expr* to_expr(Arena&) override;
     void print(Printer&) const override;
 };
 
@@ -1699,7 +1642,6 @@ struct IdPtrn : public Ptrn {
     const tir::Var* infer(TypeChecker&, tir::LetRecBuilder&) override;
     const tir::Var* check(TypeChecker&, tir::LetRecBuilder&, const tir::TypeVar*) override;
     void bind(NameBinder&) override;
-    const Expr* to_expr(Arena&) override;
     void print(Printer&) const override;
 };
 
@@ -1709,20 +1651,6 @@ struct LiteralPtrn : public Ptrn {
 
     LiteralPtrn(const Loc& loc, const Literal& lit)
         : Ptrn(loc), lit(lit)
-    {}
-
-    const tir::Var* infer(TypeChecker&, tir::LetRecBuilder&) override;
-    const tir::Var* check(TypeChecker&, tir::LetRecBuilder&, const tir::TypeVar*) override;
-    void bind(NameBinder&) override;
-    const Expr* to_expr(Arena&) override;
-    void print(Printer&) const override;
-};
-
-struct ImplicitParamPtrn : public Ptrn {
-    Ptr<Ptrn> underlying;
-
-    ImplicitParamPtrn(const Loc& loc, Ptr<Ptrn>&& underlying)
-        : Ptrn(loc), underlying(std::move(underlying))
     {}
 
     const tir::Var* infer(TypeChecker&, tir::LetRecBuilder&) override;

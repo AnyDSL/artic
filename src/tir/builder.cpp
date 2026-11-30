@@ -109,14 +109,6 @@ const TypeVar* Builder::ref_type(const TypeVar* pointee, bool is_mut, size_t add
     return schedule_type(unsafe().ref_type(pointee, is_mut, addr_space));
 }
 
-const ImplicitParamType* Builder::Unsafe::implicit_param_type(const TypeVar* underlying) {
-    return arena.insert<ImplicitParamType>(arena, underlying);
-}
-
-const TypeVar* Builder::implicit_param_type(const TypeVar* var) {
-    return schedule_type(unsafe().implicit_param_type(var));
-}
-
 const FnType* Builder::Unsafe::fn_type(const TypeVar* dom, const TypeVar* codom) {
     return arena.insert<FnType>(arena, dom, codom);
 }

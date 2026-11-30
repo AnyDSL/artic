@@ -273,9 +273,6 @@ const thorin::Def* Emitter::down_cast(const thorin::Def* def, const TypeVar* fro
     if (match_type_var<BottomType>(*from->binder, from))
         return world.bottom(to->convert(*this));
 
-    if (match_type_var<ImplicitParamType>(*to->binder, to))
-        return def;
-
     auto to_ptr_type = match_type_var<PtrType>(*to->binder, to);
     // Casting a value to a pointer to the type of the value effectively creates an allocation
     if (to_ptr_type &&
@@ -1781,16 +1778,8 @@ const thorin::Type* AddrType::convert(Emitter& emitter) const {
     return emitter.world.ptr_type(emitter.emit(pointee), 1, thorin::AddrSpace(addr_space));
 }
 
-std::string ImplicitParamType::stringify(Emitter& emitter) const {
-    return "implicit_" + underlying->stringify(emitter);
-}
-
 std::string FnType::stringify(Emitter& emitter) const {
     return "fn_" + dom->stringify(emitter) + "_" + codom->stringify(emitter);
-}
-
-const thorin::Type* ImplicitParamType::convert(artic::Emitter& emitter) const {
-    return emitter.emit(underlying);
 }
 
 const thorin::Type* FnType::convert(Emitter& emitter) const {

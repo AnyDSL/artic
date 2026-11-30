@@ -191,10 +191,6 @@ void PathExpr::bind(NameBinder& binder) {
 
 void LiteralExpr::bind(NameBinder&) {}
 
-void SummonExpr::bind(artic::NameBinder& binder) {
-    if (type_expr) binder.bind(*type_expr);
-}
-
 void FieldExpr::bind(NameBinder& binder) {
     binder.bind(*expr);
 }
@@ -374,10 +370,6 @@ void IdPtrn::bind(NameBinder& binder) {
 
 void LiteralPtrn::bind(NameBinder&) {}
 
-void ImplicitParamPtrn::bind(artic::NameBinder& binder) {
-    underlying->bind(binder);
-}
-
 void FieldPtrn::bind(NameBinder& binder) {
     if (ptrn) binder.bind(*ptrn);
 }
@@ -419,15 +411,6 @@ void PolyParamList::bind(NameBinder& binder) {
 
 void PtrnDecl::bind(NameBinder& binder) {
     binder.insert_symbol(*this);
-}
-
-void ImplicitDecl::bind(artic::NameBinder& binder) {
-    binder.push_scope();
-    if (poly_params) binder.bind(*poly_params);
-    if (type_annotation) type_annotation->bind(binder);
-    if (dependencies) dependencies->bind(binder);
-    body->bind(binder);
-    binder.pop_scope();
 }
 
 void StaticDecl::bind_head(NameBinder& binder) {

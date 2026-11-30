@@ -169,10 +169,6 @@ const TypeVar* UnsizedArrayType::rewrite(Rewriter& r, Builder& b) const {
     return b.unsized_array_type(r.instantiate_var(elem));
 }
 
-const TypeVar* ImplicitParamType::rewrite(Rewriter& r, Builder& b) const {
-    return b.implicit_param_type(r.instantiate_var(underlying));
-}
-
 const TypeVar* PtrType::rewrite(Rewriter& r, Builder& b) const {
     return b.ptr_type(r.instantiate_var(pointee), is_mut, addr_space);
 }

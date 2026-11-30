@@ -163,17 +163,11 @@ public:
     std::unordered_set<const tir::TypeVar*> nominal_types_;
 private:
     std::unordered_set<const ast::Decl*> decls_;
-
-    ValueVar* summon_value(const artic::TypeVar*, const artic::Loc& at);
-
     LetRecBuilder* root_builder = nullptr;
 
-    friend ast::SummonExpr;
-    friend ast::ImplicitDecl;
     friend ast::ModDecl;
     friend ast::BlockExpr;
     friend ast::FnExpr;
-    friend ast::ImplicitParamPtrn;
 };
 
 struct PolyParamsInfer {
@@ -217,13 +211,6 @@ struct PolyParamsInfer {
     const CtorVar* build_ctor(const SigVar*);
     const CtorVar* build_ctor(const TypeVar*, bool);
     const CtorVar* build_ctor(const ValueVar*);
-};
-
-struct ImplicitSrc {
-    ast::ImplicitDecl* decl;
-    Ptr<ast::Expr> expr;
-
-    std::optional<std::tuple<Ptr<ast::Expr>, int>> provide(TypeChecker&, const artic::Type*, const artic::Loc& at);
 };
 
 } // namespace artic
