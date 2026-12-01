@@ -1819,18 +1819,14 @@ std::optional<Path::Elem::Inferred> Path::Elem::infer_poly_args(TypeChecker& che
         for (auto frame : frames) {
             for (size_t i = 0; i < frame->unified.size(); i++) {
                 if (!frame->unified[i]->resolve()) {
-                    if (inferred.decl) {
-                        //assert(inferred.decl->isa<FnDecl>());
-                        if (auto fn_decl = inferred.decl->isa<FnDecl>()) {
-                            assert(fn_decl->poly_params && fn_decl->poly_params->params.size() > consumed_args.size() + i);
-                            if (auto mp = fn_decl->poly_params->params[consumed_args.size() + i]->isa<ModParam>()) {
-                                if (mp->implicit) {
-                                    assert(path.symbol_table);
-                                    auto required_sig = frame->ctor->params[i]->as<ModVar>()->signature();
-                                    auto impl = find_valid_impl(required_sig, us, path.symbol_table);
-                                    if (impl) {
-                                        frame->unified[i]->constrain(impl);
-                                    }
+                    if (frame->ctor) {
+                        if (auto mod_var = frame->ctor->params[i]->isa<ModVar>()) {
+                            if (mod_var->is_impl_param) {
+                                assert(path.symbol_table);
+                                auto required_sig = mod_var->signature();
+                                auto impl = find_valid_impl(required_sig, us, path.symbol_table);
+                                if (impl) {
+                                    frame->unified[i]->constrain(impl);
                                 }
                             }
                         }
@@ -3098,7 +3094,7 @@ const tir::Var* ModParam::build_param(TypeChecker& checker, PolyParamsInfer& pol
     if (mod_sig->binder == &poly_params_infer.frames.back()->letrec.scope) {
         poly_params_infer.next();
     }
-    auto var = poly_params_infer.builder->mod_var(id, mod_sig);
+    auto var = poly_params_infer.builder->mod_var(id, mod_sig, implicit);
     poly_params_infer.frames.back()->add(var);
     return var;
 }
@@ -3475,16 +3471,16 @@ const tir::Var* ModDecl::infer_head(TypeChecker& checker, LetRecBuilder& parent_
         signature_incomplete_module_abs = new tir::AbstractBuilder(*build_body_there, "sig_mod_abs");
         signature_incomplete_module_letrec = new tir::LetRecBuilder(*signature_incomplete_module_abs, "sig_mod_letrec");
 
-        mod_var = signature_incomplete_module_letrec->mod_var(id, sig_var);
-        signature_incomplete_module_letrec->tie_var(mod_var);
+        // mod_var = signature_incomplete_module_letrec->mod_var(id, sig_var, false);
+        // signature_incomplete_module_letrec->tie_var(mod_var);
 
-        mod_var = build_body_there->mod_var(id, sig_var);
+        mod_var = build_body_there->mod_var(id, sig_var, false);
         build_body_there->tie_var(mod_var);
         infer_decls_in_this_builder = signature_incomplete_module_letrec;
 
         head = sig_var;
     } else {
-        mod_var = build_body_there->mod_var(id, sig_var);
+        mod_var = build_body_there->mod_var(id, sig_var, false);
         build_body_there->tie_var(mod_var);
         infer_decls_in_this_builder = build_body_there;
         head = mod_var;

@@ -207,7 +207,7 @@ const Key* Key::rewrite(Rewriter& r) const {
 }
 
 const ModVar* ModVar::rebuild(Rewriter& r, Builder& builder) const {
-    return builder.mod_var(id, r.instantiate_var(signature_));
+    return builder.mod_var(id, r.instantiate_var(signature_), is_impl_param);
 }
 
 const SigVar* SigVar::rebuild(Rewriter& r, Builder& builder) const {

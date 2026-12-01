@@ -154,8 +154,8 @@ const SigVar* Module::signature() const {
     return signature_;
 }
 
-ModVar::ModVar(Builder& builder, std::optional<ast::Identifier> id, const SigVar* signature)
-    : Node(builder.arena), Var(id), signature_(signature) {}
+ModVar::ModVar(Builder& builder, std::optional<ast::Identifier> id, const SigVar* signature, bool is_impl_param)
+    : Node(builder.arena), Var(id), signature_(signature), is_impl_param(is_impl_param) {}
 
 const SigVar* ModVar::signature() const {
     assert(signature_);

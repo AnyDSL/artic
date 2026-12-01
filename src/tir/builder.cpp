@@ -186,8 +186,8 @@ CtorExpr LetRecBuilder::finish_ctor(CtorExpr expr) {
     return expr;
 }
 
-const ModVar* Builder::mod_var(std::optional<ast::Identifier> id, const SigVar* sig) {
-    return arena.insert<ModVar>(*this, id, sig);
+const ModVar* Builder::mod_var(std::optional<ast::Identifier> id, const SigVar* sig, bool is_impl_param) {
+    return arena.insert<ModVar>(*this, id, sig, is_impl_param);
 }
 
 const ModError* Builder::Unsafe::mod_error() {
@@ -942,7 +942,7 @@ const Var* Builder::schedule(const Def* node, std::optional<ast::Identifier> may
 
     const Var* var;
     if (auto mod_value = node->isa<ModDef>()) {
-        var = mod_var(maybe_id, mod_value->signature());
+        var = mod_var(maybe_id, mod_value->signature(), false);
     } else if (auto type = node->isa<TypeDef>()) {
         var = type_var(maybe_id);
     } else if (auto value = node->isa<ValueDef>()) {

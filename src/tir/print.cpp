@@ -257,6 +257,8 @@ void ModVar::print(Printer& p) const {
 }
 
 void ModVar::print_head(Printer& p) const {
+    if (is_impl_param)
+        p << log::keyword_style("impl") << " ";
     p << log::keyword_style("mod") << ' ' << log::keyword_style("var") << " ";
     p << p.unique_name(*this);
     p << " : ";

@@ -101,7 +101,7 @@ public:
     const SigVar* sig_error();
 
     // Modules
-    const ModVar* mod_var(std::optional<ast::Identifier> id, const SigVar*);
+    const ModVar* mod_var(std::optional<ast::Identifier> id, const SigVar*, bool);
     const CtorVar* mod_ctor(Scope&, const ArrayRef<const Var*>&, ModExpr);
     const ModVar* mod_app(const CtorVar*, const ArrayRef<const Var*>&);
     const ModVar* mod_mod_access(const ModVar*, const Key*);

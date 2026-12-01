@@ -31,6 +31,7 @@ struct Mod : virtual public Node {
 
 struct ModVar : public Mod, public Var {
     const SigVar* signature_;
+    bool is_impl_param;
 
     void print(Printer&) const override;
     void print_head(Printer&) const override;
@@ -41,7 +42,7 @@ struct ModVar : public Mod, public Var {
 
     bool can_bind(UnifyState&, const Node*) const override;
 
-    ModVar(Builder&, std::optional<ast::Identifier> id, const SigVar*);
+    ModVar(Builder&, std::optional<ast::Identifier> id, const SigVar*, bool);
 };
 
 struct ModDef : public Mod, virtual public Def {

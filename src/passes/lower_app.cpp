@@ -69,7 +69,7 @@ struct LowerApp : public Rewriter {
         } else if (app->isa<TypeApp>()) {
             var = target.type_var(ast::Identifier { {}, "lower_type_app" });
         } else if (auto mod_app = app->isa<ModApp>()) {
-            var = target.mod_var(ast::Identifier { {}, "lower_mod_app" }, instantiate_var(mod_app->signature()));
+            var = target.mod_var(ast::Identifier { {}, "lower_mod_app" }, instantiate_var(mod_app->signature()), false);
         } else if (auto sig_app = app->isa<SigApp>()) {
             var = target.sig_var(ast::Identifier { {}, "lower_sig_app" });
         } else {
