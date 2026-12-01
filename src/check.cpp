@@ -2855,12 +2855,12 @@ const tir::Var* UnaryExpr::check(TypeChecker& checker, ExprBuilder& expr_builder
     return expr_builder.unop(tag, arg->value);
 }
 
-inline bool is_untyped(const Expr& expr) {
+inline bool is_untyped_literal(const Expr& expr) {
     // Returns true if the given expression is untyped.
     // This allows detection of inference of expressions such as `(2 * 4) + x`, where
     // the type of the left hand side cannot be inferred on its own without knowing the type of `x`.
     if (auto binary_expr = expr.isa<BinaryExpr>(); binary_expr && !binary_expr->has_eq())
-        return is_untyped(*binary_expr->left) && is_untyped(*binary_expr->right);
+        return is_untyped_literal(*binary_expr->left) && is_untyped_literal(*binary_expr->right);
     return is_untyped_int_or_float_literal(&expr);
 }
 
@@ -2889,13 +2889,29 @@ const tir::Var* BinaryExpr::infer(TypeChecker& checker, ExprBuilder& expr_builde
         });
 
         return expr_builder.control(control_fn);
-    } else if (!has_eq() && is_untyped(*left)) {
+    } else if (!has_eq() && is_untyped_literal(*left)) {
         // Expressions like `1 + x` should be handled by inferring the right-hand side first
         right_type = checker.deref(expr_builder, right)->type();
-        left_type  = checker.coerce(expr_builder, &*left, right_type)->type();
-    } else {
+        if (is_int_or_float_type(right_type)) // but only if the other one turned out to be a int/float scalar!
+            left_type = checker.coerce(expr_builder, &*left, right_type)->type();
+    } else if (!has_eq() && is_untyped_literal(*right)) {
+        // Expressions like `1 + x` should be handled by inferring the left-hand side first
+        left_type = checker.deref(expr_builder, left)->type();
+        if (is_int_or_float_type(left_type)) // but only if the other one turned out to be a int/float scalar!
+            right_type = checker.coerce(expr_builder, &*right, left_type)->type();
+    } else if (has_eq()) {
+        // assignments require peeling off the reference layer
         std::tie(left_ref, left_type) = remove_ref(expr_builder.scope, checker.infer_expr(expr_builder, *left)->type());
         right_type = checker.coerce(expr_builder, &*right, left_type)->type();
+    }
+
+    if (!right_type)
+        right_type = checker.deref(expr_builder, right)->type();
+    if (!left_type)
+        left_type  = checker.deref(expr_builder, left)->type();
+
+    if (left_type != right_type) {
+        checker.error(loc, "no operation '{}' implemented between {} and {}", tag_to_string(tag), *left_type, *right_type);
     }
 
     if (tag != Eq) {
