@@ -10,7 +10,7 @@ namespace artic::tir {
 struct UnifyVar : public artic::Cast<UnifyVar> {
     UnifyVar(NodeKind kind) : kind(kind) {}
     virtual bool constrain(const Var*, UnifyState& us) = 0;
-    virtual const Var* resolve() const = 0;
+    virtual std::tuple<bool, const Var*> resolve(UnifyState& us) const = 0;
 
     virtual std::unique_ptr<UnifyVar> clone(Builder&) = 0;
 
@@ -33,16 +33,17 @@ struct UnifyModVar : public UnifyVar {
     UnifyModVar(Builder&, const SigVar* sig);
 
     bool constrain(const Var*, UnifyState& us) override;
-    bool constrain_member(const Key* key, const Var* var) {
-        constraints.push_back({key, var});
-        return true;
-    }
-    const ModVar* resolve() const override;
+    bool constrain_member(const Key* key, const Var* var, UnifyState& us);
+
+    std::tuple<bool, const Var*> resolve(UnifyState& us) const override;
 
     std::unique_ptr<UnifyVar> clone(Builder&) override;
 
     using Constraint = std::tuple<const Key*, const Var*>;
     std::vector<Constraint> constraints;
+
+    bool validate_constraints(UnifyState& us) const;
+    bool validate_constraint(UnifyState& us, Constraint) const;
 
     const SigVar* signature = nullptr;
     const ModVar* result = nullptr;
@@ -56,7 +57,7 @@ struct UnifyTypeVar : public UnifyVar {
 
     std::unique_ptr<UnifyVar> clone(Builder&) override;
 
-    const TypeVar* resolve() const override;
+    std::tuple<bool, const Var*> resolve(UnifyState& us) const override;
 private:
     const TypeVar* result = nullptr;
     TypeBounds bounds;
@@ -67,7 +68,7 @@ struct UnifyFrame {
     UnifyFrame(Builder&, const Constructor*);
     UnifyFrame(Builder&, const CtorSignature*);
 
-    std::tuple<bool, Array<const Var*>> resolve(const UnifyState&, bool) const;
+    std::tuple<bool, Array<const Var*>> resolve(UnifyState&, bool) const;
     std::unique_ptr<UnifyFrame> clone(Builder&);
 
     const Constructor* ctor;

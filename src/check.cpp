@@ -1840,7 +1840,7 @@ std::optional<Path::Elem::Inferred> Path::Elem::infer_poly_args(TypeChecker& che
             frames[i] = &*us.super[i];
         for (auto frame : frames) {
             for (size_t i = 0; i < frame->unified.size(); i++) {
-                if (!frame->unified[i]->resolve()) {
+                if (auto mod_unifier = frame->unified[i]->isa<UnifyModVar>(); mod_unifier && !mod_unifier->result) {
                     if (frame->ctor) {
                         if (auto mod_var = frame->ctor->params[i]->isa<ModVar>()) {
                             if (mod_var->is_impl_param) {

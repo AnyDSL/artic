@@ -94,6 +94,21 @@ bool UnifyModVar::constrain(const Var* var, UnifyState& us) {
     //bool constraints_ok = true;
     // UnifyState other_us(us.builder);
     result = mod_var;
+    validate_constraints(us);
+    return true;
+}
+
+
+bool UnifyModVar::constrain_member(const Key* key, const Var* var, UnifyState& us) {
+    constraints.push_back({key, var});
+    if (result)
+        return validate_constraints(us);
+    return true;
+}
+
+bool UnifyModVar::validate_constraints(UnifyState& us) const {
+    assert(result);
+    auto mod_var = result->as<ModVar>();
     bool constraints_ok = enter_incomplete_signatures(false, false, *mod_var->signature()->binder, mod_var->signature(), us, [&](const Scope& scope, const SigVar* inner_sig, UnifyState& us2) -> bool {
         if (auto mod_sig = match_sig_var<ModSignature>(scope, inner_sig)) {
             for (auto& constraint : constraints) {
@@ -122,8 +137,12 @@ bool UnifyModVar::constrain(const Var* var, UnifyState& us) {
     return constraints_ok;
 }
 
-const ModVar* UnifyModVar::resolve() const {
-    return result;
+std::tuple<bool, const Var*> UnifyModVar::resolve(UnifyState& us) const {
+    if (!result) {
+        return {true, nullptr};
+    }
+
+    return { validate_constraints(us), result };
 }
 
 std::unique_ptr<UnifyVar> UnifyModVar::clone(Builder& builder) {
@@ -222,8 +241,8 @@ bool UnifyTypeVar::constrain_with_variance(const TypeVar* var, TypeVariance vari
     return true;
 }
 
-const TypeVar* UnifyTypeVar::resolve() const {
-    return result;
+std::tuple<bool, const Var*> UnifyTypeVar::resolve(UnifyState&) const {
+    return { true, result };
 }
 
 std::unique_ptr<UnifyVar> UnifyTypeVar::clone(Builder& builder) {
@@ -261,16 +280,19 @@ UnifyFrame::UnifyFrame(Builder& builder, const CtorSignature* ctor_sig) : ctor(n
     }
 }
 
-std::tuple<bool, Array<const Var*>> UnifyFrame::resolve(const UnifyState& us, bool require_complete) const {
-    bool ok = true;
+std::tuple<bool, Array<const Var*>> UnifyFrame::resolve(UnifyState& us, bool require_complete) const {
+    bool complete = true;
     Array<const Var*> resolved(unified.size());
     for (size_t i = 0; i < unified.size(); i++) {
-        resolved[i] = unified[i]->resolve();
+        bool ok = true;
+        std::tie(ok, resolved[i]) = unified[i]->resolve(us);
+        if (!ok)
+             return std::make_tuple<bool, Array<const Var*>>(false, std::move(resolved));
         if (require_complete)
-            ok &= (resolved[i] != nullptr);
+            complete &= (resolved[i] != nullptr);
         // assert(resolved[i] && "unification failed");
     }
-    return std::make_tuple<bool, Array<const Var*>>(std::move(ok), std::move(resolved));
+    return std::make_tuple<bool, Array<const Var*>>(std::move(complete), std::move(resolved));
 }
 
 std::unique_ptr<UnifyFrame> UnifyFrame::clone(Builder& builder) {
@@ -378,8 +400,8 @@ bool unify_types(const TypeVar* t, const TypeVar* other, UnifyState* us) {
 
         if (auto mod_access = match_type_var<ModTypeAccess>(*t->binder, t)) {
             if (auto unify_mod = is_unifiable_variable<UnifyModVar>(mod_access->mod, us->sub)) {
-                if (unify_mod->resolve()) {
-                    auto mod = unify_mod->resolve()->as<ModVar>();
+                if (unify_mod->result) {
+                    auto mod = unify_mod->result;
                     const Scope& scope = *mod->binder;
                     auto [member, member_s] = lookup_module_member(scope, mod->signature(), mod_access->key);
                     assert(member);
@@ -392,7 +414,7 @@ bool unify_types(const TypeVar* t, const TypeVar* other, UnifyState* us) {
                         }
                     }
                 } else {
-                    if (unify_mod->constrain_member(mod_access->key, other))
+                    if (unify_mod->constrain_member(mod_access->key, other, *us))
                         return true;
                 }
 
@@ -414,8 +436,8 @@ bool unify_types(const TypeVar* t, const TypeVar* other, UnifyState* us) {
 
         if (auto other_mod_access = match_type_var<ModTypeAccess>(*other->binder, other)) {
             if (auto unify_mod = is_unifiable_variable<UnifyModVar>(other_mod_access->mod, us->super)) {
-                if (unify_mod->resolve()) {
-                    auto mod = unify_mod->resolve()->as<ModVar>();
+                if (unify_mod->result) {
+                    auto mod = unify_mod->result;
                     const Scope& scope = *mod->binder;
                     auto [member, member_s] = lookup_module_member(scope, mod->signature(), other_mod_access->key);
                     assert(member);
@@ -428,7 +450,7 @@ bool unify_types(const TypeVar* t, const TypeVar* other, UnifyState* us) {
                         }
                     }
                 } else {
-                    if (unify_mod->constrain_member(other_mod_access->key, other))
+                    if (unify_mod->constrain_member(other_mod_access->key, other, *us))
                         return true;
                 }
             }
