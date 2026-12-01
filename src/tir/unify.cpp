@@ -312,6 +312,44 @@ bool unify_types(const TypeVar* t, const TypeVar* other, UnifyState* us) {
         }
         if (has_unified && unification_ok)
             return true;
+
+        if (auto mod_access = match_type_var<ModTypeAccess>(*t->binder, t)) {
+            if (auto unify_mod = is_unifiable_variable<UnifyVar>(mod_access->mod, us->sub)) {
+                if (unify_mod->resolve()) {
+                    auto mod = unify_mod->resolve()->as<ModVar>();
+                    const Scope& scope = *mod->binder;
+                    auto [member, member_s] = lookup_module_member(scope, mod->signature(), mod_access->key);
+                    assert(member);
+                    if (auto sig_type = match_sig_var<TypeSignature>(scope, member)) {
+                        if (sig_type->type) {
+                            if (unify_types(sig_type->type, other, us))
+                                return true;
+                            // assert(scope.is_in_scope(sig_type->type));
+                            // return sig_type->type;
+                        }
+                    }
+                }
+            }
+        }
+
+        if (auto other_mod_access = match_type_var<ModTypeAccess>(*other->binder, other)) {
+            if (auto unify_mod = is_unifiable_variable<UnifyVar>(other_mod_access->mod, us->super)) {
+                if (unify_mod->resolve()) {
+                    auto mod = unify_mod->resolve()->as<ModVar>();
+                    const Scope& scope = *mod->binder;
+                    auto [member, member_s] = lookup_module_member(scope, mod->signature(), other_mod_access->key);
+                    assert(member);
+                    if (auto sig_type = match_sig_var<TypeSignature>(scope, member)) {
+                        if (sig_type->type) {
+                            if (unify_types(t, sig_type->type, us))
+                                return true;
+                            // assert(scope.is_in_scope(sig_type->type));
+                            // return sig_type->type;
+                        }
+                    }
+                }
+            }
+        }
     }
 
     return false;
