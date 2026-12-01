@@ -1,6 +1,7 @@
 #include "artic/bind.h"
 #include "artic/ast.h"
 #include "artic/array.h"
+#include "artic/overloads.h"
 
 namespace artic {
 
@@ -589,8 +590,12 @@ void ModDecl::bind_head(NameBinder& binder) {
     if (id.name != "")
         binder.insert_symbol(*this);
 
-    if (fqn_match(binder.cur_mod, id.name, { "core", "ops", "Mul"}))
-        binder.core_declarations.mul_trait = this;
+#define MATCH_OVERLOAD(op_tag, op_trait, op) \
+    else if (fqn_match(binder.cur_mod, id.name, { "core", "ops", #op_tag})) \
+        binder.core_declarations.op_trait = this;
+    if (false) {}
+    OVERLOADS(MATCH_OVERLOAD)
+#undef MATCH_OVERLOAD
 }
 
 void ModDecl::bind(NameBinder& binder) {

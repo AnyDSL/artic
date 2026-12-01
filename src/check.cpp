@@ -9,6 +9,8 @@
 #include "artic/tir/inspect.h"
 #include "artic/tir/unify.h"
 
+#include "artic/overloads.h"
+
 namespace artic {
 
 std::unique_ptr<Root> TypeChecker::run(ast::ModDecl& module) {
@@ -2944,22 +2946,27 @@ const tir::Var* BinaryExpr::infer(TypeChecker& checker, ExprBuilder& expr_builde
             // return b.error_value();
         }
         if (requires_overloaded_impl) {
-            if (tag == Tag::Mul && checker.core_declarations.mul_trait) {
-                auto sig_ctor = checker.infer_mod_decl(**checker.core_declarations.mul_trait)->as<CtorVar>();
-                auto sig = expr_builder.sig_app(sig_ctor, Array<const Var*> { left_type, right_type });
-                if (sig) {
-                    UnifyState us(expr_builder);
-                    auto impl = checker.find_valid_impl(loc, sig, us, symbol_table);
-                    if (!impl) {
-                        checker.note(loc, "the '{}' operator can be overloaded through an implementation of core::ops::Mul, but none was available here.", tag_to_string(tag));
-                    } else {
-                        auto fn = expr_builder.mod_value_access(impl, checker.infer_key("mul"));
-                        return expr_builder.call(fn, expr_builder.tuple( Array<const ValueVar*> { left->value, right->value }));
-                    }
-                } else {
-                    checker.note(loc, "the '{}' operator can be overloaded through an implementation of core::ops::Mul, but that signature was missing from sources.", tag_to_string(tag));
-                }
+#define BUILD_OVERLOAD(op_tag, op_trait, op) \
+            else if (tag == Tag::op_tag && checker.core_declarations.op_trait) { \
+                auto sig_ctor = checker.infer_mod_decl(**checker.core_declarations.op_trait)->as<CtorVar>(); \
+                auto sig = expr_builder.sig_app(sig_ctor, Array<const Var*> { left_type, right_type }); \
+                if (sig) { \
+                    UnifyState us(expr_builder); \
+                    auto impl = checker.find_valid_impl(loc, sig, us, symbol_table); \
+                    if (!impl) { \
+                        checker.note(loc, "the '{}' operator can be overloaded through an implementation of core::ops::" #op_tag ", but none was available here.", tag_to_string(tag)); \
+                    } else { \
+                        auto fn = expr_builder.mod_value_access(impl, checker.infer_key(#op)); \
+                        return expr_builder.call(fn, expr_builder.tuple( Array<const ValueVar*> { left->value, right->value })); \
+                    } \
+                } else { \
+                    checker.note(loc, "the '{}' operator can be overloaded through an implementation of core::ops::" #op_tag ", but that signature was missing from sources.", tag_to_string(tag)); \
+                } \
             }
+            if (false) {}
+            OVERLOADS(BUILD_OVERLOAD)
+#undef BUILD_OVERLOAD
+
             checker.error(loc, "no operation '{}' implemented between {} and {}", tag_to_string(tag), *left_type, *right_type);
             return b.error_value();
         }
