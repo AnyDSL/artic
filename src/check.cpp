@@ -1427,26 +1427,47 @@ const TypeVar* TypeChecker::infer_record_type(Builder& b, const TypeVar* type, c
 }
 
 size_t TypeChecker::resolve_integer_constant(const Scope& scope, const Loc& loc, const ValueVar* value, const ast::Node* node, const std::string_view& element) {
-    const Value* peeked_value = resolve_value_var(scope, value);
+    const ValueDef* peeked_value = resolve_value_var(scope, value);
     const GlobalVariable* last_global = nullptr;
     bool mut = false;
-    // while (true) {
-    //     if (auto global = peeked_value->isa<GlobalVariable>()) {
-    //         last_global = global;
-    //         auto ref_t = global->resolve_type(scope());
-    //         if (ref_t->is_mut) {
-    //             mut = true;
-    //             break;
-    //         }
-    //         assert(global->init);
-    //         if (auto def = global->init->isa<ValueDef>())
-    //             peeked_value = def;
-    //         else
-    //             peeked_value = resolve_value_var(scope(), global->init->as<ValueVar>());
-    //         continue;
-    //     }
-    //     break;
-    // }
+
+    //Collect static integers as potential constants.
+    //This allows using such values to be used e.g. as array and vector sizes.
+    while (true) {
+        if (auto global = artic::isa<const GlobalVariable*>(peeked_value)) {
+            last_global = global;
+            auto ref_t = global->resolve_type(scope);
+            if (ref_t->is_mut) {
+                mut = true;
+                break;
+            }
+            if (!global->init) {
+                break;
+            }
+            //Track implicit casts as those can appear if one static is initialized from another.
+            if (auto seq = std::get_if<const Seq*>(&*global->init)) {
+                const ValueVar* valuevar = *std::get_if<const ValueVar*>(&(*seq)->yield);
+                for (auto bind : (*seq)->evaluate) {
+                    if (bind.var == valuevar) {
+                        if (auto cast = artic::isa<const ImplicitCast*>(bind.value)) {
+                            valuevar = cast->src;
+                        } else {
+                            break;
+                        }
+                    }
+                }
+                assert(valuevar);
+                peeked_value = resolve_value_var(scope, valuevar);
+                continue;
+            } else if (auto def = std::get_if<const ValueVar*>(&*global->init)) {
+                peeked_value = resolve_value_var(scope, *def);
+                continue;
+            }
+            break;
+        }
+        break;
+    }
+
     if (auto typed_lit = artic::isa<const TypedLiteral*>(peeked_value)) {
         if (typed_lit->value.is_integer())
            return typed_lit->value.as_integer();
