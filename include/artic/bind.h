@@ -8,6 +8,7 @@
 
 #include "artic/symbol.h"
 #include "artic/ast.h"
+#include "artic/core.h"
 #include "artic/log.h"
 
 namespace artic {
@@ -15,12 +16,13 @@ namespace artic {
 /// Binds identifiers to the nodes of the AST.
 class NameBinder : public Logger {
 public:
-    NameBinder(Log& log, Arena& arena)
+    NameBinder(Log& log, Arena& arena, CoreDeclarations& core_declarations)
         : Logger(log)
         , cur_fn(nullptr)
         , cur_loop(nullptr)
         , cur_mod(nullptr)
         , arena_(arena)
+        , core_declarations(core_declarations)
     {
         push_scope(true);
     }
@@ -37,6 +39,7 @@ public:
     ast::LoopExpr* cur_loop;
     ast::ModDecl*  cur_mod;
     Arena& arena_;
+    CoreDeclarations& core_declarations;
 
     void bind_head(ast::Decl&);
     void bind(ast::Node&);

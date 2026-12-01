@@ -5,6 +5,7 @@
 #include <optional>
 
 #include "artic/ast.h"
+#include "artic/core.h"
 #include "artic/tir/type.h"
 #include "artic/tir/builder.h"
 #include "artic/tir/passes.h"
@@ -18,10 +19,11 @@ using namespace tir;
 /// Utility class to perform bidirectional type checking.
 class TypeChecker : public Logger {
 public:
-    TypeChecker(Log& log)
-        : Logger(log)
+    TypeChecker(Log& log, CoreDeclarations& core_declarations)
+        : Logger(log), core_declarations(core_declarations)
     {}
 
+    CoreDeclarations& core_declarations;
     std::unique_ptr<Root> root;
     Arena& arena() { return *root->arena; }
 

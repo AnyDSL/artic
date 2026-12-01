@@ -1969,12 +1969,13 @@ std::tuple<Ptr<ast::ModDecl>, std::unique_ptr<Root>, bool> compile(
 
     program->set_super();
 
-    NameBinder name_binder(log, arena);
+    CoreDeclarations core_declarations;
+    NameBinder name_binder(log, arena, core_declarations);
     name_binder.warns_as_errors = warns_as_errors;
     if (enable_all_warns)
         name_binder.warn_on_shadowing = true;
 
-    TypeChecker type_checker(log);
+    TypeChecker type_checker(log, core_declarations);
     type_checker.warns_as_errors = warns_as_errors;
 
     if (!name_binder.run(*program))

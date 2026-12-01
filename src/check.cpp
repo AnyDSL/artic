@@ -2910,16 +2910,26 @@ const tir::Var* BinaryExpr::infer(TypeChecker& checker, ExprBuilder& expr_builde
     if (!left_type)
         left_type  = checker.deref(expr_builder, left)->type();
 
-    if (left_type != right_type) {
-        checker.error(loc, "no operation '{}' implemented between {} and {}", tag_to_string(tag), *left_type, *right_type);
-    }
-
     if (tag != Eq) {
+        bool requires_overloaded_impl = false;
         const TypeVar* prim_type = left_type;
         if (auto elem_type = is_simd_type(prim_type))
             prim_type = elem_type;
         if (!match_type_var<artic::PrimType>(expr_builder.scope, prim_type)) {
-            checker.type_expected(left->loc, left_type, "primitive or simd");
+            requires_overloaded_impl = true;
+            // checker.type_expected(left->loc, left_type, "primitive or simd");
+            // return b.error_value();
+        }
+        if (requires_overloaded_impl) {
+            if (tag == Tag::Mul && checker.core_declarations.mul_trait) {
+                auto sig_ctor = checker.infer_mod_decl(**checker.core_declarations.mul_trait)->as<CtorVar>();
+                auto sig = expr_builder.sig_app(sig_ctor, Array<const Var*> { left_type, right_type });
+
+                // UnifyState us(expr_builder);
+                // find_valid_impl(sig, us, )
+                assert(false && "woah");
+            }
+            checker.error(loc, "no operation '{}' implemented between {} and {}", tag_to_string(tag), *left_type, *right_type);
             return b.error_value();
         }
         switch (remove_eq(tag)) {

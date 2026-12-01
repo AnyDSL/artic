@@ -565,9 +565,30 @@ void SignaturesList::bind(NameBinder& binder) {
     }
 }
 
+bool fqn_match(const ModDecl* super, std::string_view name, Array<std::string> path) {
+    ArrayRef<std::string> path_ref = path;
+    if (path_ref.back() != name)
+        return false;
+    path_ref = path_ref.skip_back();
+
+    while (!path_ref.empty()) {
+        if (super->id.name == "")
+            return false;
+        if (path_ref.back() != super->id.name)
+            return false;
+        super = super->super;
+        path_ref = path_ref.skip_back();
+    }
+
+    return super->id.name == "";
+}
+
 void ModDecl::bind_head(NameBinder& binder) {
     if (id.name != "")
         binder.insert_symbol(*this);
+
+    if (fqn_match(binder.cur_mod, id.name, { "core", "ops", "Mul"}))
+        binder.core_declarations.mul_trait = this;
 }
 
 void ModDecl::bind(NameBinder& binder) {
