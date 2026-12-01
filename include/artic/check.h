@@ -72,6 +72,7 @@ public:
 
     const tir::Key* infer_key(ast::NamedDecl&);
     const tir::Key* infer_key(const ast::Identifier&);
+    const tir::Key* infer_key(const std::string&);
 
     const tir::ValueVar* infer_expr(ExprBuilder&, ast::Expr& ast);
     const tir::ValueVar* check_expr(ExprBuilder&, ast::Expr&, const TypeVar*);

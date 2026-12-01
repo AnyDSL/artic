@@ -1,0 +1,24 @@
+mod core {
+    mod ops {
+        sig Mul[L, R] {
+            type Output;
+            fn mul(L, R) -> Output;
+        }
+    }
+}
+
+struct Vec2f {
+    x: f32,
+    y: f32
+}
+
+// improper definition (implements with i32 as the RHS)
+mod Vec2f_scalar_mul : impl core::ops::Mul[Vec2f, i32] {
+    type Output = super::Vec2f;
+    fn mul(v: super::Vec2f, s: i32) -> super::Vec2f = super::Vec2f {
+        x = v.x * s,
+        y = v.y * s,
+    };
+}
+
+fn foo(v: Vec2f, s: f32) = v * s;

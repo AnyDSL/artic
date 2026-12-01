@@ -1052,6 +1052,7 @@ struct UnaryExpr : public Expr {
     };
     Tag tag;
     Ptr<Expr> arg;
+    std::shared_ptr<SymbolTable> symbol_table;
 
     UnaryExpr(const Loc& loc, Tag tag, Ptr<Expr>&& arg)
         : Expr(loc), tag(tag), arg(std::move(arg))
@@ -1096,6 +1097,7 @@ struct BinaryExpr : public Expr {
     Tag tag;
     Ptr<Expr> left;
     Ptr<Expr> right;
+    std::shared_ptr<SymbolTable> symbol_table;
 
     BinaryExpr(
         const Loc& loc,

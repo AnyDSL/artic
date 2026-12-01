@@ -60,7 +60,7 @@ namespace ast {
 // Path ----------------------------------------------------------------------------
 
 void Path::bind(NameBinder& binder) {
-    symbol_table = binder.scopes_.back();
+    symbol_table = binder.current_scope();
     if (elems.front().is_super()) {
         auto mod = binder.cur_mod;
         if (!mod->super)
@@ -249,10 +249,12 @@ void CallExpr::bind(NameBinder& binder) {
 }
 
 void UnaryExpr::bind(NameBinder& binder) {
+    symbol_table = binder.current_scope();
     binder.bind(*arg);
 }
 
 void BinaryExpr::bind(NameBinder& binder) {
+    symbol_table = binder.current_scope();
     binder.bind(*left);
     binder.bind(*right);
 }

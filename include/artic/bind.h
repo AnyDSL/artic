@@ -99,7 +99,6 @@ private:
     std::vector<std::shared_ptr<SymbolTable>> scopes_;
 
     friend struct ast::ModDecl;
-    friend struct ast::Path;
 };
 
 } // namespace artic

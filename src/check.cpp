@@ -934,7 +934,11 @@ const tir::Key* TypeChecker::infer_key(ast::NamedDecl& decl) {
 
 const tir::Key* TypeChecker::infer_key(const ast::Identifier& id) {
     assert(id.name.size() > 0);
-    return root_builder->unsafe().decl_key(id.name);
+    return infer_key(id.name);
+}
+
+const tir::Key* TypeChecker::infer_key(const std::string& id) {
+    return root_builder->unsafe().decl_key(id);
 }
 
 const tir::Var* TypeChecker::infer_mod_decl(ast::Decl& node) {
@@ -2924,10 +2928,18 @@ const tir::Var* BinaryExpr::infer(TypeChecker& checker, ExprBuilder& expr_builde
             if (tag == Tag::Mul && checker.core_declarations.mul_trait) {
                 auto sig_ctor = checker.infer_mod_decl(**checker.core_declarations.mul_trait)->as<CtorVar>();
                 auto sig = expr_builder.sig_app(sig_ctor, Array<const Var*> { left_type, right_type });
-
-                // UnifyState us(expr_builder);
-                // find_valid_impl(sig, us, )
-                assert(false && "woah");
+                if (sig) {
+                    UnifyState us(expr_builder);
+                    auto impl = find_valid_impl(sig, us, symbol_table);
+                    if (!impl) {
+                        checker.note(loc, "the '{}' operator can be overloaded through an implementation of core::ops::Mul, but none was available here.", tag_to_string(tag));
+                    } else {
+                        auto fn = expr_builder.mod_value_access(impl, checker.infer_key("mul"));
+                        return expr_builder.call(fn, expr_builder.tuple( Array<const ValueVar*> { left->value, right->value }));
+                    }
+                } else {
+                    checker.note(loc, "the '{}' operator can be overloaded through an implementation of core::ops::Mul, but that signature was missing from sources.", tag_to_string(tag));
+                }
             }
             checker.error(loc, "no operation '{}' implemented between {} and {}", tag_to_string(tag), *left_type, *right_type);
             return b.error_value();
