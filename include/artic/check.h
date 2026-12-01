@@ -130,6 +130,8 @@ public:
     const Var* maybe_polymorphic(LetRecBuilder&, bool, const ast::Identifier&, std::unique_ptr<PolyParamsInfer>&, NodeKind, const std::function<const Var*(LetRecBuilder&, const Var*&, const std::function<void(const Var*)>&)>&);
     //Array<const Var*> duplicate_params(Builder&, const ArrayRef<const Var*>&);
 
+    const ModVar* find_valid_impl(const Loc& loc, const SigVar*, UnifyState&, std::shared_ptr<SymbolTable>);
+
     template <typename CheckFn, typename Fields>
     bool check_fields(
         const Loc&, LetRecBuilder&, const StructType*, const TypeVar*,

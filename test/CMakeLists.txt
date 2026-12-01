@@ -165,6 +165,7 @@ add_failure_test(NAME failure_tuple_like2    COMMAND artic ${CMAKE_CURRENT_SOURC
 add_failure_test(NAME failure_op_overload1   COMMAND artic ${CMAKE_CURRENT_SOURCE_DIR}/failure/op_overload1.art)
 add_failure_test(NAME failure_op_overload2   COMMAND artic ${CMAKE_CURRENT_SOURCE_DIR}/failure/op_overload2.art)
 add_failure_test(NAME failure_op_overload3   COMMAND artic ${CMAKE_CURRENT_SOURCE_DIR}/failure/op_overload3.art)
+add_failure_test(NAME failure_op_overload4   COMMAND artic ${CMAKE_CURRENT_SOURCE_DIR}/failure/op_overload4.art)
 add_failure_test(NAME failure_proj           COMMAND artic ${CMAKE_CURRENT_SOURCE_DIR}/failure/proj.art)
 add_failure_test(NAME failure_enums1         COMMAND artic ${CMAKE_CURRENT_SOURCE_DIR}/failure/enums1.art)
 add_failure_test(NAME failure_enums2         COMMAND artic ${CMAKE_CURRENT_SOURCE_DIR}/failure/enums2.art)

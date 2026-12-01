@@ -1461,6 +1461,44 @@ size_t TypeChecker::resolve_integer_constant(const Scope& scope, const Loc& loc,
     return 0;
 }
 
+const ModVar* TypeChecker::find_valid_impl(const Loc& loc, const SigVar* required_sig, UnifyState& us, std::shared_ptr<SymbolTable> table) {
+    while (table) {
+        std::vector<std::tuple<const ast::ModDecl*, const SigVar*>> candidates;
+
+        for (auto [_, symbol] : table->symbols) {
+            if (auto mod_decl = symbol.decl->isa<ast::ModDecl>()) {
+                if (mod_decl->is_sig)
+                    continue;
+                // TODO: deal with polymorphic modules
+                if (mod_decl->poly_params)
+                    continue;
+
+                for (auto [impl, sig] : mod_decl->implemented_signatures) {
+                    if (!impl)
+                        continue;
+                    auto dup = us.clone();
+                    bool can_unify = unify_signatures(sig, required_sig, &*dup);
+                    if (can_unify) {
+                        candidates.push_back({mod_decl, sig});
+                    }
+                }
+            }
+        }
+
+        if (candidates.size() == 1) {
+            auto [mod_decl, sig] = candidates[0];
+            bool ok = unify_signatures(sig, required_sig, &us);
+            assert(ok && "we unified this before, why doesn't it work now ?");
+            return mod_decl->mod_var;
+        } else if (candidates.size() > 1) {
+            error(loc, "Too many candidates for signature {}", *required_sig);
+        }
+
+        table = table->parent;
+    }
+    return nullptr;
+}
+
 namespace ast {
 
 /*const tir::Var* Node::check(TypeChecker& checker, const artic::TypeVar* expected) {
@@ -1674,34 +1712,6 @@ bool check_mod_implements_sig(TypeChecker& checker, Builder& builder, const Loc&
     return true;
 }
 
-const ModVar* find_valid_impl(const SigVar* required_sig, UnifyState& us, std::shared_ptr<SymbolTable> table) {
-    while (table) {
-        for (auto [_, symbol] : table->symbols) {
-            if (auto mod_decl = symbol.decl->isa<ast::ModDecl>()) {
-                if (mod_decl->is_sig)
-                    continue;
-                // TODO: deal with polymorphic modules
-                if (mod_decl->poly_params)
-                    continue;
-
-                for (auto [impl, sig] : mod_decl->implemented_signatures) {
-                    if (!impl)
-                        continue;
-                    auto dup = us.clone();
-                    bool can_unify = unify_signatures(sig, required_sig, &*dup);
-                    if (can_unify) {
-                        bool ok = unify_signatures(sig, required_sig, &us);
-                        assert(ok);
-                        return mod_decl->mod_var;
-                    }
-                }
-            }
-        }
-        table = table->parent;
-    }
-    return nullptr;
-}
-
 std::optional<Path::Elem::Inferred> Path::Elem::infer_poly_args(TypeChecker& checker, tir::Builder& b, size_t path_idx, const Path& path, const Inferred& inferred, std::optional<FnCallInferenceContext> infer_fn_call) const {
     // if this is a use and we're not providing args, bail on inference
     if (path.is_use_path_ && args.size() == 0) {
@@ -1836,7 +1846,7 @@ std::optional<Path::Elem::Inferred> Path::Elem::infer_poly_args(TypeChecker& che
                             if (mod_var->is_impl_param) {
                                 assert(path.symbol_table);
                                 auto required_sig = mod_var->signature();
-                                auto impl = find_valid_impl(required_sig, us, path.symbol_table);
+                                auto impl = checker.find_valid_impl(loc, required_sig, us, path.symbol_table);
                                 if (impl) {
                                     bool ok = frame->unified[i]->constrain(impl, us);
                                     assert(ok);
@@ -2939,7 +2949,7 @@ const tir::Var* BinaryExpr::infer(TypeChecker& checker, ExprBuilder& expr_builde
                 auto sig = expr_builder.sig_app(sig_ctor, Array<const Var*> { left_type, right_type });
                 if (sig) {
                     UnifyState us(expr_builder);
-                    auto impl = find_valid_impl(sig, us, symbol_table);
+                    auto impl = checker.find_valid_impl(loc, sig, us, symbol_table);
                     if (!impl) {
                         checker.note(loc, "the '{}' operator can be overloaded through an implementation of core::ops::Mul, but none was available here.", tag_to_string(tag));
                     } else {
