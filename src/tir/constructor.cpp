@@ -185,7 +185,7 @@ bool check_app(UnifyState& us, const Scope& scope, const SigVar* applicand_sig, 
                 us.super.push_back(std::make_unique<UnifyFrame>(us.builder, ctor));
                 auto& uf = *us.super.back();
                 for (size_t i = 0; i < ctor->params.size(); i++) {
-                    uf.unified[i]->constrain(args[i]);
+                    uf.unified[i]->constrain(args[i], us);
                 }
 
                 //std::tie(next_applicand, *next_scope) = ctor->peek_body();

@@ -42,23 +42,23 @@ bool unify_vars(const Var* a, const Var* b, UnifyState* us) {
     if (a_var == b_var)
         return true;
 
-    if (us) {
-        if (auto unify_a = is_unifiable_variable<UnifyVarDefault>(a, us->sub)) {
-            if (unify_a->result)
-                if (unify_vars(unify_a->result, b, us))
-                    return true;
-        }
-        if (auto unify_b = is_unifiable_variable<UnifyVarDefault>(b, us->super)) {
-            if (unify_b->result)
-                if (unify_vars(a, unify_b->result, us))
-                    return true;
-        }
-    }
+    // if (us) {
+    //     if (auto unify_a = is_unifiable_variable<UnifyVarDefault>(a, us->sub)) {
+    //         if (unify_a->result)
+    //             if (unify_vars(unify_a->result, b, us))
+    //                 return true;
+    //     }
+    //     if (auto unify_b = is_unifiable_variable<UnifyVarDefault>(b, us->super)) {
+    //         if (unify_b->result)
+    //             if (unify_vars(a, unify_b->result, us))
+    //                 return true;
+    //     }
+    // }
 
     return false;
 }
 
-UnifyVarDefault::UnifyVarDefault(NodeKind kind) : UnifyVar(kind) {
+/*UnifyVarDefault::UnifyVarDefault(NodeKind kind) : UnifyVar(kind) {
 
 }
 
@@ -77,6 +77,57 @@ const Var* UnifyVarDefault::resolve() const {
 
 std::unique_ptr<UnifyVar> UnifyVarDefault::clone(Builder&) {
     auto uvar = std::make_unique<UnifyVarDefault>(this->kind);
+    uvar->result = result;
+    return uvar;
+}*/
+
+UnifyModVar::UnifyModVar(Builder& builder, const SigVar* sig) : UnifyVar(NodeKind::Module), signature(sig) {
+
+}
+
+bool UnifyModVar::constrain(const Var* var, UnifyState& us) {
+    if (result) {
+        if (!unify_vars(result, var, &us))
+            return false;
+    }
+    auto mod_var = var->as<ModVar>();
+    //bool constraints_ok = true;
+    // UnifyState other_us(us.builder);
+    result = mod_var;
+    bool constraints_ok = enter_incomplete_signatures(false, false, *mod_var->signature()->binder, mod_var->signature(), us, [&](const Scope& scope, const SigVar* inner_sig, UnifyState& us2) -> bool {
+        if (auto mod_sig = match_sig_var<ModSignature>(scope, inner_sig)) {
+            for (auto& constraint : constraints) {
+                auto [key, var] = constraint;
+                auto member = mod_sig->lookup(key);
+                if (!member)
+                    return false;
+                if (auto type_sig = match_sig_var<TypeSignature>(*member->binder, member)) {
+                    auto type_var = var->isa<TypeVar>();
+                    if (!type_var)
+                        return false;
+                    if (!type_sig->type)
+                        return true;
+                    if (unify_types(type_sig->type,type_var, &us2))
+                        return true;
+                    return false;
+                } else {
+                    assert(false && "TODO");
+                    return false;
+                }
+            }
+            return true;
+        }
+        return false;
+    });
+    return constraints_ok;
+}
+
+const ModVar* UnifyModVar::resolve() const {
+    return result;
+}
+
+std::unique_ptr<UnifyVar> UnifyModVar::clone(Builder& builder) {
+    auto uvar = std::make_unique<UnifyModVar>(builder, signature);
     uvar->result = result;
     return uvar;
 }
@@ -136,7 +187,7 @@ UnifyTypeVar::UnifyTypeVar(Builder& builder) : UnifyVar(NodeKind::Type) {
     };
 }
 
-bool UnifyTypeVar::constrain(const Var* var) {
+bool UnifyTypeVar::constrain(const Var* var, UnifyState& us) {
     auto type_var = var->as<TypeVar>();
     return constrain_with_variance(type_var, TypeVariance::Invariant);
 }
@@ -185,37 +236,49 @@ std::unique_ptr<UnifyVar> UnifyTypeVar::clone(Builder& builder) {
 std::unique_ptr<UnifyVar> create_unifier(Builder& builder, NodeKind kind) {
     switch (kind) {
         case NodeKind::Type: return std::make_unique<UnifyTypeVar>(builder);
-        default: return std::make_unique<UnifyVarDefault>(kind);
+        case NodeKind::Module: return std::make_unique<UnifyModVar>(builder, nullptr);
+        default: assert(false);
+        //default: return std::make_unique<UnifyVarDefault>(kind);
     }
 }
 
 std::unique_ptr<UnifyVar> create_unifier(Builder& builder, const Var* var) {
     switch (var->kind()) {
+        case NodeKind::Module: return std::make_unique<UnifyModVar>(builder, var->as<ModVar>()->signature());
         default: return create_unifier(builder, var->kind());
     }
 }
 
-UnifyFrame::UnifyFrame(Builder& builder, const Constructor* ctor) : ctor(ctor), unified(Array<std::unique_ptr<UnifyVar>>(ctor->params.size())) {
+UnifyFrame::UnifyFrame(Builder& builder, const Constructor* ctor) : ctor(ctor), ctor_sig(nullptr), unified(Array<std::unique_ptr<UnifyVar>>(ctor->params.size())) {
     for (size_t i = 0; i < ctor->params.size(); i++) {
         unified[i] = create_unifier(builder, ctor->params[i]);
     }
 }
 
-UnifyFrame::UnifyFrame(Builder& builder, const CtorSignature* ctor_sig) : ctor(nullptr), unified(Array<std::unique_ptr<UnifyVar>>(ctor_sig->dom.size())) {
+UnifyFrame::UnifyFrame(Builder& builder, const CtorSignature* ctor_sig) : ctor(nullptr), ctor_sig(ctor_sig), unified(Array<std::unique_ptr<UnifyVar>>(ctor_sig->dom.size())) {
     for (size_t i = 0; i < ctor_sig->dom.size(); i++) {
         unified[i] = create_unifier(builder, ctor_sig->dom[i]);
     }
 }
 
-std::tuple<bool, Array<const Var*>> UnifyFrame::resolve(UnifyState& us) {
+std::tuple<bool, Array<const Var*>> UnifyFrame::resolve(const UnifyState& us, bool require_complete) const {
     bool ok = true;
     Array<const Var*> resolved(unified.size());
     for (size_t i = 0; i < unified.size(); i++) {
         resolved[i] = unified[i]->resolve();
-        ok &= (resolved[i] != nullptr);
+        if (require_complete)
+            ok &= (resolved[i] != nullptr);
         // assert(resolved[i] && "unification failed");
     }
     return std::make_tuple<bool, Array<const Var*>>(std::move(ok), std::move(resolved));
+}
+
+std::unique_ptr<UnifyFrame> UnifyFrame::clone(Builder& builder) {
+    auto clone = ctor ? std::make_unique<UnifyFrame>(builder, ctor) : std::make_unique<UnifyFrame>(builder, ctor_sig);
+    for (size_t i = 0; i < unified.size(); i++) {
+        clone->unified[i] = unified[i]->clone(builder);
+    }
+    return clone;
 }
 
 bool unify_types(const TypeVar* t, const TypeVar* other, UnifyState* us) {
@@ -314,7 +377,7 @@ bool unify_types(const TypeVar* t, const TypeVar* other, UnifyState* us) {
             return true;
 
         if (auto mod_access = match_type_var<ModTypeAccess>(*t->binder, t)) {
-            if (auto unify_mod = is_unifiable_variable<UnifyVar>(mod_access->mod, us->sub)) {
+            if (auto unify_mod = is_unifiable_variable<UnifyModVar>(mod_access->mod, us->sub)) {
                 if (unify_mod->resolve()) {
                     auto mod = unify_mod->resolve()->as<ModVar>();
                     const Scope& scope = *mod->binder;
@@ -328,12 +391,29 @@ bool unify_types(const TypeVar* t, const TypeVar* other, UnifyState* us) {
                             // return sig_type->type;
                         }
                     }
+                } else {
+                    if (unify_mod->constrain_member(mod_access->key, other))
+                        return true;
                 }
+
+                // if (unify_mod->signature) {
+                //     if (enter_incomplete_signatures(true, *unify_mod->signature->binder, unify_mod->signature, *us, [&](const Scope& scope, const SigVar* inner_sig) -> bool {
+                //         //if (auto sig_mod = match_sig_var<ModSignature>(scope, inner_sig)) {
+                //         auto [found, scope2] = lookup_module_member(scope, inner_sig, mod_access->key);
+                //         if (!found)
+                //             return false;
+                //         if (unify_types())
+                //         //}
+                //         return false;
+                //     })) {
+                //         return true;
+                //     }
+                // }
             }
         }
 
         if (auto other_mod_access = match_type_var<ModTypeAccess>(*other->binder, other)) {
-            if (auto unify_mod = is_unifiable_variable<UnifyVar>(other_mod_access->mod, us->super)) {
+            if (auto unify_mod = is_unifiable_variable<UnifyModVar>(other_mod_access->mod, us->super)) {
                 if (unify_mod->resolve()) {
                     auto mod = unify_mod->resolve()->as<ModVar>();
                     const Scope& scope = *mod->binder;
@@ -347,6 +427,9 @@ bool unify_types(const TypeVar* t, const TypeVar* other, UnifyState* us) {
                             // return sig_type->type;
                         }
                     }
+                } else {
+                    if (unify_mod->constrain_member(other_mod_access->key, other))
+                        return true;
                 }
             }
         }
@@ -458,7 +541,7 @@ bool unify_signatures(const SigVar* s, const SigVar* other, UnifyState* us) {
                 us->super.pop_back();
                 return false;
             }
-            auto [ok, resolved] = frame.resolve(*us);
+            auto [ok, resolved] = frame.resolve(*us, false);
             us->super.pop_back();
             // other = b.sig_app(incomplete->ctor, resolved);
             if (ok)
@@ -477,7 +560,7 @@ bool unify_signatures(const SigVar* s, const SigVar* other, UnifyState* us) {
                 us->sub.pop_back();
                 return false;
             }
-            auto [ok, resolved] = frame.resolve(*us);
+            auto [ok, resolved] = frame.resolve(*us, false);
             us->sub.pop_back();
             // other = b.sig_app(incomplete->ctor, resolved);
             if (ok)
@@ -514,11 +597,11 @@ bool unify_modules(const ModVar* s, const ModVar* other, UnifyState* us) {
         bool has_unified = false;
         if (auto unify_t = is_unifiable_variable<UnifyVar>(s, us->sub)) {
             has_unified |= true;
-            unification_ok &= unify_t->constrain(other);
+            unification_ok &= unify_t->constrain(other, *us);
         }
         if (auto unify_other = is_unifiable_variable<UnifyVar>(other, us->super)) {
             has_unified |= true;
-            unification_ok &= unify_other->constrain(s);
+            unification_ok &= unify_other->constrain(s, *us);
         }
         if (has_unified && unification_ok)
             return true;
@@ -527,7 +610,16 @@ bool unify_modules(const ModVar* s, const ModVar* other, UnifyState* us) {
     return false;
 }
 
-bool enter_incomplete_signatures(bool sub_super, const Scope& scope, const SigVar* var, UnifyState& us, std::function<bool(const Scope&, const SigVar*)> f) {
+std::unique_ptr<UnifyState> UnifyState::clone() {
+    auto clone = std::make_unique<UnifyState>(builder);
+    for (auto& frame : sub)
+        clone->sub.push_back(frame->clone(builder));
+    for (auto& frame : super)
+        clone->super.push_back(frame->clone(builder));
+    return clone;
+}
+
+bool enter_incomplete_signatures(bool sub_super, bool require_complete, const Scope& scope, const SigVar* var, UnifyState& us, std::function<bool(const Scope&, const SigVar*, UnifyState&)> f) {
     auto& stack = sub_super ? us.super : us.sub;
     if (auto incomplete = match_sig_var<IncompleteSignature>(*var->binder, var)) {
         auto ctor = match_ctor_var<SignatureConstructor>(*incomplete->ctor->binder, incomplete->ctor);
@@ -536,15 +628,15 @@ bool enter_incomplete_signatures(bool sub_super, const Scope& scope, const SigVa
         auto body_sig = body->as<SigVar>();
         stack.push_back(std::make_unique<UnifyFrame>(us.builder, ctor));
         auto& frame = *stack.back();
-        if (!enter_incomplete_signatures(sub_super, body_s, body_sig, us, f)) {
+        if (!enter_incomplete_signatures(sub_super, require_complete, body_s, body_sig, us, f)) {
             stack.pop_back();
             return false;
         }
-        auto [ok, _] = frame.resolve(us);
+        auto [ok, _] = frame.resolve(us, require_complete);
         stack.pop_back();
         return ok;
     } else {
-        return f(scope, var);
+        return f(scope, var, us);
     }
 }
 

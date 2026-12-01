@@ -28,6 +28,8 @@ add_test(NAME simple_impl_mod1   COMMAND artic --print-ast ${CMAKE_CURRENT_SOURC
 add_test(NAME simple_impl_mod2   COMMAND artic --print-ast ${CMAKE_CURRENT_SOURCE_DIR}/simple/impl_mod2.art)
 add_test(NAME simple_impl_mod3   COMMAND artic --print-ast ${CMAKE_CURRENT_SOURCE_DIR}/simple/impl_mod3.art)
 add_test(NAME simple_impl_mod4   COMMAND artic --print-ast ${CMAKE_CURRENT_SOURCE_DIR}/simple/impl_mod4.art)
+add_test(NAME simple_impl_mod5   COMMAND artic --print-ast ${CMAKE_CURRENT_SOURCE_DIR}/simple/impl_mod5.art)
+add_test(NAME simple_impl_mod6   COMMAND artic --print-ast ${CMAKE_CURRENT_SOURCE_DIR}/simple/impl_mod6.art)
 add_test(NAME simple_while       COMMAND artic --print-ast ${CMAKE_CURRENT_SOURCE_DIR}/simple/while.art)
 add_test(NAME simple_while_let   COMMAND artic --print-ast ${CMAKE_CURRENT_SOURCE_DIR}/simple/while_let.art)
 add_test(NAME simple_for         COMMAND artic --print-ast ${CMAKE_CURRENT_SOURCE_DIR}/simple/for.art)

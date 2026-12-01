@@ -1,0 +1,15 @@
+sig S {
+    type T;
+    fn get() -> T;
+}
+
+mod M : impl S {
+    type T = i32;
+    fn get() = 67;
+}
+
+fn foo[impl mod M: S]() -> M::T = M::get();
+
+#[export]
+// same as impl_mod1 but now we're constraining on the return type...
+fn bar() -> i32 = foo();

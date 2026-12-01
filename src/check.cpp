@@ -1646,7 +1646,7 @@ bool check_mod_implements_sig(TypeChecker& checker, Builder& builder, const Loc&
     // const ModSignature* ms = match_sig_var<ModSignature>(builder.scope, mod->signature());
     // assert(ms);
 
-    bool unification_success = enter_incomplete_signatures(true, *super_sig->binder, super_sig, us, [&](const Scope& scope, const SigVar* inner_must_implement_sig) -> bool {
+    bool unification_success = enter_incomplete_signatures(true, true, *super_sig->binder, super_sig, us, [&](const Scope& scope, const SigVar* inner_must_implement_sig, UnifyState& us2) -> bool {
         const ModSignature* must_implement_mod_sig = match_sig_var<ModSignature>(scope, inner_must_implement_sig);
         for (auto [key, super_elem] : must_implement_mod_sig->elems) {
             const SigVar* sig = contents.contains(key) ? contents.find(key)->second : nullptr;
@@ -1656,7 +1656,7 @@ bool check_mod_implements_sig(TypeChecker& checker, Builder& builder, const Loc&
                 return false;
             }
             // and we must fit their types
-            if (!unify_signatures(sig, super_elem, &us)) {
+            if (!unify_signatures(sig, super_elem, &us2)) {
                 if (failure_as_error)
                     checker.error("member '{}' does not conform to signature '{}' requirements", key->name, *super_sig);
                 return false;
@@ -1687,7 +1687,11 @@ const ModVar* find_valid_impl(const SigVar* required_sig, UnifyState& us, std::s
                 for (auto [impl, sig] : mod_decl->implemented_signatures) {
                     if (!impl)
                         continue;
-                    if (unify_signatures(sig, required_sig, &us)) {
+                    auto dup = us.clone();
+                    bool can_unify = unify_signatures(sig, required_sig, &*dup);
+                    if (can_unify) {
+                        bool ok = unify_signatures(sig, required_sig, &us);
+                        assert(ok);
                         return mod_decl->mod_var;
                     }
                 }
@@ -1758,8 +1762,12 @@ std::optional<Path::Elem::Inferred> Path::Elem::infer_poly_args(TypeChecker& che
                 }
             }
 
-            if (poly_args[i] && frame)
-                frame->unified[i]->constrain(poly_args[i]);
+            if (poly_args[i] && frame) {
+                bool ok = frame->unified[i]->constrain(poly_args[i], us);
+                if (!ok) {
+                    assert(false);
+                }
+            }
         }
 
         total_args += count;
@@ -1830,7 +1838,8 @@ std::optional<Path::Elem::Inferred> Path::Elem::infer_poly_args(TypeChecker& che
                                 auto required_sig = mod_var->signature();
                                 auto impl = find_valid_impl(required_sig, us, path.symbol_table);
                                 if (impl) {
-                                    frame->unified[i]->constrain(impl);
+                                    bool ok = frame->unified[i]->constrain(impl, us);
+                                    assert(ok);
                                 }
                             }
                         }
@@ -1838,7 +1847,7 @@ std::optional<Path::Elem::Inferred> Path::Elem::infer_poly_args(TypeChecker& che
                 }
             }
 
-            auto [ok, resolved] = frame->resolve(us);
+            auto [ok, resolved] = frame->resolve(us, true);
             if (!ok) {
                 for (size_t i = 0, n = resolved.size(); i < n; ++i) {
                     if (!resolved[i]) {

@@ -9,7 +9,7 @@ namespace artic::tir {
 
 struct UnifyVar : public artic::Cast<UnifyVar> {
     UnifyVar(NodeKind kind) : kind(kind) {}
-    virtual bool constrain(const Var*) = 0;
+    virtual bool constrain(const Var*, UnifyState& us) = 0;
     virtual const Var* resolve() const = 0;
 
     virtual std::unique_ptr<UnifyVar> clone(Builder&) = 0;
@@ -18,7 +18,7 @@ struct UnifyVar : public artic::Cast<UnifyVar> {
     NodeKind kind;
 };
 
-struct UnifyVarDefault : public UnifyVar {
+/*struct UnifyVarDefault : public UnifyVar {
     UnifyVarDefault(NodeKind);
 
     bool constrain(const Var*) override;
@@ -27,26 +27,31 @@ struct UnifyVarDefault : public UnifyVar {
     std::unique_ptr<UnifyVar> clone(Builder&) override;
 
     const Var* result = nullptr;
-};
+};*/
 
-/*struct UnifyVarImplSignature : public UnifyVar {
-    UnifyVarImplSignature(const Scope& scope, const SigVar* sig, std::shared_ptr<SymbolTable> table);
-    const Scope& scope;
-    const SigVar* sig;
-    std::shared_ptr<SymbolTable> table;
+struct UnifyModVar : public UnifyVar {
+    UnifyModVar(Builder&, const SigVar* sig);
 
-    bool constrain(const Var*) override;
-    const ModVar* resolve(UnifyState&) override;
+    bool constrain(const Var*, UnifyState& us) override;
+    bool constrain_member(const Key* key, const Var* var) {
+        constraints.push_back({key, var});
+        return true;
+    }
+    const ModVar* resolve() const override;
 
     std::unique_ptr<UnifyVar> clone(Builder&) override;
 
+    using Constraint = std::tuple<const Key*, const Var*>;
+    std::vector<Constraint> constraints;
+
+    const SigVar* signature = nullptr;
     const ModVar* result = nullptr;
-};*/
+};
 
 struct UnifyTypeVar : public UnifyVar {
     UnifyTypeVar(Builder&);
 
-    bool constrain(const Var*) override;
+    bool constrain(const Var*, UnifyState& us) override;
     bool constrain_with_variance(const TypeVar*, TypeVariance);
 
     std::unique_ptr<UnifyVar> clone(Builder&) override;
@@ -62,9 +67,11 @@ struct UnifyFrame {
     UnifyFrame(Builder&, const Constructor*);
     UnifyFrame(Builder&, const CtorSignature*);
 
-    std::tuple<bool, Array<const Var*>> resolve(UnifyState&);
+    std::tuple<bool, Array<const Var*>> resolve(const UnifyState&, bool) const;
+    std::unique_ptr<UnifyFrame> clone(Builder&);
 
     const Constructor* ctor;
+    const CtorSignature* ctor_sig;
     Array<std::unique_ptr<UnifyVar>> unified;
 };
 
@@ -86,6 +93,7 @@ public:
     UnifyState flipped() const {
         return UnifyState(builder, super, sub);
     }
+    std::unique_ptr<UnifyState> clone();
 private:
     UnifyState(Builder& builder, std::vector<std::unique_ptr<UnifyFrame>>& sub, std::vector<std::unique_ptr<UnifyFrame>>& super) : builder(builder), sub(sub), super(super) {}
 };
@@ -94,7 +102,7 @@ const TypeVar* join_types(Builder&, const TypeVar*, const TypeVar*);
 
 // bool unify_signatures(Builder&, const SigVar*, const SigVar*&);
 bool can_unify_signatures(Builder&, const SigVar*, const SigVar*);
-bool enter_incomplete_signatures(bool, const Scope&, const SigVar*, UnifyState&, std::function<bool(const Scope&, const SigVar*)>);
+bool enter_incomplete_signatures(bool, bool, const Scope&, const SigVar*, UnifyState&, std::function<bool(const Scope&, const SigVar*, UnifyState&)>);
 
 bool unify_types(const TypeVar* t, const TypeVar* other, UnifyState* us);
 bool unify_modules(const ModVar* t, const ModVar* other, UnifyState* us);
