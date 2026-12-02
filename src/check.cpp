@@ -2845,13 +2845,41 @@ const tir::Var* UnaryExpr::infer(TypeChecker& checker, ExprBuilder& expr_builder
             checker.error(loc, "cannot dereference non-pointer type '{}'", *arg_type);
         return b.error_value();
     }
+    bool requires_overloaded_impl = false;
     const TypeVar* prim_type = arg_type;
     if (auto elem_type = is_simd_type(arg_type))
         prim_type = elem_type;
     if (!match_type_var<artic::PrimType>(expr_builder.scope, prim_type)) {
-        checker.type_expected(arg->loc, arg_type, "primitive or simd");
+        requires_overloaded_impl = true;
+        // checker.type_expected(arg->loc, arg_type, "primitive or simd");
+        // return b.error_value();
+    }
+    if (requires_overloaded_impl) {
+#define BUILD_OVERLOAD(op_tag, op_name, op_trait, op) \
+        else if (tag == Tag::op_tag && checker.core_declarations.op_trait) { \
+            auto sig_ctor = checker.infer_mod_decl(**checker.core_declarations.op_trait)->as<CtorVar>(); \
+            auto sig = expr_builder.sig_app(sig_ctor, Array<const Var*> { prim_type }); \
+            if (sig) { \
+                UnifyState us(expr_builder); \
+                auto impl = checker.find_valid_impl(loc, sig, us, symbol_table); \
+                if (!impl) { \
+                    checker.note(loc, "the '{}' operator can be overloaded through an implementation of core::ops::" #op_tag ", but none was available here.", tag_to_string(tag)); \
+                } else { \
+                    auto fn = expr_builder.mod_value_access(impl, checker.infer_key(#op)); \
+                    return expr_builder.call(fn, arg->value ); \
+                } \
+            } else { \
+                checker.note(loc, "the '{}' operator can be overloaded through an implementation of core::ops::" #op_tag ", but that signature was missing from sources.", tag_to_string(tag)); \
+            } \
+        }
+        if (false) {}
+        UNARY_OVERLOADS(BUILD_OVERLOAD)
+#undef BUILD_OVERLOAD
+
+        checker.error(loc, "no operation '{}' implemented for {}", tag_to_string(tag), *prim_type);
         return b.error_value();
     }
+
     switch (tag) {
         case Plus:
         case Minus:
@@ -2898,7 +2926,7 @@ const tir::Var* UnaryExpr::check(TypeChecker& checker, ExprBuilder& expr_builder
             break;
     }
     checker.expect(loc, checker.infer_expr(expr_builder, *this)->type(), expected);
-    return expr_builder.unop(tag, arg->value);
+    return value;
 }
 
 inline bool is_untyped_literal(const Expr& expr) {
@@ -2967,7 +2995,7 @@ const tir::Var* BinaryExpr::infer(TypeChecker& checker, ExprBuilder& expr_builde
             // return b.error_value();
         }
         if (requires_overloaded_impl) {
-#define BUILD_OVERLOAD(op_tag, op_trait, op) \
+#define BUILD_OVERLOAD(op_tag, op_name, op_trait, op) \
             else if (tag == Tag::op_tag && checker.core_declarations.op_trait) { \
                 auto sig_ctor = checker.infer_mod_decl(**checker.core_declarations.op_trait)->as<CtorVar>(); \
                 auto sig = expr_builder.sig_app(sig_ctor, Array<const Var*> { left_type, right_type }); \
@@ -2985,7 +3013,7 @@ const tir::Var* BinaryExpr::infer(TypeChecker& checker, ExprBuilder& expr_builde
                 } \
             }
             if (false) {}
-            OVERLOADS(BUILD_OVERLOAD)
+            BINARY_OVERLOADS(BUILD_OVERLOAD)
 #undef BUILD_OVERLOAD
 
             checker.error(loc, "no operation '{}' implemented between {} and {}", tag_to_string(tag), *left_type, *right_type);

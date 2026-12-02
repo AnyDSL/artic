@@ -7,7 +7,7 @@
 namespace artic {
     struct CoreDeclarations {
 
-#define OVERLOAD_TRAIT(op_tag, op_trait, op) \
+#define OVERLOAD_TRAIT(op_tag, op_name, op_trait, op) \
         std::optional<ast::ModDecl*> op_trait;
         OVERLOADS(OVERLOAD_TRAIT)
 #undef OVERLOAD_TRAIT

@@ -590,8 +590,8 @@ void ModDecl::bind_head(NameBinder& binder) {
     if (id.name != "")
         binder.insert_symbol(*this);
 
-#define MATCH_OVERLOAD(op_tag, op_trait, op) \
-    else if (fqn_match(binder.cur_mod, id.name, { "core", "ops", #op_tag})) \
+#define MATCH_OVERLOAD(op_tag, op_name, op_trait, op) \
+    else if (fqn_match(binder.cur_mod, id.name, { "core", "ops", #op_name})) \
         binder.core_declarations.op_trait = this;
     if (false) {}
     OVERLOADS(MATCH_OVERLOAD)
