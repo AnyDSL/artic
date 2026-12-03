@@ -9,6 +9,8 @@
 #include "artic/tir/inspect.h"
 #include "artic/tir/unify.h"
 
+#include "artic/overloads.h"
+
 namespace artic {
 
 std::unique_ptr<Root> TypeChecker::run(ast::ModDecl& module) {
@@ -1425,26 +1427,47 @@ const TypeVar* TypeChecker::infer_record_type(Builder& b, const TypeVar* type, c
 }
 
 size_t TypeChecker::resolve_integer_constant(const Scope& scope, const Loc& loc, const ValueVar* value, const ast::Node* node, const std::string_view& element) {
-    const Value* peeked_value = resolve_value_var(scope, value);
+    const ValueDef* peeked_value = resolve_value_var(scope, value);
     const GlobalVariable* last_global = nullptr;
     bool mut = false;
-    // while (true) {
-    //     if (auto global = peeked_value->isa<GlobalVariable>()) {
-    //         last_global = global;
-    //         auto ref_t = global->resolve_type(scope());
-    //         if (ref_t->is_mut) {
-    //             mut = true;
-    //             break;
-    //         }
-    //         assert(global->init);
-    //         if (auto def = global->init->isa<ValueDef>())
-    //             peeked_value = def;
-    //         else
-    //             peeked_value = resolve_value_var(scope(), global->init->as<ValueVar>());
-    //         continue;
-    //     }
-    //     break;
-    // }
+
+    //Collect static integers as potential constants.
+    //This allows using such values to be used e.g. as array and vector sizes.
+    while (true) {
+        if (auto global = artic::isa<const GlobalVariable*>(peeked_value)) {
+            last_global = global;
+            auto ref_t = global->resolve_type(scope);
+            if (ref_t->is_mut) {
+                mut = true;
+                break;
+            }
+            if (!global->init) {
+                break;
+            }
+            //Track implicit casts as those can appear if one static is initialized from another.
+            if (auto seq = std::get_if<const Seq*>(&*global->init)) {
+                const ValueVar* valuevar = *std::get_if<const ValueVar*>(&(*seq)->yield);
+                for (auto bind : (*seq)->evaluate) {
+                    if (bind.var == valuevar) {
+                        if (auto cast = artic::isa<const ImplicitCast*>(bind.value)) {
+                            valuevar = cast->src;
+                        } else {
+                            break;
+                        }
+                    }
+                }
+                assert(valuevar);
+                peeked_value = resolve_value_var(scope, valuevar);
+                continue;
+            } else if (auto def = std::get_if<const ValueVar*>(&*global->init)) {
+                peeked_value = resolve_value_var(scope, *def);
+                continue;
+            }
+            break;
+        }
+        break;
+    }
+
     if (auto typed_lit = artic::isa<const TypedLiteral*>(peeked_value)) {
         if (typed_lit->value.is_integer())
            return typed_lit->value.as_integer();
@@ -2822,13 +2845,41 @@ const tir::Var* UnaryExpr::infer(TypeChecker& checker, ExprBuilder& expr_builder
             checker.error(loc, "cannot dereference non-pointer type '{}'", *arg_type);
         return b.error_value();
     }
+    bool requires_overloaded_impl = false;
     const TypeVar* prim_type = arg_type;
     if (auto elem_type = is_simd_type(arg_type))
         prim_type = elem_type;
     if (!match_type_var<artic::PrimType>(expr_builder.scope, prim_type)) {
-        checker.type_expected(arg->loc, arg_type, "primitive or simd");
+        requires_overloaded_impl = true;
+        // checker.type_expected(arg->loc, arg_type, "primitive or simd");
+        // return b.error_value();
+    }
+    if (requires_overloaded_impl) {
+#define BUILD_OVERLOAD(op_tag, op_name, op_trait, op) \
+        else if (tag == Tag::op_tag && checker.core_declarations.op_trait) { \
+            auto sig_ctor = checker.infer_mod_decl(**checker.core_declarations.op_trait)->as<CtorVar>(); \
+            auto sig = expr_builder.sig_app(sig_ctor, Array<const Var*> { prim_type }); \
+            if (sig) { \
+                UnifyState us(expr_builder); \
+                auto impl = checker.find_valid_impl(loc, sig, us, symbol_table); \
+                if (!impl) { \
+                    checker.note(loc, "the '{}' operator can be overloaded through an implementation of core::ops::" #op_tag ", but none was available here.", tag_to_string(tag)); \
+                } else { \
+                    auto fn = expr_builder.mod_value_access(impl, checker.infer_key(#op)); \
+                    return expr_builder.call(fn, arg->value ); \
+                } \
+            } else { \
+                checker.note(loc, "the '{}' operator can be overloaded through an implementation of core::ops::" #op_tag ", but that signature was missing from sources.", tag_to_string(tag)); \
+            } \
+        }
+        if (false) {}
+        UNARY_OVERLOADS(BUILD_OVERLOAD)
+#undef BUILD_OVERLOAD
+
+        checker.error(loc, "no operation '{}' implemented for {}", tag_to_string(tag), *prim_type);
         return b.error_value();
     }
+
     switch (tag) {
         case Plus:
         case Minus:
@@ -2875,7 +2926,7 @@ const tir::Var* UnaryExpr::check(TypeChecker& checker, ExprBuilder& expr_builder
             break;
     }
     checker.expect(loc, checker.infer_expr(expr_builder, *this)->type(), expected);
-    return expr_builder.unop(tag, arg->value);
+    return value;
 }
 
 inline bool is_untyped_literal(const Expr& expr) {
@@ -2944,22 +2995,27 @@ const tir::Var* BinaryExpr::infer(TypeChecker& checker, ExprBuilder& expr_builde
             // return b.error_value();
         }
         if (requires_overloaded_impl) {
-            if (tag == Tag::Mul && checker.core_declarations.mul_trait) {
-                auto sig_ctor = checker.infer_mod_decl(**checker.core_declarations.mul_trait)->as<CtorVar>();
-                auto sig = expr_builder.sig_app(sig_ctor, Array<const Var*> { left_type, right_type });
-                if (sig) {
-                    UnifyState us(expr_builder);
-                    auto impl = checker.find_valid_impl(loc, sig, us, symbol_table);
-                    if (!impl) {
-                        checker.note(loc, "the '{}' operator can be overloaded through an implementation of core::ops::Mul, but none was available here.", tag_to_string(tag));
-                    } else {
-                        auto fn = expr_builder.mod_value_access(impl, checker.infer_key("mul"));
-                        return expr_builder.call(fn, expr_builder.tuple( Array<const ValueVar*> { left->value, right->value }));
-                    }
-                } else {
-                    checker.note(loc, "the '{}' operator can be overloaded through an implementation of core::ops::Mul, but that signature was missing from sources.", tag_to_string(tag));
-                }
+#define BUILD_OVERLOAD(op_tag, op_name, op_trait, op) \
+            else if (tag == Tag::op_tag && checker.core_declarations.op_trait) { \
+                auto sig_ctor = checker.infer_mod_decl(**checker.core_declarations.op_trait)->as<CtorVar>(); \
+                auto sig = expr_builder.sig_app(sig_ctor, Array<const Var*> { left_type, right_type }); \
+                if (sig) { \
+                    UnifyState us(expr_builder); \
+                    auto impl = checker.find_valid_impl(loc, sig, us, symbol_table); \
+                    if (!impl) { \
+                        checker.note(loc, "the '{}' operator can be overloaded through an implementation of core::ops::" #op_tag ", but none was available here.", tag_to_string(tag)); \
+                    } else { \
+                        auto fn = expr_builder.mod_value_access(impl, checker.infer_key(#op)); \
+                        return expr_builder.call(fn, expr_builder.tuple( Array<const ValueVar*> { left->value, right->value })); \
+                    } \
+                } else { \
+                    checker.note(loc, "the '{}' operator can be overloaded through an implementation of core::ops::" #op_tag ", but that signature was missing from sources.", tag_to_string(tag)); \
+                } \
             }
+            if (false) {}
+            BINARY_OVERLOADS(BUILD_OVERLOAD)
+#undef BUILD_OVERLOAD
+
             checker.error(loc, "no operation '{}' implemented between {} and {}", tag_to_string(tag), *left_type, *right_type);
             return b.error_value();
         }
