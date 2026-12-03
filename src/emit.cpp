@@ -521,6 +521,10 @@ void Module::emit(Emitter& emitter) const {
         // TODO: do something with the values in here ?
         if (auto value = def->isa<ValueVar>())
             emitter.emit(value);
+        if (auto type = def->isa<TypeVar>())
+            emitter.emit(type);
+        if (auto module = def->isa<ModVar>())
+            emitter.emit(module);
     }
 }
 
