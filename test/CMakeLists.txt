@@ -81,6 +81,7 @@ add_test(NAME simple_wildcard2   COMMAND artic --print-ast ${CMAKE_CURRENT_SOURC
 add_test(NAME simple_rec_uses1   COMMAND artic --print-ast ${CMAKE_CURRENT_SOURCE_DIR}/simple/rec_uses1.art)
 add_test(NAME simple_rec_uses2   COMMAND artic --print-ast ${CMAKE_CURRENT_SOURCE_DIR}/simple/rec_uses2.art)
 add_test(NAME simple_op_overload1 COMMAND artic --print-ast ${CMAKE_CURRENT_SOURCE_DIR}/simple/op_overload1.art)
+add_test(NAME simple_op_overload2 COMMAND artic --print-ast ${CMAKE_CURRENT_SOURCE_DIR}/simple/op_overload2.art)
 add_test(NAME simple_poly_fn1    COMMAND artic --print-ast ${CMAKE_CURRENT_SOURCE_DIR}/simple/poly_fn1.art)
 add_test(NAME simple_poly_fn2    COMMAND artic --print-ast ${CMAKE_CURRENT_SOURCE_DIR}/simple/poly_fn2.art)
 add_test(NAME simple_poly_fn3    COMMAND artic --print-ast ${CMAKE_CURRENT_SOURCE_DIR}/simple/poly_fn3.art)
