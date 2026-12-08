@@ -76,14 +76,18 @@ public:
 
     const tir::ValueVar* infer_expr(ExprBuilder&, ast::Expr& ast);
     const tir::ValueVar* check_expr(ExprBuilder&, ast::Expr&, const TypeVar*);
-    const tir::ValueVar* check_stmt(ExprBuilder&, ast::Stmt&, const TypeVar*);
     const tir::ValueVar* infer_stmt(ExprBuilder&, ast::Stmt& ast);
+    const tir::ValueVar* check_stmt(ExprBuilder&, ast::Stmt&, const TypeVar*);
     /// Filters always have bool as their type.
     const tir::ValueVar* check_filter(ExprBuilder&, ast::Filter&);
+
+    const tir::Var* infer_constant(LetRecBuilder&, ast::Expr&);
+    //const tir::Var* check_constant(LetRecBuilder&, ast::Expr&);
 
     const tir::TypeVar* infer_type(LetRecBuilder&, ast::Type& ast);
     const tir::TypeVar* infer_field(ast::FieldDecl&);
     const tir::Var* infer_option(ast::OptionDecl&, std::unique_ptr<PolyParamsInfer>&);
+
 
     const tir::TypeVar* infer_ptrn_expr_together(ExprBuilder&, ast::Ptrn&, Ptr<ast::Expr>&);
     const tir::TypeVar* check_ptrn(LetRecBuilder&, ast::Ptrn&, const TypeVar*);

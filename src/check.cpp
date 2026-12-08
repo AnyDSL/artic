@@ -1032,6 +1032,18 @@ const TypeVar* TypeChecker::infer_type(LetRecBuilder& b, ast::Type& node) {
     return node.type;
 }
 
+const Var* TypeChecker::infer_constant(LetRecBuilder& b, ast::Expr& node) {
+    if (!node.is_constant())
+        error(node.loc, "expected constant node");
+    if (node.value)
+        return node.value;
+
+    ExprBuilder expr_b(b, "expr_builder");
+    node.value = node.infer(*this, expr_b)->as<ValueVar>();
+
+    return node.value;
+}
+
 const ModVar* TypeChecker::infer_module(LetRecBuilder& b, ast::Type& node) {
     auto app = node.as<ast::TypeApp>();
     return app->path.infer(*this, b, NodeKind::Module)->as<ModVar>();
@@ -3624,13 +3636,13 @@ const tir::Var* ExtTypeDecl::infer(TypeChecker& checker, LetRecBuilder& builder)
         if (auto t = std::get_if<Ptr<Type>>(&arg))
             args.emplace_back(checker.infer_type(builder, **t));
         else if (auto e = std::get_if<Ptr<Expr>>(&arg)) {
-            assert(false && "TODO: implement infer_constant");
-            // if (!(*e)->is_constant())
-            //     checker.error((*e)->loc, "only constants are allowed as external type members");
-            // args.emplace_back(checker.infer_constant(builder, *t));
+             if (!(*e)->is_constant())
+                 checker.error((*e)->loc, "only constants are allowed as external type members");
+             args.emplace_back(checker.infer_constant(builder, **e));
         } else
             assert(false);
     }
+    ext_type->args = args;
     checker.exit_decl(this);
     builder.bind(var, ext_type);
     return var;
