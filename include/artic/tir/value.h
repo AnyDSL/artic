@@ -612,6 +612,19 @@ struct Asm : public ValueDef, NominalDef {
     Asm(Builder&, std::string src, const ArrayRef<Constr>&, const ArrayRef<Constr>&, const ArrayRef<std::string>&, const ArrayRef<std::string>&);
 };
 
+struct Block : public ValueDef, NominalDef {
+    ValueExpr expr;
+
+    void free_variables(FVSet&, Seen&) const override;
+
+    void print(Printer&) const override;
+    const Node* rewrite(Rewriter&, Builder&) const override;
+
+    const thorin::Def* emit(Emitter&) const override;
+
+    Block(Builder&, ValueExpr);
+};
+
 struct Branch : public ValueDef, NominalDef {
     const ValueVar* cond;
     const Function* true_branch;

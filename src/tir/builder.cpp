@@ -538,6 +538,10 @@ const ValueVar* ExprBuilder::binop(ast::BinaryExpr::Tag tag, const ValueVar* lhs
     return bind_value(unsafe().binop(tag, lhs, rhs));
 }
 
+const Block* Builder::Unsafe::block(ValueExpr expr) {
+    return builder.arena.insert<Block>(builder, expr);
+}
+
 const Branch* Builder::Unsafe::branch(const ValueVar* cond, const Function* true_branch, const Function* else_branch) {
     return builder.arena.insert<Branch>(builder, cond, true_branch, else_branch);
 }
@@ -584,6 +588,10 @@ const Control* Builder::Unsafe::control(const Function* fn) {
 
 const ValueVar* ExprBuilder::control(const Function* fn) {
     return bind_value(unsafe().control(fn));
+}
+
+const ValueVar* ExprBuilder::block(ValueExpr expr) {
+    return bind_value(unsafe().block(expr));
 }
 
 bool ExprBuilder::may_bind(NodeKind kind) {

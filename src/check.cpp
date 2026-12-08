@@ -514,9 +514,7 @@ ValueExpr TypeChecker::build_fn_filter(Builder& builder, const ValueVar* param, 
 
 const ValueVar* TypeChecker::build_block(ExprBuilder& expr_builder, ast::BlockExpr& expr, const TypeVar* expected, size_t start) {
     auto& b = expr_builder.enclosing_let_rec();
-
-    auto block_fn = build_fn(expr_builder, b.value_var(std::nullopt, b.unit_type()), [&](auto& fn_builder) -> ValueExpr {
-        return yield_expr_scope(fn_builder, [&](auto& expr_b) -> ValueExpr {
+    return expr_builder.block(yield_expr_scope(expr_builder, [&](auto& expr_b) -> ValueExpr {
             for (size_t i = start; i < expr.stmts.size(); i++) {
                 bool last_expected = false;
                 if (i == expr.stmts.size() - 1 && expected && !expr.last_semi)
@@ -551,9 +549,8 @@ const ValueVar* TypeChecker::build_block(ExprBuilder& expr_builder, ast::BlockEx
             if (expr.last_semi)
                 return b.unit();
             return infer_stmt(expr_b, *expr.stmts.back());
-        });
-    });
-    return expr_builder.call(expr_builder.bind_value(block_fn), b.unit());
+        })
+    );
 }
 
 ValueExpr TypeChecker::with_expr_scope(Builder& b, const std::function<ValueExpr(ExprBuilder&)>& f) {

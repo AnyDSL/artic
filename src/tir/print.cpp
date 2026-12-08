@@ -719,6 +719,12 @@ void Asm::print(Printer& p) const {
     p << ")" << p.unindent();
 }
 
+void Block::print(Printer& p) const {
+    p << log::keyword_style("block") << " {" << p.indent() << p.endl();
+    p.print(*as_value(expr));
+    p << p.unindent() << p.endl() << "}";
+}
+
 void Branch::print(Printer& p) const {
     p << log::keyword_style("if") << " (";
     p.print(*cond);

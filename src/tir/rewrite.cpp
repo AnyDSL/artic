@@ -543,6 +543,11 @@ const Node* Asm::rewrite(Rewriter& r, Builder& b) const {
     return b.unsafe().ass(src, nins, nouts, clobs, opts);
 }
 
+const Node* Block::rewrite(Rewriter& r, Builder& b) const {
+    LetRecBuilder builder(b, "block_builder");
+    return r.unsafe_builder().block(builder.finish_value(r.instantiate_expr(builder, expr)));
+}
+
 const Node* Branch::rewrite(Rewriter& r, Builder& b) const {
     return r.unsafe_builder().branch(r.instantiate_var(cond), r.instantiate_fn(b, true_branch), r.instantiate_fn(b, else_branch));
 }

@@ -778,6 +778,10 @@ void Asm::free_variables(FVSet& set, Seen& seen) const {
     }
 }
 
+Block::Block(Builder& builder, ValueExpr expr) : ValueDef(builder.arena, [&]() -> const tir::TypeVar* {
+    return as_value(expr)->type();
+}()), Node(builder.arena), expr(expr) {}
+
 Branch::Branch(Builder& builder, const ValueVar* cond, const Function* true_branch, const Function* else_branch) : ValueDef(builder.arena, [&]() -> const TypeVar* {
     if (!is_bool_type(cond->type()))
         return builder.enclosing_let_rec().type_error();
@@ -974,6 +978,11 @@ void Builtin::free_variables(FVSet& vars, Seen& seen) const {
 void MathOp::free_variables(FVSet& vars, Seen& seen) const {
     for (auto arg : args)
         arg->free_variables(vars, seen);
+}
+
+void Block::free_variables(FVSet& vars, Seen& seen) const {
+    type()->free_variables(vars, seen);
+    as_value(expr)->free_variables(vars, seen);
 }
 
 void Branch::free_variables(FVSet& vars, Seen& seen) const {

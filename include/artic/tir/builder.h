@@ -270,6 +270,7 @@ public:
         /// The name fits.
         const Asm* ass(std::string src, const ArrayRef<Asm::Constr>&, const ArrayRef<Asm::Constr>&, const ArrayRef<std::string>&, const ArrayRef<std::string>&);
 
+        const Block* block(ValueExpr);
         const Control* control(const Function*);
         const Branch* branch(const ValueVar*, const Function*, const Function*);
         const Match::Ptrn* trivial_match_ptrn(const TypeVar*);
@@ -347,6 +348,7 @@ struct ExprBuilder : public Builder {
     const ValueVar* mathop(thorin::MathOpTag, const ArrayRef<const ValueVar*>&);
     const ValueVar* ass(std::string src, const ArrayRef<Asm::Constr>&, const ArrayRef<Asm::Constr>&, const ArrayRef<std::string>&, const ArrayRef<std::string>&);
 
+    const ValueVar* block(ValueExpr);
     const ValueVar* control(const Function*);
 
     /// Finish the expression and make it yield this value

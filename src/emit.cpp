@@ -866,6 +866,10 @@ const thorin::Def* Asm::emit(Emitter& emitter) const {
     return emitter.world.tuple({});
 }
 
+const thorin::Def* Block::emit(Emitter& emitter) const {
+    return emitter.emit(as_value(expr));
+}
+
 const thorin::Def* Branch::emit(Emitter& emitter) const {
     emitter.branch(emitter.emit(cond), emitter.emit(true_branch), emitter.emit(else_branch));
     return emitter.world.tuple({});
