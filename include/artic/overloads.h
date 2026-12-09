@@ -19,12 +19,6 @@
     f(Mul, Mul, mul_trait, mul) \
     f(Div, Div, div_trait, div) \
     f(Rem, Rem, rem_trait, rem) \
-        f(CmpLT, CmpLT, cmp_lt_trait, cmplt) \
-        f(CmpGT, CmpGT, cmp_gt_trait, cmpgt) \
-        f(CmpLE, CmpLE, cmp_le_trait, cmple) \
-        f(CmpGE, CmpGE, cmp_ge_trait, cmpge) \
-        f(CmpEq, CmpEq, cmp_eq_trait, cmpeq) \
-        f(CmpNE, CmpNE, cmp_ne_trait, cmpne) \
     f(LShft, Shl, lshift_trait, shl) \
     f(RShft, Shr, rshift_trait, shr) \
         /*f(LogicAnd, LogicAnd, land_trait, logicand) \

@@ -53,30 +53,6 @@ mod core {
             type Output;
             fn rem(L, R) -> Output;
         }
-        sig CmpLT[L, R] {
-            type Output;
-            fn cmplt(L, R) -> Output;
-        }
-        sig CmpGT[L, R] {
-            type Output;
-            fn cmpgt(L, R) -> Output;
-        }
-        sig CmpLE[L, R] {
-            type Output;
-            fn cmple(L, R) -> Output;
-        }
-        sig CmpGE[L, R] {
-            type Output;
-            fn cmpge(L, R) -> Output;
-        }
-        sig CmpEq[L, R] {
-            type Output;
-            fn cmpeq(L, R) -> Output;
-        }
-        sig CmpNE[L, R] {
-            type Output;
-            fn cmpne(L, R) -> Output;
-        }
         sig Shl[L, R] {
             type Output;
             fn shl(L, R) -> Output;
@@ -177,36 +153,6 @@ mod Vec2fRem : impl core::ops::Rem[Vec2f, Vec2f] {
     type Output = Vec2f;
     fn rem(v : Vec2f, w : Vec2f) = Vec2f { x = v.x + w.x, y = v.y + w.y };
 }
-mod Vec2fCmpLT : impl core::ops::CmpLT[Vec2f, Vec2f] {
-    use super::Vec2f as Vec2f;
-    type Output = Vec2f;
-    fn cmplt(v : Vec2f, w : Vec2f) = Vec2f { x = v.x + w.x, y = v.y + w.y };
-}
-mod Vec2fCmpGT : impl core::ops::CmpGT[Vec2f, Vec2f] {
-    use super::Vec2f as Vec2f;
-    type Output = Vec2f;
-    fn cmpgt(v : Vec2f, w : Vec2f) = Vec2f { x = v.x + w.x, y = v.y + w.y };
-}
-mod Vec2fCmpLE : impl core::ops::CmpLE[Vec2f, Vec2f] {
-    use super::Vec2f as Vec2f;
-    type Output = Vec2f;
-    fn cmple(v : Vec2f, w : Vec2f) = Vec2f { x = v.x + w.x, y = v.y + w.y };
-}
-mod Vec2fCmpGE : impl core::ops::CmpGE[Vec2f, Vec2f] {
-    use super::Vec2f as Vec2f;
-    type Output = Vec2f;
-    fn cmpge(v : Vec2f, w : Vec2f) = Vec2f { x = v.x + w.x, y = v.y + w.y };
-}
-mod Vec2fCmpEq : impl core::ops::CmpEq[Vec2f, Vec2f] {
-    use super::Vec2f as Vec2f;
-    type Output = Vec2f;
-    fn cmpeq(v : Vec2f, w : Vec2f) = Vec2f { x = v.x + w.x, y = v.y + w.y };
-}
-mod Vec2fCmpNE : impl core::ops::CmpNE[Vec2f, Vec2f] {
-    use super::Vec2f as Vec2f;
-    type Output = Vec2f;
-    fn cmpne(v : Vec2f, w : Vec2f) = Vec2f { x = v.x + w.x, y = v.y + w.y };
-}
 mod Vec2fShl : impl core::ops::Shl[Vec2f, Vec2f] {
     use super::Vec2f as Vec2f;
     type Output = Vec2f;
@@ -262,12 +208,6 @@ fn bar() -> Vec2f {
     v * w;
     v / w;
     v % w;
-    v < w;
-    v <= w;
-    v == w;
-    v != w;
-    v >= w;
-    v > w;
     v << w;
     v >> w;
     //v && w;
