@@ -23,14 +23,14 @@ static std::optional<std::string> read_file(const std::filesystem::path& file) {
     }
 }
 
-static std::string tabs_to_spaces(const std::string& str, size_t indent) {
-    std::string res;
-    res.reserve(str.size());
+static std::shared_ptr<std::string> tabs_to_spaces(const std::string& str, size_t indent) {
+    std::shared_ptr<std::string> res = std::make_shared<std::string>(std::string());
+    res->reserve(str.size());
     for (auto c : str) {
         size_t n = 1;
         if (c == '\t')
             n = indent, c = ' ';
-        res.append(n, c);
+        res->append(n, c);
     }
     return res;
 }
@@ -76,7 +76,7 @@ bool parse_file(Log& log, Arena& arena, ast::ModDecl& dst, const ParserOptions& 
 
     if (log.locator)
         log.locator->register_file(file.file_path, file_data);
-    MemBuf mem_buf(file_data);
+    MemBuf mem_buf(*file_data);
     std::istream is(&mem_buf);
 
     Lexer lexer(log, file.file_path, is);

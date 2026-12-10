@@ -4,6 +4,7 @@
 #include <unordered_map>
 #include <string>
 #include <string_view>
+#include <utility>
 #include <vector>
 #include <cassert>
 #include <limits>
@@ -15,11 +16,11 @@ namespace artic {
 
 /// Represents a file in memory and allows access to the data by line and column.
 struct LocatorInfo {
-    std::string_view data;
+    std::shared_ptr<std::string> data;
     std::vector<size_t> lines;
 
-    LocatorInfo(std::string_view data)
-        : data(data)
+    LocatorInfo(std::shared_ptr<std::string> data)
+        : data(std::move(data))
     {
         setup();
     }
@@ -28,16 +29,16 @@ struct LocatorInfo {
     LocatorInfo(const LocatorInfo&) = delete;
 
     const char* at(size_t row, size_t col = std::numeric_limits<size_t>::max()) const {
-        const char* line = data.data() + lines[row - 1];
-        const char* end  = data.data() + lines[row] - 1;
+        const char* line = data->data() + lines[row - 1];
+        const char* end  = data->data() + lines[row] - 1;
         for (size_t i = 0; i < col - 1 && line < end; ++i)
             line = eat(line);
         return line;
     }
 
     size_t line_size(size_t row) const {
-        const char* line = data.data() + lines[row - 1];
-        const char* end  = data.data() + lines[row] - 1;
+        const char* line = data->data() + lines[row - 1];
+        const char* end  = data->data() + lines[row] - 1;
         size_t size = 0;
         for (; line != end; ++size)
             line = eat(line);
@@ -47,7 +48,7 @@ struct LocatorInfo {
     bool covers(const Loc& loc) const {
         return
             size_t(loc.end.row) < lines.size() &&
-            at(loc.end.row, loc.end.col) != data.data() + data.size();
+            at(loc.end.row, loc.end.col) != data->data() + data->size();
     }
 
 private:
@@ -66,14 +67,14 @@ private:
 
     void setup() {
         size_t i = 0;
-        if (data.size() >= 3 && utf8::is_bom(reinterpret_cast<const uint8_t*>(data.data())))
+        if (data->size() >= 3 && utf8::is_bom(reinterpret_cast<const uint8_t*>(data->data())))
             i += 3;
         lines.push_back(i);
-        for (; i < data.size(); ++i) {
-            if (data[i] == '\n')
+        for (; i < data->size(); ++i) {
+            if ((*data)[i] == '\n')
                 lines.push_back(i + 1);
         }
-        lines.push_back(data.size());
+        lines.push_back(data->size());
     }
 };
 
@@ -91,7 +92,7 @@ public:
         return it != info.end() ? &it->second : nullptr;
     }
 
-    void register_file(const std::string& file, std::string_view data) {
+    void register_file(const std::string& file, std::shared_ptr<std::string> data) {
         std::tie(cur, std::ignore) = info.emplace(file, data);
     }
 
