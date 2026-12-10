@@ -28,6 +28,33 @@ void Parser::parse(ast::ModDecl& dst) {
         dst.decls.push_back(parse_decl(true));
 }
 
+std::tuple<Ptr<ast::ModDecl>, bool> include_module(Log& log, Arena& arena, const Loc& loc, const ParserOptions& options, std::unordered_set<std::filesystem::path>& seen, const std::filesystem::path& parent_folder, ast::Identifier&& id) {
+    auto filename = id.name;
+    PtrVector<ast::Decl> decls;
+    auto module = arena.make_ptr<ast::ModDecl>(loc, std::move(id), std::move(decls));
+    auto module_folder_path = parent_folder / std::filesystem::path(filename);
+    auto module_root_outside_folder = parent_folder / std::filesystem::path(filename + ".art");
+    auto module_root_inside_folder = parent_folder / std::filesystem::path(filename) / std::filesystem::path("mod.art");
+    if (std::filesystem::exists(module_root_outside_folder)) {
+        ModFile file = {
+            .file_path = module_root_outside_folder,
+            .module_path = module_folder_path,
+        };
+        parse_file(log, arena, *module, options, seen, file);
+        return { std::move(module), true };
+    }
+    if (std::filesystem::exists(module_root_inside_folder)) {
+        ModFile file = {
+            .file_path = module_root_inside_folder,
+            .module_path = module_folder_path,
+        };
+        parse_file(log, arena, *module, options, seen, file);
+        return { std::move(module), true };
+    }
+    log::error("neither {} nor {} exist !", module_root_outside_folder, module_root_inside_folder);
+    return { std::move(module), false };
+}
+
 // Declarations --------------------------------------------------------------------
 
 Ptr<ast::Decl> Parser::parse_decl(bool is_top_level) {
@@ -283,34 +310,15 @@ Ptr<ast::ModDecl> Parser::parse_mod_decl() {
     auto id = parse_id();
     PtrVector<ast::Decl> decls;
     if (accept(Token::Semi)) {
-        auto module = _arena.make_ptr<ast::ModDecl>(tracker(), std::move(id), std::move(decls));
         if (!file_) {
+            auto module = _arena.make_ptr<ast::ModDecl>(tracker(), std::move(id), std::move(decls));
             error(tracker(), "cannot reference module in other files because we don't know the path of the current file");
             return module;
         }
-        const auto parent_folder = file_->module_path;
-        auto filename = module->id.name;
-        auto module_folder_path = parent_folder / std::filesystem::path(filename);
-        auto module_root_outside_folder = parent_folder / std::filesystem::path(filename + ".art");
-        auto module_root_inside_folder = parent_folder / std::filesystem::path(filename) / std::filesystem::path("mod.art");
-        if (std::filesystem::exists(module_root_outside_folder)) {
-            ModFile file = {
-                .file_path = module_root_outside_folder,
-                .module_path = module_folder_path,
-            };
-            parse_file(log, _arena, *module, options_, seen_, file);
-            return module;
-        }
-        if (std::filesystem::exists(module_root_inside_folder)) {
-            ModFile file = {
-                .file_path = module_root_inside_folder,
-                .module_path = module_folder_path,
-            };
-            parse_file(log, _arena, *module, options_, seen_, file);
-            return module;
-        }
-        error(tracker(), "neither {} nor {} exist !", module_root_outside_folder, module_root_inside_folder);
-        return module;
+        auto [mod, ok] = include_module(log, _arena, tracker(), options_, seen_, file_->module_path, std::move(id));
+        if (!ok)
+            errors++;
+        return std::move(mod);
     }
     expect(Token::LBrace);
     while (ahead().tag() != Token::End && ahead().tag() != Token::RBrace)

@@ -1,0 +1,3 @@
+// Artic 'core' library
+// Included by default unless --no-core is specified.
+mod builtin;

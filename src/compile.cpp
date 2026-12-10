@@ -88,6 +88,7 @@ bool parse_file(Log& log, Arena& arena, ast::ModDecl& dst, const ParserOptions& 
 
 std::tuple<Ptr<ast::ModDecl>, bool> compile(
     const std::vector<std::string>& file_names,
+    std::optional<std::filesystem::path> core_library_path,
     size_t tab_width,
     bool warns_as_errors,
     bool enable_all_warns,
@@ -101,6 +102,17 @@ std::tuple<Ptr<ast::ModDecl>, bool> compile(
         .warns_as_errors = warns_as_errors,
     };
     std::unordered_set<std::filesystem::path> seen;
+    if (core_library_path) {
+        Loc loc;
+        ast::Identifier id(loc, "core");
+        auto [core_mod, ok] = include_module(log, arena, loc, parser_options, seen, *core_library_path, std::move(id));
+        if (ok) {
+            core_mod->hidden = true;
+            program->decls.emplace_back(std::move(core_mod));
+        } else
+            return std::make_tuple(std::move(program), false);
+    }
+
     for (size_t i = 0, n = file_names.size(); i < n; ++i) {
         ModFile file {
             .file_path = file_names[i],
@@ -133,6 +145,20 @@ std::tuple<Ptr<ast::ModDecl>, bool> compile(
     return std::make_tuple(std::move(program), true);
 }
 
+std::optional<std::filesystem::path> find_core_library_location() {
+    auto path = std::filesystem::current_path();
+    while (path != path.parent_path()) {
+        if (std::filesystem::is_directory(path)) {
+            auto potential_library_path = path / std::filesystem::path("library");
+            if (std::filesystem::exists(potential_library_path) && std::filesystem::is_directory(potential_library_path)) {
+                return potential_library_path;
+            }
+        }
+        path = path.parent_path();
+    }
+    return std::nullopt;
+}
+
 } // namespace artic
 
 /// Entry-point for the JIT in the runtime system
@@ -147,5 +173,5 @@ bool compile(
     log::Output out(error_stream, false);
     Log log(out, &locator);
     Arena arena;
-    return get<1>(artic::compile(file_names, 4, false, false, arena, world, log));
+    return get<1>(artic::compile(file_names, find_core_library_location(), 4, false, false, arena, world, log));
 }

@@ -1550,6 +1550,7 @@ struct ExtTypeDecl : public NamedDecl {
 struct ModDecl : public NamedDecl {
     PtrVector<Decl> decls;
     ModDecl* super = nullptr;
+    bool hidden = false;
 
     /// Constructor for the implicitly defined global module.
     /// When using this constructor, the user is responsible for calling

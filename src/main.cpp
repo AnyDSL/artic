@@ -95,6 +95,7 @@ struct ProgramOptions {
     bool enable_all_warns = false;
     bool debug = false;
     bool print_ast = false;
+    bool include_core = true;
     bool emit_thorin = false;
     bool emit_c_int = false;
     bool emit_host_code = false;
@@ -198,6 +199,8 @@ struct ProgramOptions {
                     if (!check_arg(argc, argv, i))
                         return false;
                     tab_width = std::strtoull(argv[++i], NULL, 10);
+                } else if (matches(argv[i], "--no-core")) {
+                    include_core = false;
                 } else if (matches(argv[i], "--emit-llvm")) {
 #ifdef ENABLE_LLVM
                     emit_host_code = true;
@@ -286,6 +289,7 @@ int main(int argc, char** argv) {
     Arena arena;
     auto [program, success] = compile(
         opts.files,
+        opts.include_core ? find_core_library_location() : std::nullopt,
         opts.tab_width,
         opts.warns_as_errors,
         opts.enable_all_warns,

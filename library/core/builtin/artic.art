@@ -1,0 +1,6 @@
+#[import(cc = "builtin")] fn undef[T]() -> T;
+#[import(cc = "builtin")] fn sizeof[_]() -> i64;
+#[import(cc = "builtin")] fn alignof[_]() -> i64;
+#[import(cc = "builtin")] fn bitcast[T, U](_src: U) -> T;
+#[import(cc = "builtin")] fn select[T, U](_cond: T, _true: U, _false: U) -> U;
+#[import(cc = "builtin")] fn insert[T, U](_tuple: T, _index: i32, _value: U) -> T;

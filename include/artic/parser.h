@@ -30,6 +30,8 @@ struct ModFile {
 
 bool parse_file(Log&, Arena&, ast::ModDecl&, const ParserOptions&, std::unordered_set<std::filesystem::path>&, ModFile);
 
+std::tuple<Ptr<ast::ModDecl>, bool> include_module(Log&, Arena&, const Loc&, const ParserOptions&, std::unordered_set<std::filesystem::path>&, const std::filesystem::path&, ast::Identifier&&);
+
 /// Generates an AST from a stream of tokens.
 class Parser : public Logger {
 public:
