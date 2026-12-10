@@ -2,6 +2,7 @@ add_library(libartic
     ../include/artic/ast.h
     ../include/artic/bind.h
     ../include/artic/cast.h
+    ../include/artic/compile.h
     ../include/artic/check.h
     ../include/artic/emit.h
     ../include/artic/lexer.h
@@ -18,6 +19,7 @@ add_library(libartic
     ast.cpp
     bind.cpp
     check.cpp
+    compile.cpp
     emit.cpp
     lexer.cpp
     log.cpp

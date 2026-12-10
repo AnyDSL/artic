@@ -1,0 +1,4 @@
+mod b;
+
+#[export]
+fn main() -> i32 { b::foo() + b::c::foo() + b::d::foo() }

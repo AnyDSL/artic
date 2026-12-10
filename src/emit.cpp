@@ -2,11 +2,6 @@
 #include "artic/types.h"
 #include "artic/ast.h"
 #include "artic/print.h"
-#include "artic/locator.h"
-#include "artic/parser.h"
-#include "artic/bind.h"
-#include "artic/check.h"
-#include "artic/summoner.h"
 
 #include <thorin/def.h>
 #include <thorin/type.h>
@@ -1069,22 +1064,24 @@ const thorin::Def* Node::emit(Emitter&) const {
 // Path ----------------------------------------------------------------------------
 
 const thorin::Def* Path::emit(Emitter& emitter) const {
-    // Currently only supports paths of the form A/A::B/A[T, ...]/A[T, ...]::B
-    if (auto struct_decl = start_decl->isa<StructDecl>();
-        struct_decl && struct_decl->is_tuple_like && struct_decl->fields.empty()) {
-        return emitter.world.struct_agg(
-            type->convert(emitter)->as<thorin::StructType>(), {},
-            emitter.debug_info(*this));
-    }
-
-    const auto* decl = start_decl;
     for (size_t i = 0, n = elems.size(); i < n; ++i) {
+        if (elems[i].is_wildcard())
+            return nullptr;
+        const auto decl = resolve_use_decl(elems[i].decl);
+        if (elems[i].type->isa<ModType>())
+            continue;
         if (elems[i].is_super())
-            decl = i == 0 ? start_decl : decl->as<ModDecl>()->super;
+            continue;
 
-        if (auto mod_type = elems[i].type->isa<ModType>()) {
-            decl = &mod_type->member(elems[i + 1].index);
-        } else if (!is_ctor) {
+        if (auto struct_decl = decl->isa<StructDecl>();
+            struct_decl && struct_decl->is_tuple_like && struct_decl->fields.empty()) {
+            assert(is_ctor);
+            return emitter.world.struct_agg(
+                type->convert(emitter)->as<thorin::StructType>(), {},
+                emitter.debug_info(*this));
+            }
+
+        if (!is_ctor) {
             // If type arguments are present, this is a polymorphic application
             std::unordered_map<const artic::TypeVar*, const artic::Type*> map;
             if (!elems[i].inferred_args.empty()) {
@@ -1108,6 +1105,7 @@ const thorin::Def* Path::emit(Emitter& emitter) const {
             }
             return def;
         } else if (match_app<StructType>(elems[i].type).second) {
+            assert(is_ctor);
             if (auto it = emitter.struct_ctors.find(elems[i].type); it != emitter.struct_ctors.end())
                 return it->second;
             // Create a constructor for this (tuple-like) structure
@@ -1125,6 +1123,7 @@ const thorin::Def* Path::emit(Emitter& emitter) const {
             emitter.jump(cont->params().back(), struct_value, emitter.debug_info(*this));
             return emitter.struct_ctors[elems[i].type] = cont;
         } else if (auto [type_app, enum_type] = match_app<artic::EnumType>(elems[i].type); enum_type) {
+            assert(is_ctor);
             // Find the variant constructor for that enum, if it exists.
             // Remember that the type application (if present) might be polymorphic (i.e. `E[T, U]::A`), and that, thus,
             // we need to replace bound type variables (`T` and `U` in the previous example) to find the constructor in the map.
@@ -1191,6 +1190,7 @@ const thorin::Def* TypedExpr::emit(Emitter& emitter) const {
 }
 
 const thorin::Def* PathExpr::emit(Emitter& emitter) const {
+    assert(emitter.emit(path));
     return emitter.emit(path);
 }
 
@@ -1769,12 +1769,17 @@ const thorin::Def* ModDecl::emit(Emitter& emitter) const {
         // Likewise, we do not emit implicit declarations
         if (auto implicit = decl->isa<ImplicitDecl>())
             continue;
+        // Don't emit use declarations: they might point to modules. When used in expressions we'll emit them.
+        if (auto implicit = decl->isa<UseDecl>())
+            continue;
         emitter.emit(*decl);
     }
     return nullptr;
 }
 
-const thorin::Def* UseDecl::emit(Emitter&) const {
+const thorin::Def* UseDecl::emit(Emitter& emitter) const {
+    if (path.decl)
+        return emitter.emit(*path.decl);
     return nullptr;
 }
 
@@ -2061,104 +2066,4 @@ const thorin::Type* ExtType::convert(Emitter& emitter, const Type* parent) const
     return type;
 }
 
-// A read-only buffer from memory, not performing any copy.
-struct MemBuf : public std::streambuf {
-    MemBuf(const std::string& str) {
-        setg(
-            const_cast<char*>(str.data()),
-            const_cast<char*>(str.data()),
-            const_cast<char*>(str.data() + str.size()));
-    }
-
-    std::streampos seekoff(std::streamoff off, std::ios_base::seekdir way, std::ios_base::openmode) override {
-        if (way == std::ios_base::beg)
-            setg(eback(), eback() + off, egptr());
-        else if (way == std::ios_base::cur)
-            setg(eback(), gptr() + off, egptr());
-        else if (way == std::ios_base::end)
-            setg(eback(), egptr() + off, egptr());
-        else
-            return std::streampos(-1);
-        return gptr() - eback();
-    }
-
-    std::streampos seekpos(std::streampos pos, std::ios_base::openmode mode) override {
-        return seekoff(std::streamoff(pos), std::ios_base::beg, mode);
-    }
-
-    std::streamsize showmanyc() override {
-        return egptr() - gptr();
-    }
-};
-
-std::tuple<Ptr<ast::ModDecl>, bool> compile(
-    const std::vector<std::string>& file_names,
-    const std::vector<std::string>& file_data,
-    bool warns_as_errors,
-    bool enable_all_warns,
-    Arena& arena,
-    TypeTable& type_table,
-    thorin::World& world,
-    Log& log)
-{
-    assert(file_data.size() == file_names.size());
-    auto program = arena.make_ptr<ast::ModDecl>();
-    for (size_t i = 0, n = file_names.size(); i < n; ++i) {
-        if (log.locator)
-            log.locator->register_file(file_names[i], file_data[i]);
-        MemBuf mem_buf(file_data[i]);
-        std::istream is(&mem_buf);
-
-        Lexer lexer(log, file_names[i], is);
-        Parser parser(log, lexer, arena);
-        parser.warns_as_errors = warns_as_errors;
-        auto module = parser.parse();
-        if (log.errors > 0)
-            return std::make_tuple(std::move(program), false);
-
-        program->decls.insert(
-            program->decls.end(),
-            std::make_move_iterator(module->decls.begin()),
-            std::make_move_iterator(module->decls.end())
-        );
-    }
-
-    program->set_super();
-
-    NameBinder name_binder(log);
-    name_binder.warns_as_errors = warns_as_errors;
-    if (enable_all_warns)
-        name_binder.warn_on_shadowing = true;
-
-    TypeChecker type_checker(log, type_table, arena);
-    type_checker.warns_as_errors = warns_as_errors;
-
-    Summoner summoner(log, arena);
-
-    if (!name_binder.run(*program) || !type_checker.run(*program) || !summoner.run(*program))
-        return std::make_tuple(std::move(program), false);
-
-    Emitter emitter(log, world, arena);
-    emitter.warns_as_errors = warns_as_errors;
-    if (!emitter.run(*program))
-        return std::make_tuple(std::move(program), false);
-    return std::make_tuple(std::move(program), true);
-}
-
-} // namespace artic
-
-/// Entry-point for the JIT in the runtime system
-bool compile(
-    const std::vector<std::string>& file_names,
-    const std::vector<std::string>& file_data,
-    thorin::World& world,
-    std::ostream& error_stream)
-{
-    using namespace artic;
-    Locator locator;
-    log::Output out(error_stream, false);
-    Log log(out, &locator);
-    Arena arena;
-    TypeTable type_table;
-    return get<1>(artic::compile(file_names, file_data, false, false, arena, type_table, world, log));
 }

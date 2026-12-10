@@ -6,8 +6,8 @@
 
 namespace artic {
 
-Parser::Parser(Log& log, Lexer& lexer, Arena& arena)
-    : Logger(log), lexer_(lexer), _arena(arena)
+Parser::Parser(Log& log, Lexer& lexer, Arena& arena, const ParserOptions& options, std::unordered_set<std::filesystem::path>& seen, std::optional<ModFile> file)
+    : Logger(log), lexer_(lexer), _arena(arena), options_(options), seen_(seen), file_(file)
 {
     for (int i = 0; i < max_ahead; i++)
         ahead_[i] = Token(Loc());
@@ -15,12 +15,17 @@ Parser::Parser(Log& log, Lexer& lexer, Arena& arena)
         next();
 }
 
-Ptr<ast::ModDecl> Parser::parse() {
+void Parser::parse(ast::ModDecl& dst) {
+    if (file_) {
+        if (seen_.contains(file_->file_path)) {
+            error(dst.loc, "we've already parsed {}, check for recursive/duplicate imports", file_->file_path);
+            return;
+        }
+        seen_.emplace(file_->file_path);
+    }
     Tracker tracker(this);
-    PtrVector<ast::Decl> decls;
     while (ahead().tag() != Token::End)
-        decls.emplace_back(parse_decl(true));
-    return _arena.make_ptr<ast::ModDecl>(tracker(), ast::Identifier(), std::move(decls));
+        dst.decls.push_back(parse_decl(true));
 }
 
 // Declarations --------------------------------------------------------------------
@@ -277,6 +282,36 @@ Ptr<ast::ModDecl> Parser::parse_mod_decl() {
     eat(Token::Mod);
     auto id = parse_id();
     PtrVector<ast::Decl> decls;
+    if (accept(Token::Semi)) {
+        auto module = _arena.make_ptr<ast::ModDecl>(tracker(), std::move(id), std::move(decls));
+        if (!file_) {
+            error(tracker(), "cannot reference module in other files because we don't know the path of the current file");
+            return module;
+        }
+        const auto parent_folder = file_->module_path;
+        auto filename = module->id.name;
+        auto module_folder_path = parent_folder / std::filesystem::path(filename);
+        auto module_root_outside_folder = parent_folder / std::filesystem::path(filename + ".art");
+        auto module_root_inside_folder = parent_folder / std::filesystem::path(filename) / std::filesystem::path("mod.art");
+        if (std::filesystem::exists(module_root_outside_folder)) {
+            ModFile file = {
+                .file_path = module_root_outside_folder,
+                .module_path = module_folder_path,
+            };
+            parse_file(log, _arena, *module, options_, seen_, file);
+            return module;
+        }
+        if (std::filesystem::exists(module_root_inside_folder)) {
+            ModFile file = {
+                .file_path = module_root_inside_folder,
+                .module_path = module_folder_path,
+            };
+            parse_file(log, _arena, *module, options_, seen_, file);
+            return module;
+        }
+        error(tracker(), "neither {} nor {} exist !", module_root_outside_folder, module_root_inside_folder);
+        return module;
+    }
     expect(Token::LBrace);
     while (ahead().tag() != Token::End && ahead().tag() != Token::RBrace)
         decls.emplace_back(parse_decl(true));
@@ -287,7 +322,7 @@ Ptr<ast::ModDecl> Parser::parse_mod_decl() {
 Ptr<ast::UseDecl> Parser::parse_use_decl() {
     Tracker tracker(this);
     eat(Token::Use);
-    auto path = parse_path();
+    auto path = parse_path(true);
     ast::Identifier id;
     if (accept(Token::As))
         id = parse_id();
@@ -328,7 +363,7 @@ Ptr<ast::Ptrn> Parser::parse_ptrn(bool allow_types, bool allow_implicits) {
                     ahead().tag() == Token::LParen ||
                     ahead().tag() == Token::LBrace ||
                     (allow_types && ahead().tag() != Token::Colon && ahead().tag() != Token::As)) {
-                    auto path = parse_path(std::move(id), true);
+                    auto path = parse_path(std::move(id), false);
                     if (ahead().tag() == Token::LBrace)
                         ptrn = parse_record_ptrn(std::move(path));
                     else if (allow_types) {
@@ -515,7 +550,7 @@ Ptr<ast::Expr> Parser::parse_typed_expr(Ptr<ast::Expr>&& expr) {
 }
 
 Ptr<ast::PathExpr> Parser::parse_path_expr() {
-    auto path = parse_path(true);
+    auto path = parse_path();
     return _arena.make_ptr<ast::PathExpr>(std::move(path));
 }
 
@@ -1206,7 +1241,7 @@ Ptr<ast::Attr> Parser::parse_attr() {
     }
 }
 
-ast::Path Parser::parse_path(ast::Identifier&& id, bool allow_types) {
+ast::Path Parser::parse_path(ast::Identifier&& id, bool is_use_path) {
     Tracker tracker(this, id.loc);
 
     std::vector<ast::Path::Elem> elems;
@@ -1214,22 +1249,26 @@ ast::Path Parser::parse_path(ast::Identifier&& id, bool allow_types) {
         Tracker elem_tracker(this, id.loc);
         PtrVector<ast::Type> args;
         // Do not accept type arguments on `super`
-        if (allow_types && id.name != "super" && accept(Token::LBracket)) {
+        if (id.name != "super" && accept(Token::LBracket)) {
             parse_list(Token::RBracket, Token::Comma, [&] {
                 args.emplace_back(parse_type());
             });
         }
         elems.emplace_back(elem_tracker(), std::move(id), std::move(args));
+        if (id.name == "*")
+            break;
         if (!accept(Token::DblColon))
             break;
-        id = parse_path_elem();
+        id = parse_path_elem(is_use_path);
     } while (true) ;
 
-    return ast::Path(tracker(), std::move(elems));
+    return ast::Path(tracker(), is_use_path, std::move(elems));
 }
 
-ast::Identifier Parser::parse_path_elem() {
+ast::Identifier Parser::parse_path_elem(bool allow_wildcard) {
     auto prev_loc = ahead().loc();
+    if (allow_wildcard && accept(Token::Mul))
+        return ast::Identifier(prev_loc, "*");
     return accept(Token::Super) ? ast::Identifier(prev_loc, "super") : parse_id();
 }
 
