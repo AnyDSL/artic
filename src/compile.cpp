@@ -80,7 +80,7 @@ bool parse_file(Log& log, Arena& arena, ast::ModDecl& dst, std::filesystem::path
     std::istream is(&mem_buf);
 
     Lexer lexer(log, path, is);
-    Parser parser(log, lexer, arena);
+    Parser parser(log, lexer, arena, options, path);
     parser.warns_as_errors = options.warns_as_errors;
     parser.parse(dst);
     return log.errors == 0;

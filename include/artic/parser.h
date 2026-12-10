@@ -25,7 +25,7 @@ bool parse_file(Log&, Arena&, ast::ModDecl&, std::filesystem::path, const Parser
 /// Generates an AST from a stream of tokens.
 class Parser : public Logger {
 public:
-    Parser(Log& log, Lexer&, Arena&);
+    Parser(Log& log, Lexer&, Arena&, const ParserOptions&, std::optional<std::filesystem::path> file);
 
     /// Parses a program read from the Lexer object.
     /// Errors are reported by the Logger.
@@ -218,6 +218,8 @@ private:
     Lexer& lexer_;
     Loc prev_;
     Arena& _arena;
+    const ParserOptions& options_;
+    std::optional<std::filesystem::path> file_;
 };
 
 } // namespace artic

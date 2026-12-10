@@ -6,8 +6,8 @@
 
 namespace artic {
 
-Parser::Parser(Log& log, Lexer& lexer, Arena& arena)
-    : Logger(log), lexer_(lexer), _arena(arena)
+Parser::Parser(Log& log, Lexer& lexer, Arena& arena, const ParserOptions& options, std::optional<std::filesystem::path> file)
+    : Logger(log), lexer_(lexer), _arena(arena), options_(options), file_(file)
 {
     for (int i = 0; i < max_ahead; i++)
         ahead_[i] = Token(Loc());
@@ -16,6 +16,7 @@ Parser::Parser(Log& log, Lexer& lexer, Arena& arena)
 }
 
 void Parser::parse(ast::ModDecl& dst) {
+    Tracker tracker(this);
     while (ahead().tag() != Token::End)
         dst.decls.push_back(parse_decl(true));
 }
@@ -274,6 +275,27 @@ Ptr<ast::ModDecl> Parser::parse_mod_decl() {
     eat(Token::Mod);
     auto id = parse_id();
     PtrVector<ast::Decl> decls;
+    if (accept(Token::Semi)) {
+        auto module = _arena.make_ptr<ast::ModDecl>(tracker(), std::move(id), std::move(decls));
+        if (!file_) {
+            error(tracker(), "cannot reference module in other files because we don't know the path of the current file");
+            return module;
+        }
+        const auto parent_folder = file_->parent_path();
+        auto filename = module->id.name;
+        auto module_art_file = parent_folder / std::filesystem::path(filename + ".art");
+        auto module_art_in_folderfile = parent_folder / std::filesystem::path(filename) / std::filesystem::path(filename + ".art");
+        if (std::filesystem::exists(module_art_file)) {
+            parse_file(log, _arena, *module, module_art_file, options_);
+            return module;
+        }
+        if (std::filesystem::exists(module_art_in_folderfile)) {
+            parse_file(log, _arena, *module, module_art_in_folderfile, options_);
+            return module;
+        }
+        error(tracker(), "neither {} nor {} exist !", module_art_file, module_art_in_folderfile);
+        return module;
+    }
     expect(Token::LBrace);
     while (ahead().tag() != Token::End && ahead().tag() != Token::RBrace)
         decls.emplace_back(parse_decl(true));
