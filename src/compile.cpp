@@ -65,7 +65,7 @@ struct MemBuf : public std::streambuf {
     }
 };
 
-bool parse_file(Log& log, Arena& arena, ast::ModDecl& dst, std::filesystem::path path, const ParserOptions& options) {
+bool parse_file(Log& log, Arena& arena, ast::ModDecl& dst, std::filesystem::path path, const ParserOptions& options, std::unordered_set<std::filesystem::path>& seen) {
     // Tabs to spaces conversion is necessary in order to provide good error diagnostics.
     auto data = read_file(path);
     if (!data) {
@@ -80,7 +80,7 @@ bool parse_file(Log& log, Arena& arena, ast::ModDecl& dst, std::filesystem::path
     std::istream is(&mem_buf);
 
     Lexer lexer(log, path, is);
-    Parser parser(log, lexer, arena, options, path);
+    Parser parser(log, lexer, arena, options, seen, path);
     parser.warns_as_errors = options.warns_as_errors;
     parser.parse(dst);
     return log.errors == 0;
@@ -100,8 +100,9 @@ std::tuple<Ptr<ast::ModDecl>, bool> compile(
         .tab_width = tab_width,
         .warns_as_errors = warns_as_errors,
     };
+    std::unordered_set<std::filesystem::path> seen;
     for (size_t i = 0, n = file_names.size(); i < n; ++i) {
-        if (!parse_file(log, arena, *program, file_names[i], parser_options))
+        if (!parse_file(log, arena, *program, file_names[i], parser_options, seen))
             return std::make_tuple(std::move(program), false);
     }
 

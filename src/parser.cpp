@@ -6,8 +6,8 @@
 
 namespace artic {
 
-Parser::Parser(Log& log, Lexer& lexer, Arena& arena, const ParserOptions& options, std::optional<std::filesystem::path> file)
-    : Logger(log), lexer_(lexer), _arena(arena), options_(options), file_(file)
+Parser::Parser(Log& log, Lexer& lexer, Arena& arena, const ParserOptions& options, std::unordered_set<std::filesystem::path>& seen, std::optional<std::filesystem::path> file)
+    : Logger(log), lexer_(lexer), _arena(arena), options_(options), seen_(seen), file_(file)
 {
     for (int i = 0; i < max_ahead; i++)
         ahead_[i] = Token(Loc());
@@ -16,6 +16,13 @@ Parser::Parser(Log& log, Lexer& lexer, Arena& arena, const ParserOptions& option
 }
 
 void Parser::parse(ast::ModDecl& dst) {
+    if (file_) {
+        if (seen_.contains(*file_)) {
+            error(dst.loc, "we've already parsed {}, check for recursive/duplicate imports", *file_);
+            return;
+        }
+        seen_.emplace(*file_);
+    }
     Tracker tracker(this);
     while (ahead().tag() != Token::End)
         dst.decls.push_back(parse_decl(true));
@@ -286,11 +293,11 @@ Ptr<ast::ModDecl> Parser::parse_mod_decl() {
         auto module_art_file = parent_folder / std::filesystem::path(filename + ".art");
         auto module_art_in_folderfile = parent_folder / std::filesystem::path(filename) / std::filesystem::path(filename + ".art");
         if (std::filesystem::exists(module_art_file)) {
-            parse_file(log, _arena, *module, module_art_file, options_);
+            parse_file(log, _arena, *module, module_art_file, options_, seen_);
             return module;
         }
         if (std::filesystem::exists(module_art_in_folderfile)) {
-            parse_file(log, _arena, *module, module_art_in_folderfile, options_);
+            parse_file(log, _arena, *module, module_art_in_folderfile, options_, seen_);
             return module;
         }
         error(tracker(), "neither {} nor {} exist !", module_art_file, module_art_in_folderfile);

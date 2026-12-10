@@ -8,6 +8,7 @@
 #include <optional>
 #include <string>
 #include <filesystem>
+#include <unordered_set>
 
 #include "artic/log.h"
 #include "artic/lexer.h"
@@ -20,12 +21,12 @@ struct ParserOptions {
     bool warns_as_errors;
 };
 
-bool parse_file(Log&, Arena&, ast::ModDecl&, std::filesystem::path, const ParserOptions&);
+bool parse_file(Log&, Arena&, ast::ModDecl&, std::filesystem::path, const ParserOptions&, std::unordered_set<std::filesystem::path>&);
 
 /// Generates an AST from a stream of tokens.
 class Parser : public Logger {
 public:
-    Parser(Log& log, Lexer&, Arena&, const ParserOptions&, std::optional<std::filesystem::path> file);
+    Parser(Log& log, Lexer&, Arena&, const ParserOptions&, std::unordered_set<std::filesystem::path>&, std::optional<std::filesystem::path> file);
 
     /// Parses a program read from the Lexer object.
     /// Errors are reported by the Logger.
@@ -219,6 +220,7 @@ private:
     Loc prev_;
     Arena& _arena;
     const ParserOptions& options_;
+    std::unordered_set<std::filesystem::path>& seen_;
     std::optional<std::filesystem::path> file_;
 };
 

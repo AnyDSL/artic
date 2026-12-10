@@ -88,8 +88,8 @@ add_test(NAME simple_compare     COMMAND artic --print-ast ${CMAKE_CURRENT_SOURC
 add_test(NAME simple_double_ptr  COMMAND artic --print-ast ${CMAKE_CURRENT_SOURCE_DIR}/simple/double_ptr.art)
 add_test(NAME simple_math        COMMAND artic --print-ast ${CMAKE_CURRENT_SOURCE_DIR}/simple/math.art)
 add_test(NAME simple_ext_type    COMMAND artic --print-ast ${CMAKE_CURRENT_SOURCE_DIR}/simple/external_type.art)
-add_test(NAME simple_multi_file  COMMAND artic --print-ast ${CMAKE_CURRENT_SOURCE_DIR}/simple/multi_files/main1.art)
-add_test(NAME simple_multi_file  COMMAND artic --print-ast ${CMAKE_CURRENT_SOURCE_DIR}/simple/multi_files/main2.art)
+add_test(NAME simple_multi_file1 COMMAND artic --print-ast ${CMAKE_CURRENT_SOURCE_DIR}/simple/multi_files/main1.art)
+add_test(NAME simple_multi_file2 COMMAND artic --print-ast ${CMAKE_CURRENT_SOURCE_DIR}/simple/multi_files/main2.art)
 
 add_test(NAME thorin_closure_conv_no_op             COMMAND artic --print-ast -g --emit-c ${CMAKE_CURRENT_SOURCE_DIR}/thorin/closure_conv_no_op.art)
 add_test(NAME thorin_closure_conv_empty_env         COMMAND artic --print-ast -g --emit-c ${CMAKE_CURRENT_SOURCE_DIR}/thorin/closure_conv_empty_env.art)
@@ -182,6 +182,8 @@ add_failure_test(NAME failure_attrs          COMMAND artic ${CMAKE_CURRENT_SOURC
 add_failure_test(NAME failure_not_written_to COMMAND artic --warnings-as-errors ${CMAKE_CURRENT_SOURCE_DIR}/failure/not_written_to.art)
 add_failure_test(NAME failure_not_sized      COMMAND artic ${CMAKE_CURRENT_SOURCE_DIR}/failure/not_sized.art)
 add_failure_test(NAME missing_file           COMMAND artic ${CMAKE_CURRENT_SOURCE_DIR}/failure/missing_file.art)
+add_failure_test(NAME double_declared_mods   COMMAND artic ${CMAKE_CURRENT_SOURCE_DIR}/failure/dag_modules/main.art)
+add_failure_test(NAME mutually_declared_mods COMMAND artic ${CMAKE_CURRENT_SOURCE_DIR}/failure/rec_modules/a.art)
 
 set(CODEGEN_TESTS "")
 if (Thorin_HAS_LLVM_SUPPORT)
