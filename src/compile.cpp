@@ -8,6 +8,33 @@
 
 namespace artic {
 
+static std::optional<std::string> read_file(const std::filesystem::path& file) {
+    std::ifstream is(file);
+    if (!is)
+        return std::nullopt;
+    // Try/catch needed in case file is a directory (throws exception upon read)
+    try {
+        return std::make_optional(std::string(
+            std::istreambuf_iterator<char>(is),
+            std::istreambuf_iterator<char>()
+        ));
+    } catch (...) {
+        return std::nullopt;
+    }
+}
+
+static std::string tabs_to_spaces(const std::string& str, size_t indent) {
+    std::string res;
+    res.reserve(str.size());
+    for (auto c : str) {
+        size_t n = 1;
+        if (c == '\t')
+            n = indent, c = ' ';
+        res.append(n, c);
+    }
+    return res;
+}
+
 // A read-only buffer from memory, not performing any copy.
 struct MemBuf : public std::streambuf {
     MemBuf(const std::string& str) {
@@ -38,31 +65,46 @@ struct MemBuf : public std::streambuf {
     }
 };
 
+std::tuple<Ptr<ast::ModDecl>, bool> parse_file(Log& log, Arena& arena, std::filesystem::path path, const ParserOptions& options) {
+    // Tabs to spaces conversion is necessary in order to provide good error diagnostics.
+    auto data = read_file(path);
+    if (!data) {
+        log::error("cannot open file '{}'", path);
+        return { nullptr, false };
+    }
+    auto file_data = tabs_to_spaces(*data, options.tab_width);
+
+    if (log.locator)
+        log.locator->register_file(path, file_data);
+    MemBuf mem_buf(file_data);
+    std::istream is(&mem_buf);
+
+    Lexer lexer(log, path, is);
+    Parser parser(log, lexer, arena);
+    parser.warns_as_errors = options.warns_as_errors;
+    auto module = parser.parse();
+    return std::make_tuple(std::move(module), log.errors == 0);
+}
+
 std::tuple<Ptr<ast::ModDecl>, bool> compile(
     const std::vector<std::string>& file_names,
-    const std::vector<std::string>& file_data,
+    size_t tab_width,
     bool warns_as_errors,
     bool enable_all_warns,
     Arena& arena,
-    TypeTable& type_table,
     thorin::World& world,
     Log& log)
 {
-    assert(file_data.size() == file_names.size());
     auto program = arena.make_ptr<ast::ModDecl>();
+    ParserOptions parser_options = {
+        .tab_width = tab_width,
+        .warns_as_errors = warns_as_errors,
+    };
     for (size_t i = 0, n = file_names.size(); i < n; ++i) {
-        if (log.locator)
-            log.locator->register_file(file_names[i], file_data[i]);
-        MemBuf mem_buf(file_data[i]);
-        std::istream is(&mem_buf);
-
-        Lexer lexer(log, file_names[i], is);
-        Parser parser(log, lexer, arena);
-        parser.warns_as_errors = warns_as_errors;
-        auto module = parser.parse();
-        if (log.errors > 0)
+        auto [module, no_errors] = parse_file(log, arena, file_names[i], parser_options);
+        if (!no_errors)
             return std::make_tuple(std::move(program), false);
-
+        assert(module);
         program->decls.insert(
             program->decls.end(),
             std::make_move_iterator(module->decls.begin()),
@@ -77,6 +119,7 @@ std::tuple<Ptr<ast::ModDecl>, bool> compile(
     if (enable_all_warns)
         name_binder.warn_on_shadowing = true;
 
+    TypeTable type_table;
     TypeChecker type_checker(log, type_table, arena);
     type_checker.warns_as_errors = warns_as_errors;
 
@@ -97,7 +140,7 @@ std::tuple<Ptr<ast::ModDecl>, bool> compile(
 /// Entry-point for the JIT in the runtime system
 bool compile(
     const std::vector<std::string>& file_names,
-    const std::vector<std::string>& file_data,
+    /* no longer used */ const std::vector<std::string>& file_data,
     thorin::World& world,
     std::ostream& error_stream)
 {
@@ -106,6 +149,5 @@ bool compile(
     log::Output out(error_stream, false);
     Log log(out, &locator);
     Arena arena;
-    TypeTable type_table;
-    return get<1>(artic::compile(file_names, file_data, false, false, arena, type_table, world, log));
+    return get<1>(artic::compile(file_names, 4, false, false, arena, world, log));
 }

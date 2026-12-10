@@ -7,12 +7,20 @@
 #include <array>
 #include <optional>
 #include <string>
+#include <filesystem>
 
 #include "artic/log.h"
 #include "artic/lexer.h"
 #include "artic/ast.h"
 
 namespace artic {
+
+struct ParserOptions {
+    size_t tab_width;
+    bool warns_as_errors;
+};
+
+std::tuple<Ptr<ast::ModDecl>, bool> parse_file(Log&, Arena&, std::filesystem::path, const ParserOptions&);
 
 /// Generates an AST from a stream of tokens.
 class Parser : public Logger {

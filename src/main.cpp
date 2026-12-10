@@ -6,7 +6,7 @@
 
 #include "artic/log.h"
 #include "artic/print.h"
-#include "artic/emit.h"
+#include "artic/compile.h"
 #include "artic/locator.h"
 
 #include <thorin/world.h>
@@ -257,33 +257,6 @@ struct ProgramOptions {
     }
 };
 
-static std::optional<std::string> read_file(const std::string& file) {
-    std::ifstream is(file);
-    if (!is)
-        return std::nullopt;
-    // Try/catch needed in case file is a directory (throws exception upon read)
-    try {
-        return std::make_optional(std::string(
-            std::istreambuf_iterator<char>(is),
-            std::istreambuf_iterator<char>()
-        ));
-    } catch (...) {
-        return std::nullopt;
-    }
-}
-
-static std::string tabs_to_spaces(const std::string& str, size_t indent) {
-    std::string res;
-    res.reserve(str.size());
-    for (auto c : str) {
-        size_t n = 1;
-        if (c == '\t')
-            n = indent, c = ' ';
-        res.append(n, c);
-    }
-    return res;
-}
-
 int main(int argc, char** argv) {
     ProgramOptions opts;
     if (!opts.parse(argc, argv))
@@ -306,28 +279,17 @@ int main(int argc, char** argv) {
     Log log(log::err, &locator);
     log.max_errors = opts.max_errors;
 
-    std::vector<std::string> file_data;
-    for (auto& file : opts.files) {
-        // Tabs to spaces conversion is necessary in order to provide good error diagnostics.
-        auto data = read_file(file);
-        if (!data) {
-            log::error("cannot open file '{}'", file);
-            return EXIT_FAILURE;
-        }
-        file_data.emplace_back(tabs_to_spaces(*data, opts.tab_width));
-    }
-
     thorin::Thorin thorin(opts.module_name);
     thorin.world().set(opts.log_level);
     thorin.world().set(std::make_shared<thorin::Stream>(std::cerr));
 
     Arena arena;
-    TypeTable type_table;
     auto [program, success] = compile(
-        opts.files, file_data,
+        opts.files,
+        opts.tab_width,
         opts.warns_as_errors,
         opts.enable_all_warns,
-        arena, type_table, thorin.world(), log);
+        arena, thorin.world(), log);
 
     log.print_summary();
 
