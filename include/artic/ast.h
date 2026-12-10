@@ -1208,7 +1208,7 @@ struct AsmExpr : public Expr {
 
     bool has_side_effect() const override;
 
-    
+
     const tir::Var* infer(TypeChecker&, tir::ExprBuilder&) override;
     void bind(NameBinder&) override;
     void print(Printer&) const override;
