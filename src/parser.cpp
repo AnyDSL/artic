@@ -15,12 +15,9 @@ Parser::Parser(Log& log, Lexer& lexer, Arena& arena)
         next();
 }
 
-Ptr<ast::ModDecl> Parser::parse() {
-    Tracker tracker(this);
-    PtrVector<ast::Decl> decls;
+void Parser::parse(ast::ModDecl& dst) {
     while (ahead().tag() != Token::End)
-        decls.emplace_back(parse_decl(true));
-    return _arena.make_ptr<ast::ModDecl>(tracker(), ast::Identifier(), std::move(decls));
+        dst.decls.push_back(parse_decl(true));
 }
 
 // Declarations --------------------------------------------------------------------

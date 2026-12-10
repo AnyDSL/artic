@@ -20,7 +20,7 @@ struct ParserOptions {
     bool warns_as_errors;
 };
 
-std::tuple<Ptr<ast::ModDecl>, bool> parse_file(Log&, Arena&, std::filesystem::path, const ParserOptions&);
+bool parse_file(Log&, Arena&, ast::ModDecl&, std::filesystem::path, const ParserOptions&);
 
 /// Generates an AST from a stream of tokens.
 class Parser : public Logger {
@@ -29,7 +29,7 @@ public:
 
     /// Parses a program read from the Lexer object.
     /// Errors are reported by the Logger.
-    Ptr<ast::ModDecl> parse();
+    void parse(ast::ModDecl&);
 
 private:
     Ptr<ast::Decl>          parse_decl(bool = false);

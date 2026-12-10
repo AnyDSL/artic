@@ -65,12 +65,12 @@ struct MemBuf : public std::streambuf {
     }
 };
 
-std::tuple<Ptr<ast::ModDecl>, bool> parse_file(Log& log, Arena& arena, std::filesystem::path path, const ParserOptions& options) {
+bool parse_file(Log& log, Arena& arena, ast::ModDecl& dst, std::filesystem::path path, const ParserOptions& options) {
     // Tabs to spaces conversion is necessary in order to provide good error diagnostics.
     auto data = read_file(path);
     if (!data) {
         log::error("cannot open file '{}'", path);
-        return { nullptr, false };
+        return false;
     }
     auto file_data = tabs_to_spaces(*data, options.tab_width);
 
@@ -82,8 +82,8 @@ std::tuple<Ptr<ast::ModDecl>, bool> parse_file(Log& log, Arena& arena, std::file
     Lexer lexer(log, path, is);
     Parser parser(log, lexer, arena);
     parser.warns_as_errors = options.warns_as_errors;
-    auto module = parser.parse();
-    return std::make_tuple(std::move(module), log.errors == 0);
+    parser.parse(dst);
+    return log.errors == 0;
 }
 
 std::tuple<Ptr<ast::ModDecl>, bool> compile(
@@ -101,15 +101,8 @@ std::tuple<Ptr<ast::ModDecl>, bool> compile(
         .warns_as_errors = warns_as_errors,
     };
     for (size_t i = 0, n = file_names.size(); i < n; ++i) {
-        auto [module, no_errors] = parse_file(log, arena, file_names[i], parser_options);
-        if (!no_errors)
+        if (!parse_file(log, arena, *program, file_names[i], parser_options))
             return std::make_tuple(std::move(program), false);
-        assert(module);
-        program->decls.insert(
-            program->decls.end(),
-            std::make_move_iterator(module->decls.begin()),
-            std::make_move_iterator(module->decls.end())
-        );
     }
 
     program->set_super();
