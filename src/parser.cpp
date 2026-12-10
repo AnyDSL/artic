@@ -41,6 +41,7 @@ std::tuple<Ptr<ast::ModDecl>, bool> include_module(Log& log, Arena& arena, const
             .module_path = module_folder_path,
         };
         parse_file(log, arena, *module, options, seen, file);
+        module->set_super();
         return { std::move(module), true };
     }
     if (std::filesystem::exists(module_root_inside_folder)) {
@@ -49,6 +50,7 @@ std::tuple<Ptr<ast::ModDecl>, bool> include_module(Log& log, Arena& arena, const
             .module_path = module_folder_path,
         };
         parse_file(log, arena, *module, options, seen, file);
+        module->set_super();
         return { std::move(module), true };
     }
     log::error("neither {} nor {} exist !", module_root_outside_folder, module_root_inside_folder);

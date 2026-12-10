@@ -1,12 +1,3 @@
-mod core {
-    mod ops {
-        sig Mul[L, R] {
-            type Output;
-            fn mul(L, R) -> Output;
-        }
-    }
-}
-
 struct Vec2f {
     x: f32,
     y: f32
