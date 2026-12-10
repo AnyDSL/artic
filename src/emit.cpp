@@ -2135,7 +2135,7 @@ std::tuple<Ptr<ast::ModDecl>, bool> compile(
 
     program->set_super();
 
-    NameBinder name_binder(log);
+    NameBinder name_binder(log, arena);
     name_binder.warns_as_errors = warns_as_errors;
     if (enable_all_warns)
         name_binder.warn_on_shadowing = true;
