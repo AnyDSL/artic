@@ -21,12 +21,19 @@ struct ParserOptions {
     bool warns_as_errors;
 };
 
-bool parse_file(Log&, Arena&, ast::ModDecl&, std::filesystem::path, const ParserOptions&, std::unordered_set<std::filesystem::path>&);
+struct ModFile {
+    std::filesystem::path file_path;
+    // search paths may or may not be the parent folder of the file
+    // (in line with https://doc.rust-lang.org/edition-guide/rust-2018/path-changes.html)
+    std::filesystem::path module_path;
+};
+
+bool parse_file(Log&, Arena&, ast::ModDecl&, const ParserOptions&, std::unordered_set<std::filesystem::path>&, ModFile);
 
 /// Generates an AST from a stream of tokens.
 class Parser : public Logger {
 public:
-    Parser(Log& log, Lexer&, Arena&, const ParserOptions&, std::unordered_set<std::filesystem::path>&, std::optional<std::filesystem::path> file);
+    Parser(Log& log, Lexer&, Arena&, const ParserOptions&, std::unordered_set<std::filesystem::path>&, std::optional<ModFile>);
 
     /// Parses a program read from the Lexer object.
     /// Errors are reported by the Logger.
@@ -221,7 +228,7 @@ private:
     Arena& _arena;
     const ParserOptions& options_;
     std::unordered_set<std::filesystem::path>& seen_;
-    std::optional<std::filesystem::path> file_;
+    std::optional<ModFile> file_;
 };
 
 } // namespace artic

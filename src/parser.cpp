@@ -6,7 +6,7 @@
 
 namespace artic {
 
-Parser::Parser(Log& log, Lexer& lexer, Arena& arena, const ParserOptions& options, std::unordered_set<std::filesystem::path>& seen, std::optional<std::filesystem::path> file)
+Parser::Parser(Log& log, Lexer& lexer, Arena& arena, const ParserOptions& options, std::unordered_set<std::filesystem::path>& seen, std::optional<ModFile> file)
     : Logger(log), lexer_(lexer), _arena(arena), options_(options), seen_(seen), file_(file)
 {
     for (int i = 0; i < max_ahead; i++)
@@ -17,11 +17,11 @@ Parser::Parser(Log& log, Lexer& lexer, Arena& arena, const ParserOptions& option
 
 void Parser::parse(ast::ModDecl& dst) {
     if (file_) {
-        if (seen_.contains(*file_)) {
-            error(dst.loc, "we've already parsed {}, check for recursive/duplicate imports", *file_);
+        if (seen_.contains(file_->file_path)) {
+            error(dst.loc, "we've already parsed {}, check for recursive/duplicate imports", file_->file_path);
             return;
         }
-        seen_.emplace(*file_);
+        seen_.emplace(file_->file_path);
     }
     Tracker tracker(this);
     while (ahead().tag() != Token::End)
@@ -288,19 +288,28 @@ Ptr<ast::ModDecl> Parser::parse_mod_decl() {
             error(tracker(), "cannot reference module in other files because we don't know the path of the current file");
             return module;
         }
-        const auto parent_folder = file_->parent_path();
+        const auto parent_folder = file_->module_path;
         auto filename = module->id.name;
-        auto module_art_file = parent_folder / std::filesystem::path(filename + ".art");
-        auto module_art_in_folderfile = parent_folder / std::filesystem::path(filename) / std::filesystem::path(filename + ".art");
-        if (std::filesystem::exists(module_art_file)) {
-            parse_file(log, _arena, *module, module_art_file, options_, seen_);
+        auto module_folder_path = parent_folder / std::filesystem::path(filename);
+        auto module_root_outside_folder = parent_folder / std::filesystem::path(filename + ".art");
+        auto module_root_inside_folder = parent_folder / std::filesystem::path(filename) / std::filesystem::path("mod.art");
+        if (std::filesystem::exists(module_root_outside_folder)) {
+            ModFile file = {
+                .file_path = module_root_outside_folder,
+                .module_path = module_folder_path,
+            };
+            parse_file(log, _arena, *module, options_, seen_, file);
             return module;
         }
-        if (std::filesystem::exists(module_art_in_folderfile)) {
-            parse_file(log, _arena, *module, module_art_in_folderfile, options_, seen_);
+        if (std::filesystem::exists(module_root_inside_folder)) {
+            ModFile file = {
+                .file_path = module_root_inside_folder,
+                .module_path = module_folder_path,
+            };
+            parse_file(log, _arena, *module, options_, seen_, file);
             return module;
         }
-        error(tracker(), "neither {} nor {} exist !", module_art_file, module_art_in_folderfile);
+        error(tracker(), "neither {} nor {} exist !", module_root_outside_folder, module_root_inside_folder);
         return module;
     }
     expect(Token::LBrace);
