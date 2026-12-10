@@ -18,6 +18,7 @@ add_library(libartic
     ast.cpp
     bind.cpp
     check.cpp
+    compile.cpp
     emit.cpp
     lexer.cpp
     log.cpp
