@@ -6,8 +6,8 @@
 
 namespace artic {
 
-Parser::Parser(Log& log, Lexer& lexer, Arena& arena)
-    : Logger(log), lexer_(lexer), _arena(arena)
+Parser::Parser(Log& log, Lexer& lexer, Arena& arena, const ParserOptions& options, std::unordered_set<std::filesystem::path>& seen, std::optional<ModFile> file)
+    : Logger(log), lexer_(lexer), _arena(arena), options_(options), seen_(seen), file_(file)
 {
     for (int i = 0; i < max_ahead; i++)
         ahead_[i] = Token(Loc());
@@ -15,12 +15,44 @@ Parser::Parser(Log& log, Lexer& lexer, Arena& arena)
         next();
 }
 
-Ptr<ast::ModDecl> Parser::parse() {
+void Parser::parse(ast::ModDecl& dst) {
+    if (file_) {
+        if (seen_.contains(file_->file_path)) {
+            error(dst.loc, "we've already parsed {}, check for recursive/duplicate imports", file_->file_path);
+            return;
+        }
+        seen_.emplace(file_->file_path);
+    }
     Tracker tracker(this);
-    PtrVector<ast::Decl> decls;
     while (ahead().tag() != Token::End)
-        decls.emplace_back(parse_decl(true));
-    return _arena.make_ptr<ast::ModDecl>(tracker(), false, ast::Identifier(), nullptr, std::move(decls), nullptr);
+        dst.decls.push_back(parse_decl(true));
+}
+
+std::tuple<Ptr<ast::ModDecl>, bool> include_module(Log& log, Arena& arena, const Loc& loc, const ParserOptions& options, std::unordered_set<std::filesystem::path>& seen, const std::filesystem::path& parent_folder, ast::Identifier&& id) {
+    auto filename = id.name;
+    PtrVector<ast::Decl> decls;
+    auto module = arena.make_ptr<ast::ModDecl>(loc, false, std::move(id), nullptr, std::move(decls), nullptr);
+    auto module_folder_path = parent_folder / std::filesystem::path(filename);
+    auto module_root_outside_folder = parent_folder / std::filesystem::path(filename + ".art");
+    auto module_root_inside_folder = parent_folder / std::filesystem::path(filename) / std::filesystem::path("mod.art");
+    if (std::filesystem::exists(module_root_outside_folder)) {
+        ModFile file = {
+            .file_path = module_root_outside_folder,
+            .module_path = module_folder_path,
+        };
+        parse_file(log, arena, *module, options, seen, file);
+        return { std::move(module), true };
+    }
+    if (std::filesystem::exists(module_root_inside_folder)) {
+        ModFile file = {
+            .file_path = module_root_inside_folder,
+            .module_path = module_folder_path,
+        };
+        parse_file(log, arena, *module, options, seen, file);
+        return { std::move(module), true };
+    }
+    log::error("neither {} nor {} exist !", module_root_outside_folder, module_root_inside_folder);
+    return { std::move(module), false };
 }
 
 // Declarations --------------------------------------------------------------------
@@ -304,6 +336,17 @@ Ptr<ast::ModDecl> Parser::parse_mod_decl(bool sig) {
             implements = parse_signatures_list();
     }
     PtrVector<ast::Decl> decls;
+    if (!sig && accept(Token::Semi)) {
+        if (!file_) {
+            auto module = _arena.make_ptr<ast::ModDecl>(tracker(), false, std::move(id), nullptr, std::move(decls), nullptr);
+            error(tracker(), "cannot reference module in other files because we don't know the path of the current file");
+            return module;
+        }
+        auto [mod, ok] = include_module(log, _arena, tracker(), options_, seen_, file_->module_path, std::move(id));
+        if (!ok)
+            errors++;
+        return std::move(mod);
+    }
     expect(Token::LBrace);
     while (ahead().tag() != Token::End && ahead().tag() != Token::RBrace)
         decls.emplace_back(parse_decl(true, sig));

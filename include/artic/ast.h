@@ -1571,6 +1571,7 @@ struct ModDecl : public NamedDecl {
     PtrVector<Decl> decls;
     Ptr<SignaturesList> implements;
     ModDecl* super = nullptr;
+    bool hidden = false;
 
     // Created in infer_head
     mutable const tir::Var* head = nullptr;

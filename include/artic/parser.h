@@ -7,6 +7,8 @@
 #include <array>
 #include <optional>
 #include <string>
+#include <filesystem>
+#include <unordered_set>
 
 #include "artic/log.h"
 #include "artic/lexer.h"
@@ -14,14 +16,30 @@
 
 namespace artic {
 
+struct ParserOptions {
+    size_t tab_width;
+    bool warns_as_errors;
+};
+
+struct ModFile {
+    std::filesystem::path file_path;
+    // search paths may or may not be the parent folder of the file
+    // (in line with https://doc.rust-lang.org/edition-guide/rust-2018/path-changes.html)
+    std::filesystem::path module_path;
+};
+
+bool parse_file(Log&, Arena&, ast::ModDecl&, const ParserOptions&, std::unordered_set<std::filesystem::path>&, ModFile);
+
+std::tuple<Ptr<ast::ModDecl>, bool> include_module(Log&, Arena&, const Loc&, const ParserOptions&, std::unordered_set<std::filesystem::path>&, const std::filesystem::path&, ast::Identifier&&);
+
 /// Generates an AST from a stream of tokens.
 class Parser : public Logger {
 public:
-    Parser(Log& log, Lexer&, Arena&);
+    Parser(Log& log, Lexer&, Arena&, const ParserOptions&, std::unordered_set<std::filesystem::path>&, std::optional<ModFile>);
 
     /// Parses a program read from the Lexer object.
     /// Errors are reported by the Logger.
-    Ptr<ast::ModDecl> parse();
+    void parse(ast::ModDecl&);
 
 private:
     Ptr<ast::Decl>          parse_decl(bool = false, bool = false);
@@ -211,6 +229,9 @@ private:
     Lexer& lexer_;
     Loc prev_;
     Arena& _arena;
+    const ParserOptions& options_;
+    std::unordered_set<std::filesystem::path>& seen_;
+    std::optional<ModFile> file_;
 };
 
 } // namespace artic

@@ -2,6 +2,7 @@ add_library(libartic
     ../include/artic/ast.h
     ../include/artic/bind.h
     ../include/artic/cast.h
+    ../include/artic/compile.h
     ../include/artic/check.h
     ../include/artic/emit.h
     ../include/artic/lexer.h
@@ -28,6 +29,7 @@ add_library(libartic
     ast.cpp
     bind.cpp
     check.cpp
+    compile.cpp
     emit.cpp
     lexer.cpp
     log.cpp
@@ -77,3 +79,9 @@ endif ()
 if (Thorin_HAS_SPIRV_SUPPORT)
     target_compile_definitions(artic PUBLIC -DENABLE_SPIRV)
 endif ()
+
+add_custom_command(
+    TARGET artic POST_BUILD
+    COMMAND ${CMAKE_COMMAND} -E copy_directory
+    ${PROJECT_SOURCE_DIR}/library
+    ${PROJECT_BINARY_DIR}/library)

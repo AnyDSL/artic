@@ -195,18 +195,6 @@ private:
     const thorin::Def* cast_pointers(const thorin::Def*, const tir::TypeVar*, const tir::AddrType*, const tir::TypeVar*, const tir::AddrType*, thorin::Debug);
 };
 
-/// Helper function to compile a set of files and generate an AST and a thorin module.
-/// Errors are reported in the log, and this function returns true on success.
-std::tuple<Ptr<ast::ModDecl>, std::unique_ptr<tir::Root>, bool> compile(
-    const std::vector<std::string>& file_names,
-    const std::vector<std::string>& file_data,
-    bool warns_as_errors,
-    bool enable_all_warns,
-    bool print_unspecialized,
-    ::Arena& arena,
-    thorin::World& world,
-    Log& log);
-
 } // namespace artic
 
 #endif // ARTIC_EMIT_H

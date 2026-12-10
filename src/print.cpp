@@ -613,6 +613,8 @@ void ExtTypeDecl::print(Printer& p) const {
 }
 
 void ModDecl::print(Printer& p) const {
+    if (hidden && !getenv("ARTIC_PRINT_HIDDEN_AST_NODES"))
+        return;
     if (attrs) attrs->print(p);
     bool anon = id.name == "";
     if (!anon) {
