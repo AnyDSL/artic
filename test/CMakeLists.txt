@@ -88,7 +88,8 @@ add_test(NAME simple_compare     COMMAND artic --print-ast ${CMAKE_CURRENT_SOURC
 add_test(NAME simple_double_ptr  COMMAND artic --print-ast ${CMAKE_CURRENT_SOURCE_DIR}/simple/double_ptr.art)
 add_test(NAME simple_math        COMMAND artic --print-ast ${CMAKE_CURRENT_SOURCE_DIR}/simple/math.art)
 add_test(NAME simple_ext_type    COMMAND artic --print-ast ${CMAKE_CURRENT_SOURCE_DIR}/simple/external_type.art)
-add_test(NAME simple_multi_file  COMMAND artic --print-ast ${CMAKE_CURRENT_SOURCE_DIR}/simple/multi_files/main.art)
+add_test(NAME simple_multi_file  COMMAND artic --print-ast ${CMAKE_CURRENT_SOURCE_DIR}/simple/multi_files/main1.art)
+add_test(NAME simple_multi_file  COMMAND artic --print-ast ${CMAKE_CURRENT_SOURCE_DIR}/simple/multi_files/main2.art)
 
 add_test(NAME thorin_closure_conv_no_op             COMMAND artic --print-ast -g --emit-c ${CMAKE_CURRENT_SOURCE_DIR}/thorin/closure_conv_no_op.art)
 add_test(NAME thorin_closure_conv_empty_env         COMMAND artic --print-ast -g --emit-c ${CMAKE_CURRENT_SOURCE_DIR}/thorin/closure_conv_empty_env.art)
