@@ -1,12 +1,14 @@
 #include "artic/emit.h"
-#include "artic/types.h"
+#include "artic/tir/type.h"
+#include "artic/tir/inspect.h"
+#include "artic/tir/passes.h"
+#include "artic/tir/print.h"
 #include "artic/ast.h"
 #include "artic/print.h"
 #include "artic/locator.h"
 #include "artic/parser.h"
 #include "artic/bind.h"
 #include "artic/check.h"
-#include "artic/summoner.h"
 
 #include <thorin/def.h>
 #include <thorin/type.h>
@@ -14,474 +16,40 @@
 
 namespace artic {
 
-/// Pattern matching compiler inspired from
-/// "Compiling Pattern Matching to Good Decision Trees",
-/// by Luc Maranget.
-class PtrnCompiler {
-public:
-    struct MatchCase {
-        const ast::Ptrn* ptrn;
-        const ast::Expr* expr;
-        const ast::Node* node;
-
-        bool is_redundant = true;
-        thorin::Continuation* cont = nullptr;
-        const thorin::Continuation* target;
-        std::vector<const struct ast::IdPtrn*> bound_ptrns;
-
-        MatchCase(
-            const ast::Ptrn* ptrn,
-            const ast::Expr* expr,
-            const ast::Node* node,
-            const thorin::Continuation* target)
-            : ptrn(ptrn)
-            , expr(expr)
-            , node(node)
-            , target(target)
-        {
-            ptrn->collect_bound_ptrns(bound_ptrns);
-        }
-
-        const thorin::Def* emit(Emitter&);
-    };
-
-    static void emit(
-        Emitter& emitter,
-        const ast::Node& node,
-        const ast::Expr& expr,
-        std::vector<MatchCase>&& cases,
-        std::unordered_map<const ast::IdPtrn*, const thorin::Def*>&& matched_values);
-
-private:
-    // Note: `nullptr`s are used to denote row elements that are not connected to any pattern
-    using Row = std::pair<std::vector<const ast::Ptrn*>, MatchCase*>;
-    using Value = std::pair<const thorin::Def*, const Type*>;
-    using Cost = size_t;
-
+struct ScopeGuard {
     Emitter& emitter;
-    const ast::Node& node;
-    const ast::Expr& expr;
-    std::vector<Row> rows;
-    std::vector<Value> values;
-    std::unordered_map<const ast::IdPtrn*, const thorin::Def*>& matched_values;
-    PtrVector<ast::Ptrn> tmp_ptrns;
+    const LazyEmit* old;
 
-    PtrnCompiler(
-        Emitter& emitter,
-        const ast::Node& node,
-        const ast::Expr& expr,
-        std::vector<Row>&& rows,
-        std::vector<Value>&& values,
-        std::unordered_map<const ast::IdPtrn*, const thorin::Def*>& matched_values)
-        : emitter(emitter)
-        , node(node)
-        , expr(expr)
-        , rows(std::move(rows))
-        , values(std::move(values))
-        , matched_values(matched_values)
-    {}
-
-    static bool is_wildcard(const ast::Ptrn* ptrn) {
-        return !ptrn || ptrn->isa<ast::IdPtrn>();
+    ScopeGuard(Emitter& emitter, const LazyEmit& scope) : emitter(emitter) {
+        old = &scope;
+        std::swap(emitter.cur_module, old);
     }
-
-    template <typename T>
-    static void remove_col(std::vector<T>& vector, size_t col) {
-        std::swap(vector[col], vector.back());
-        vector.pop_back();
+    ScopeGuard(const ScopeGuard&) = delete;
+    ~ScopeGuard() {
+        std::swap(emitter.cur_module, old);
     }
-
-    template <typename F>
-    void apply_heuristic(std::vector<bool>& enabled, const F& f) const {
-        std::vector<Cost> cost(values.size());
-        Cost min_cost = std::numeric_limits<Cost>::max();
-        for (size_t i = 0, n = values.size(); i < n; ++i) {
-            if (enabled[i]) {
-                cost[i] = f(i);
-                min_cost = std::min(min_cost, cost[i]);
-            }
-        }
-        for (size_t i = 0, n = values.size(); i < n; ++i)
-            enabled[i] = enabled[i] & (cost[i] == min_cost);
-    }
-
-    static bool is_complete(const Type* type, size_t ctor_count) {
-        if (is_bool_type(type) && ctor_count == 2)
-            return true;
-        else if (
-            auto [_, enum_type] = match_app<EnumType>(type);
-            enum_type && enum_type->member_count() == ctor_count)
-            return true;
-        return false;
-    }
-
-    size_t pick_col() const {
-        // This applies the f, d and b heuristics, as suggested in the article listed above.
-        std::vector<bool> enabled(values.size(), true);
-        apply_heuristic(enabled, [this] (size_t i) -> Cost{
-            return is_wildcard(rows[0].first[i]) ? 1 : 0;
-        });
-        apply_heuristic(enabled, [this] (size_t i) -> Cost {
-            Cost cost = 0;
-            for (auto& row : rows)
-                cost += is_wildcard(row.first[i]) ? 1 : 0;
-            return cost;
-        });
-        apply_heuristic(enabled, [this] (size_t i) -> Cost {
-            std::unordered_set<const thorin::Def*> ctors;
-            for (auto& row : rows) {
-                if (!is_wildcard(row.first[i]))
-                    ctors.emplace(emitter.ctor_index(*row.first[i]));
-            }
-            // If the match expression is complete, then the default case can be omitted
-            return is_complete(values[i].second, ctors.size()) ? ctors.size() : ctors.size() + 1;
-        });
-        return std::find(enabled.begin(), enabled.end(), true) - enabled.begin();
-    }
-
-    // Transforms the rows such that tuples and structures are completely deconstructed
-    void expand() {
-        for (size_t i = 0; i < values.size();) {
-            // Replace patterns by their sub-patterns, if possible
-            // i.e if the pattern is `z as (x, y)` then we replace it with `(x, y)`
-            // and remember that `z` maps to the value bound to `(x, y)`
-            for (auto& row : rows) {
-                if (!row.first[i])
-                    continue;
-                while (true) {
-                    if (auto id_ptrn = row.first[i]->isa<ast::IdPtrn>(); id_ptrn && id_ptrn->sub_ptrn) {
-                        matched_values.emplace(id_ptrn, values[i].first);
-                        row.first[i] = id_ptrn->sub_ptrn.get();
-                    } else
-                        break;
-                }
-            }
-
-            auto type = values[i].second;
-            auto [type_app, struct_type] = match_app<StructType>(type);
-
-            // Can only expand tuples or structures
-            size_t member_count = 0;
-            if (struct_type)
-                member_count = struct_type->member_count();
-            else if (auto tuple_type = type->isa<TupleType>())
-                member_count = tuple_type->args.size();
-            else if (auto sized_array_type = type->isa<SizedArrayType>())
-                member_count = sized_array_type->size;
-            else {
-                // Move to the next column
-                i++;
-                continue;
-            }
-
-            // Expand the patterns in this column, for each row
-            for (auto& row : rows) {
-                std::vector<const ast::Ptrn*> new_elems(member_count, nullptr);
-                if (row.first[i]) {
-                    if (auto struct_ptrn = row.first[i]->isa<ast::RecordPtrn>()) {
-                        for (auto& field : struct_ptrn->fields) {
-                            if (!field->is_etc())
-                                new_elems[field->index] = field->ptrn.get();
-                        }
-                    } else if (auto ctor_ptrn = row.first[i]->isa<ast::CtorPtrn>()) {
-                        // This must be a tuple-like struct.
-                        if (struct_type->member_count() == 1)
-                            new_elems[0] = ctor_ptrn->arg.get();
-                        else {
-                            for (size_t j = 0; j < member_count; ++j)
-                                new_elems[j] = ctor_ptrn->arg->as<ast::TuplePtrn>()->args[j].get();
-                        }
-                    } else if (auto tuple_ptrn = row.first[i]->isa<ast::TuplePtrn>()) {
-                        for (size_t j = 0; j < member_count; ++j)
-                            new_elems[j] = tuple_ptrn->args[j].get();
-                    } else if (auto array_ptrn = row.first[i]->isa<ast::ArrayPtrn>()) {
-                        for (size_t j = 0; j < member_count; ++j)
-                            new_elems[j] = array_ptrn->elems[j].get();
-                    } else if (auto literal_ptrn = row.first[i]->isa<ast::LiteralPtrn>()) {
-                        // This must be a string. In that case we need to create a literal
-                        // pattern for each character.
-                        assert(literal_ptrn->lit.is_string());
-                        assert(literal_ptrn->lit.as_string().size() + 1 == member_count);
-                        const char* str = literal_ptrn->lit.as_string().c_str();
-                        for (size_t j = 0; j < member_count; ++j) {
-                            auto char_ptrn = emitter.arena.make_ptr<ast::LiteralPtrn>(literal_ptrn->loc, uint8_t(str[j]));
-                            char_ptrn->type = type->type_table.prim_type(ast::PrimType::U8);
-                            new_elems[j] = char_ptrn.get();
-                            tmp_ptrns.emplace_back(std::move(char_ptrn));
-                        }
-                    } else {
-                        matched_values.emplace(row.first[i]->as<ast::IdPtrn>(), values[i].first);
-                    }
-                }
-                remove_col(row.first, i);
-                row.first.insert(row.first.end(), new_elems.begin(), new_elems.end());
-            }
-
-            // Expand the value to match against
-            std::vector<Value> new_values(member_count);
-            for (size_t j = 0; j < member_count; ++j) {
-                new_values[j].first  = emitter.world.extract(values[i].first, j, emitter.debug_info(expr));
-                new_values[j].second = member_type(type, j);
-            }
-            remove_col(values, i);
-            values.insert(values.end(), new_values.begin(), new_values.end());
-        }
-    }
-
-    void compile() {
-        if (rows.empty())
-            return emitter.non_exhaustive_match(*node.as<ast::MatchExpr>());
-
-        expand();
-        if (std::all_of(
-                rows.front().first.begin(),
-                rows.front().first.end(),
-                [] (const ast::Ptrn* ptrn) {
-                    return is_wildcard(ptrn);
-                }))
-        {
-            // If the first row is made of only wildcards, it is a match
-            rows.front().second->is_redundant = false;
-            for (size_t i = 0, n = rows.front().first.size(); i < n; ++i) {
-                auto ptrn = rows.front().first[i];
-                // Emit names that are bound in this row
-                if (ptrn && ptrn->isa<ast::IdPtrn>())
-                    matched_values.emplace(ptrn->as<ast::IdPtrn>(), values[i].first);
-            }
-            auto case_block = rows.front().second->emit(emitter);
-
-            // Map the matched patterns to arguments of the continuation
-            auto& bound_ptrns = rows.front().second->bound_ptrns;
-            thorin::Array<const thorin::Def*> args(bound_ptrns.size());
-            for (size_t i = 0, n = bound_ptrns.size(); i < n; ++i)
-                args[i] = matched_values[bound_ptrns[i]];
-            emitter.jump(case_block, emitter.world.tuple(args));
-            return;
-        }
-
-#ifndef NDEBUG
-        for (auto& row : rows)
-            assert(row.first.size() == values.size());
-#endif
-
-        // Map from constructor index (e.g. literal or enumeration option index, encoded as an integer) to row.
-        std::unordered_map<const thorin::Def*, std::vector<Row>> ctors;
-        std::vector<Row> wildcards;
-
-        auto col = pick_col();
-        auto col_type = values[col].second;
-        auto [type_app, enum_type] = match_app<EnumType>(col_type);
-
-        // First, collect constructors
-        for (auto& row : rows) {
-            if (!is_wildcard(row.first[col]))
-                ctors.emplace(emitter.ctor_index(*row.first[col]), std::vector<Row>());
-        }
-
-        // Then, build the new rows for each constructor case
-        for (auto& row : rows) {
-            if (is_wildcard(row.first[col])) {
-                if (row.first[col])
-                    matched_values.emplace(row.first[col]->as<ast::IdPtrn>(), values[col].first);
-                remove_col(row.first, col);
-                for (auto& [ctor_index, ctor_rows] : ctors) {
-                    // Wildcard rows "fall" in all sub-trees
-                    ctor_rows.push_back(row);
-                    if (enum_type) {
-                        auto index = thorin::primlit_value<uint64_t>(ctor_index);
-                        // If the sub-tree introduces the extracted contents of an enum variant, add a dummy column to the row
-                        if (!is_unit_type(enum_type->member_type(index)))
-                            ctor_rows.back().first.push_back(nullptr);
-                    }
-                }
-                wildcards.emplace_back(std::move(row));
-            } else {
-                auto ptrn = row.first[col];
-                remove_col(row.first, col);
-                if (auto call_ptrn = ptrn->isa<ast::CtorPtrn>(); call_ptrn && call_ptrn->arg) {
-                    row.first.push_back(call_ptrn->arg.get());
-                } else if (auto record_ptrn = ptrn->isa<ast::RecordPtrn>()) {
-                    // Since expansion uses the type of the value vector to know when to expand,
-                    // the record pattern will be expanded in the next iteration.
-                    row.first.push_back(record_ptrn);
-                }
-                ctors[emitter.ctor_index(*ptrn)].emplace_back(std::move(row));
-            }
-        }
-
-        // Generate jumps to each constructor case
-        bool no_default = is_complete(col_type, ctors.size());
-        if (is_bool_type(col_type)) {
-            auto match_true  = emitter.basic_block_with_mem(emitter.debug_info(node, "match_true"));
-            auto match_false = emitter.basic_block_with_mem(emitter.debug_info(node, "match_false"));
-            emitter.branch(values[col].first, match_true, match_false);
-
-            remove_col(values, col);
-            for (auto& ctor : ctors) {
-                auto _ = emitter.save_state();
-                emitter.enter(thorin::is_allset(ctor.first) ? match_true : match_false);
-                PtrnCompiler(emitter, node, expr, std::move(ctor.second), std::vector<Value>(values), matched_values).compile();
-            }
-            if (!no_default) {
-                emitter.enter(thorin::is_allset(ctors.begin()->first) ? match_false : match_true);
-                PtrnCompiler(emitter, node, expr, std::move(wildcards), std::move(values), matched_values).compile();
-            }
-        } else {
-            assert(enum_type || is_int_type(col_type));
-            thorin::Array<thorin::Continuation*> targets(ctors.size());
-            thorin::Array<const thorin::Def*> defs(ctors.size());
-            auto otherwise = emitter.basic_block_with_mem(emitter.debug_info(node, "match_otherwise"));
-
-            size_t count = 0;
-            for (auto& ctor : ctors) {
-                defs[count] = ctor.first;
-                targets[count] = emitter.basic_block_with_mem(emitter.debug_info(node, "match_case"));
-                count++;
-            }
-
-            if (emitter.state.cont) {
-                auto match_value = enum_type
-                   ? emitter.world.variant_index(values[col].first, emitter.debug_info(node, "variant_index"))
-                   : values[col].first;
-                emitter.state.cont->match(
-                    emitter.state.mem,
-                    match_value, otherwise,
-                    no_default ? defs.skip_back() : defs.ref(),
-                    no_default ? targets.skip_back() : targets.ref(),
-                    emitter.debug_info(node));
-            }
-
-            auto col_value = values[col].first;
-            remove_col(values, col);
-
-            for (size_t i = 0, n = targets.size(); i < n; ++i) {
-                auto& rows = ctors[defs[i]];
-                auto _ = emitter.save_state();
-                emitter.enter(i == n - 1 && no_default ? otherwise : targets[i]);
-
-                auto new_values = values;
-                if (enum_type) {
-                    auto index = thorin::primlit_value<uint64_t>(defs[i]);
-                    auto type  = member_type(col_type, index);
-                    auto value = emitter.world.variant_extract(col_value, index);
-                    // If the constructor refers to an option that has a parameter,
-                    // we need to extract it and add it to the values.
-                    if (!is_unit_type(type))
-                        new_values.emplace_back(emitter.world.cast(type->convert(emitter), value), type);
-                }
-
-                PtrnCompiler(emitter, node, expr, std::move(rows), std::move(new_values), matched_values).compile();
-            }
-            if (!no_default) {
-                emitter.enter(otherwise);
-                PtrnCompiler(emitter, node, expr, std::move(wildcards), std::move(values), matched_values).compile();
-            }
-        }
-    }
-#ifndef NDEBUG
-    void dump() const;
-#endif
 };
 
-const thorin::Def* PtrnCompiler::MatchCase::emit(Emitter& emitter) {
-    if (!cont) {
-        thorin::Array<const thorin::Type*> param_types(bound_ptrns.size());
-        for (size_t i = 0, n = bound_ptrns.size(); i < n; ++i)
-            param_types[i] = bound_ptrns[i]->type->convert(emitter);
-        cont = emitter.basic_block_with_mem(emitter.world.tuple_type(param_types), emitter.debug_info(*node, "case_body"));
-        auto _ = emitter.save_state();
-        emitter.enter(cont);
-        auto tuple = emitter.tuple_from_params(cont);
-        for (size_t i = 0, n = bound_ptrns.size(); i < n; ++i)
-            emitter.bind(*bound_ptrns[i], n == 1 ? tuple : emitter.world.extract(tuple, i));
-        emitter.jump(target, emitter.emit(*expr), emitter.debug_info(*node));
-    }
-    return cont;
-}
-
-void PtrnCompiler::emit(
-    Emitter& emitter,
-    const ast::Node& node,
-    const ast::Expr& expr,
-    std::vector<MatchCase>&& cases,
-    std::unordered_map<const ast::IdPtrn*, const thorin::Def*>&& matched_values)
-{
-    auto rows = std::vector<PtrnCompiler::Row>();
-    for (auto& case_ : cases)
-        rows.emplace_back(std::vector<const ast::Ptrn*>{ case_.ptrn }, &case_);
-
-    std::vector<PtrnCompiler::Value> values = { { emitter.emit(expr), expr.type } };
-    auto compiler = PtrnCompiler(emitter, node, expr, std::move(rows), std::move(values), matched_values);
-    compiler.compile();
-    for (auto &row : compiler.rows) {
-        if (row.second->is_redundant)
-            compiler.emitter.redundant_case(*row.second->node->as<ast::CaseExpr>());
-    }
-}
-
-// Since this code is used for debugging only, it makes sense to hide it in
-// the coverage report. This is done using these START/STOP markers.
-#ifndef NDEBUG // GCOV_EXCL_START
-void PtrnCompiler::dump() const {
-    Printer p(log::out);
-    p << "match ";
-    for (auto& value : values)
-        p.out << value.first << ' ';
-    p << '{' << p.indent() << p.endl();
-    for (size_t i = 0, n = rows.size(); i < n; ++i) {
-        auto& row = rows[i];
-        for (auto& elem : row.first) {
-            if (elem)
-                elem->print(p);
-            else
-                p << '_';
-            p << ' ';
-        }
-        p << "=> ";
-        row.second->expr->print(p);
-        if (i != n - 1)
-            p << ',' << p.endl();
-    }
-    p << p.unindent() << p.endl();
-    p << '}' << p.endl();
-    p << "(matched: " << p.indent();
-    for (auto& pair : matched_values) {
-        p << p.endl();
-        pair.first->print(p);
-        p << " = ";
-        p.out << pair.second;
-    }
-    p << ')' << p.unindent() << p.endl();
-}
-#endif // GCOV_EXCL_STOP
-
-bool Emitter::run(const ast::ModDecl& mod) {
-    mod.emit(*this);
+bool Emitter::run(const Root& root) {
+    emit(root.root_module);
     return errors == 0;
 }
 
 thorin::Continuation* Emitter::basic_block(thorin::Debug debug) {
-    return world.continuation(world.fn_type(), debug);
+    auto cont = world.continuation(world.fn_type(), debug);
+    return cont;
 }
 
 thorin::Continuation* Emitter::basic_block_with_mem(thorin::Debug debug) {
-    return world.continuation(world.fn_type({ world.mem_type() }), debug);
+    auto cont = world.continuation(world.fn_type({ world.mem_type() }), debug);
+    cont->mem_param()->set_name("mem");
+    return cont;
 }
 
 thorin::Continuation* Emitter::basic_block_with_mem(const thorin::Type* param, thorin::Debug debug) {
-    return world.continuation(continuation_type_with_mem(param), debug);
-}
-
-const thorin::Def* Emitter::ctor_index(const ast::Ptrn& ptrn) {
-    if (auto record_ptrn = ptrn.isa<ast::RecordPtrn>())
-        return ctor_index(record_ptrn->variant_index, debug_info(ptrn));
-    return ptrn.isa<ast::LiteralPtrn>()
-        ? emit(ptrn, ptrn.as<ast::LiteralPtrn>()->lit)
-        : ctor_index(ptrn.as<ast::CtorPtrn>()->variant_index, debug_info(ptrn));
-}
-
-const thorin::Def* Emitter::ctor_index(size_t index, thorin::Debug debug) {
-    return world.literal_qu64(index, debug);
+    auto cont = world.continuation(continuation_type_with_mem(param), debug);
+    cont->mem_param()->set_name("mem");
+    return cont;
 }
 
 void Emitter::redundant_case(const ast::CaseExpr& case_) {
@@ -577,7 +145,9 @@ const thorin::Def* Emitter::call(const thorin::Def* callee, const thorin::Def* a
     if (!state.cont)
         return nullptr;
     auto cont_type = callee->type()->as<thorin::FnType>()->ops().back()->as<thorin::FnType>();
-    auto cont = world.continuation(cont_type, thorin::Debug("cont"));
+    auto cont = world.continuation(cont_type, thorin::Debug("post_call"));
+    if (cont->mem_param())
+        cont->mem_param()->set_name("mem");
     return call(callee, arg, cont, debug);
 }
 
@@ -603,6 +173,19 @@ void Emitter::branch(
     if (!state.cont)
         return;
     state.cont->branch(state.mem, cond, branch_true, branch_false, debug);
+    state.cont = nullptr;
+}
+
+void Emitter::match(
+    const thorin::Def* cond,
+    thorin::Continuation* otherwise,
+    thorin::Defs patterns,
+    thorin::ArrayRef<thorin::Continuation*> cases,
+    thorin::Debug debug)
+{
+    if (!state.cont)
+        return;
+    state.cont->match(state.mem, cond, otherwise, patterns, cases, debug);
     state.cont = nullptr;
 }
 
@@ -644,16 +227,16 @@ const thorin::Def* Emitter::no_ret() {
     return world.bottom(world.unit_type());
 }
 
-static inline bool is_compatible(const Type* from, const Type* to) {
+static inline bool is_compatible(const TypeVar* from, const TypeVar* to) {
     // This function allows casting &[&[i32 * 4] * 5] directly to `&[&[i32]]`,
     // without loading the pointer and extracting each individual elements.
     if (from == to)
         return true;
-    auto from_addr_type = from->isa<AddrType>();
-    auto to_addr_type   = to->isa<AddrType>();
+    auto from_addr_type = match_type_var<AddrType>(*from->binder, from);
+    auto to_addr_type   = match_type_var<AddrType>(*to->binder, to);
     if (from_addr_type && to_addr_type && from_addr_type->addr_space == to_addr_type->addr_space) {
-        auto from_array_type = from_addr_type->pointee->isa<ArrayType>();
-        auto to_array_type   = to_addr_type->pointee->isa<ArrayType>();
+        auto from_array_type = match_type_var<ArrayType>(*from_addr_type->pointee->binder, from_addr_type->pointee);
+        auto to_array_type   = match_type_var<ArrayType>(*to_addr_type->pointee->binder, to_addr_type->pointee);
         if (from_array_type && to_array_type)
             return is_compatible(from_array_type->elem, to_array_type->elem);
         return is_compatible(from_addr_type->pointee, to_addr_type->pointee);
@@ -663,72 +246,73 @@ static inline bool is_compatible(const Type* from, const Type* to) {
 
 const thorin::Def* Emitter::cast_pointers(
     const thorin::Def* def,
-    const AddrType* from_addr_type,
-    const AddrType* to_addr_type,
+    const TypeVar* from_type, const AddrType* from_addr_type,
+    const TypeVar* to_type, const AddrType* to_addr_type,
     thorin::Debug debug)
 {
     const thorin::Def* addr = def;
-    if (!is_compatible(from_addr_type, to_addr_type)) {
+    if (!is_compatible(from_type, to_type)) {
         // We have to downcast the value pointed at
-        assert(from_addr_type->pointee->subtype(to_addr_type->pointee));
+        assert(is_subtype(from_addr_type->pointee, to_addr_type->pointee));
         auto casted_val = down_cast(load(def, debug), from_addr_type->pointee, to_addr_type->pointee, debug);
         addr = addr_of(casted_val, debug);
     }
     return world.bitcast(to_addr_type->convert(*this), addr, debug);
 }
 
-const thorin::Def* Emitter::down_cast(const thorin::Def* def, const Type* from, const Type* to, thorin::Debug debug) {
+const thorin::Def* Emitter::down_cast(const thorin::Def* def, const TypeVar* from, const TypeVar* to, thorin::Debug debug) {
     // This function mirrors the subtyping relation and thus should be kept in sync
-    assert(from->subtype(to));
-    if (to == from || to->isa<TopType>())
+    assert(is_subtype(from, to));
+
+    auto [from_var, from_def] = lookup_type_var(*from->binder, from);
+    auto [to_var, to_def] = lookup_type_var(*to->binder, to);
+
+    if (to_var == from_var || match_type_var<TopType>(*to->binder, to))
         return def;
 
-    if (from->isa<BottomType>())
+    if (match_type_var<BottomType>(*from->binder, from))
         return world.bottom(to->convert(*this));
 
-    if (to->isa<ImplicitParamType>())
-        return def;
-
-    auto to_ptr_type = to->isa<PtrType>();
+    auto to_ptr_type = match_type_var<PtrType>(*to->binder, to);
     // Casting a value to a pointer to the type of the value effectively creates an allocation
     if (to_ptr_type &&
         !to_ptr_type->is_mut &&
         to_ptr_type->addr_space == 0 &&
-        from->subtype(to_ptr_type->pointee))
+        is_subtype(from, to_ptr_type->pointee))
         return world.bitcast(to->convert(*this), addr_of(down_cast(def, from, to_ptr_type->pointee, debug)), debug);
 
-    if (auto from_ref_type = from->isa<RefType>()) {
-        if (to_ptr_type && from_ref_type->is_compatible_with(to_ptr_type) && from_ref_type->pointee->subtype(to_ptr_type->pointee))
-            return cast_pointers(def, from_ref_type, to_ptr_type, debug);
+    if (auto from_ref_type = match_type_var<RefType>(*from->binder, from)) {
+        if (to_ptr_type && from_ref_type->is_compatible_with(to_ptr_type) && is_subtype(from_ref_type->pointee, to_ptr_type->pointee))
+            return cast_pointers(def, from, from_ref_type, to, to_ptr_type, debug);
         return down_cast(load(def, debug), from_ref_type->pointee, to, debug);
-    } else if (auto from_ptr_type = from->isa<PtrType>(); from_ptr_type && to_ptr_type) {
+    } else if (auto from_ptr_type = match_type_var<PtrType>(*from->binder, from); from_ptr_type && to_ptr_type) {
         assert(from_ptr_type->is_compatible_with(to_ptr_type));
-        return cast_pointers(def, from_ptr_type, to_ptr_type, debug);
-    } else if (auto from_sized_array_type = from->isa<SizedArrayType>()) {
+        return cast_pointers(def, from, from_ptr_type, to, to_ptr_type, debug);
+    } else if (auto from_sized_array_type = match_type_var<SizedArrayType>(*from->binder, from)) {
         // Here, the returned value does not have the target type (it is a definite array instead
         // of an indefinite one). This is because Thorin does not have indefinite array values.
         // However, this is not important since indefinite arrays can only be used with pointers,
         // and we always emit bitcasts when down-casting those.
-        auto to_elem = to->as<ArrayType>()->elem;
+        auto to_elem = to_def->as<ArrayType>()->elem;
         thorin::Array<const thorin::Def*> elems(from_sized_array_type->size);
         for (size_t i = 0, n = from_sized_array_type->size; i < n; ++i)
             elems[i] = down_cast(world.extract(def, i), from_sized_array_type->elem, to_elem, debug);
         return world.definite_array(to_elem->convert(*this), elems, debug);
-    } else if (auto from_tuple_type = from->isa<TupleType>()) {
+    } else if (auto from_tuple_type = match_type_var<TupleType>(*from->binder, from)) {
         thorin::Array<const thorin::Def*> ops(from_tuple_type->args.size());
         for (size_t i = 0, n = ops.size(); i < n; ++i)
-            ops[i] = down_cast(world.extract(def, i, debug), from_tuple_type->args[i], to->as<TupleType>()->args[i], debug);
+            ops[i] = down_cast(world.extract(def, i, debug), from_tuple_type->args[i], to_def->as<TupleType>()->args[i], debug);
         return world.tuple(ops, debug);
-    } else if (auto from_fn_type = from->isa<FnType>()) {
+    } else if (auto from_fn_type = match_type_var<FnType>(*from->binder, from)) {
         auto _ = save_state();
         auto cont = world.continuation(to->convert(*this)->as<thorin::FnType>(), debug);
         enter(cont);
-        auto param = down_cast(tuple_from_params(cont, true), to->as<FnType>()->dom, from_fn_type->dom, debug);
+        auto param = down_cast(tuple_from_params(cont, true), to_def->as<FnType>()->dom, from_fn_type->dom, debug);
         // No-ret functions downcast to returning ones, but call() can't work with those (see also CallExpr, IfExpr)
-        if (from->as<FnType>()->codom->isa<artic::NoRetType>()) {
+        if (match_type_var<NoRetType>(*from_fn_type->codom->binder, from_fn_type->codom)) {
             jump(def, param, debug);
         } else {
-            auto value = down_cast(call(def, param, debug), from_fn_type->codom, to->as<FnType>()->codom, debug);
+            auto value = down_cast(call(def, param, debug), from_fn_type->codom, to_def->as<FnType>()->codom, debug);
             jump(cont->params().back(), value, debug);
         }
         return cont;
@@ -737,45 +321,28 @@ const thorin::Def* Emitter::down_cast(const thorin::Def* def, const Type* from, 
     return def;
 }
 
-const thorin::Def* Emitter::emit(const ast::Node& node) {
-    if (node.def) {
-        if (auto fndecl = node.isa<ast::FnDecl>()) {
-            if (!fndecl->type_params) {
-                return node.def;
-            }
-            //Multiple instances of the same FnDecl might be floating around.
-            //node.def might be set to the wrong instance!
-            //mono_fns is used to cache these instead.
-        } else {
-            return node.def;
-        }
-    }
-    if (!poly_defs.empty())
-        poly_defs.back().push_back(&node.def);
-    return node.def = node.emit(*this);
+const thorin::Def* Emitter::emit(const Value* node) {
+    return node->emit(*this, nullptr);
 }
 
-void Emitter::emit(const ast::Ptrn& ptrn, const thorin::Def* value) {
-    assert(!ptrn.def);
-    ptrn.emit(*this, value);
+const thorin::Type* Emitter::emit(const Type* node) {
+    if (node->emitted)
+        return node->emitted;
+    auto head = node->convert_head(*this);
+    if (head)
+        node->emitted = head;
+    auto def = node->convert(*this);
+    node->emitted = def;
+    return def;
 }
 
-void Emitter::bind(const ast::IdPtrn& id_ptrn, const thorin::Def* value) {
-    if (id_ptrn.decl->is_mut) {
-        auto ptr = alloc(value->type(), debug_info(*id_ptrn.decl));
-        store(ptr, value);
-        id_ptrn.decl->def = ptr;
-        if (!id_ptrn.decl->written_to)
-            warn(id_ptrn.loc, "mutable variable '{}' is never written to", id_ptrn.decl->id.name);
-    } else {
-        id_ptrn.decl->def = value;
-        value->set_name(id_ptrn.decl->id.name);
-    }
-    assert(id_ptrn.type->convert(*this) == value->type());
+std::nullptr_t Emitter::emit(const Mod* mod) {
+    mod->emit(*this);
+    return nullptr;
 }
 
-const thorin::Def* Emitter::emit(const ast::Node& node, const Literal& lit) {
-    if (auto prim_type = node.type->isa<artic::PrimType>()) {
+const thorin::Def* Emitter::emit(const Value* node, const Literal& lit) {
+    if (auto prim_type = match_type_var<PrimType>(scope(), node->type())) {
         switch (prim_type->tag) {
             case ast::PrimType::Bool: return world.literal_bool(lit.as_bool(),    debug_info(node));
             case ast::PrimType::U8:   return world.literal_pu8 (lit.is_integer() ? lit.as_integer() : lit.as_char(), debug_info(node));
@@ -874,168 +441,29 @@ static inline const thorin::Def* isfinite(const thorin::Def* val) {
     return world.cmp_ne(exponent, exponent_mask); // The exponent must not be all 1s
 }
 
-const thorin::Def* Emitter::builtin(const ast::FnDecl& fn_decl, thorin::Continuation* cont) {
-    if (cont->name() == "alignof") {
-        auto target_type = fn_decl.type_params->params[0]->type->convert(*this);
-        cont->jump(cont->params().back(), { cont->param(0), world.align_of(target_type) }, debug_info(fn_decl));
-    } else if (cont->name() == "bitcast") {
-        auto param = tuple_from_params(cont, true);
-        auto target_type = fn_decl.type->as<ForallType>()->body->as<FnType>()->codom->convert(*this);
-        cont->jump(cont->params().back(), call_args(cont->param(0), world.bitcast(target_type, param)), debug_info(fn_decl));
-    } else if (cont->name() == "insert") {
-        cont->jump(
-            cont->params().back(),
-            call_args(cont->param(0), world.insert(cont->param(1), cont->param(2), cont->param(3))),
-            debug_info(fn_decl));
-    } else if (cont->name() == "select") {
-        cont->jump(
-            cont->params().back(),
-            call_args(cont->param(0), world.select(cont->param(1), cont->param(2), cont->param(3))),
-            debug_info(fn_decl));
-    } else if (cont->name() == "sizeof") {
-        auto target_type = fn_decl.type_params->params[0]->type->convert(*this);
-        cont->jump(cont->params().back(), { cont->param(0), world.size_of(target_type) }, debug_info(fn_decl));
-    } else if (cont->name() == "undef") {
-        auto target_type = fn_decl.type_params->params[0]->type->convert(*this);
-        cont->jump(cont->params().back(), call_args(cont->param(0), world.bottom(target_type)), debug_info(fn_decl));
-    } else if (cont->name() == "compare") {
-        enter(cont);
-        auto mono_type = member_type(fn_decl.fn->param->type->replace(type_vars), 1)->as<PtrType>()->pointee;
-        auto ret_val = call(comparator(fn_decl.loc, mono_type), tuple_from_params(cont, true));
-        jump(cont->params().back(), ret_val);
-    } else {
-        static const std::unordered_map<std::string, std::function<const thorin::Def* (Emitter*, const thorin::Continuation*)>> functions = {
-            { "fabs",     [] (Emitter* self, const thorin::Continuation* cont) { return self->world.fabs(cont->param(1)); } },
-            { "copysign", [] (Emitter* self, const thorin::Continuation* cont) { return self->world.copysign(cont->param(1), cont->param(2)); } },
-            { "signbit",  [] (Emitter*     , const thorin::Continuation* cont) { return signbit(cont->param(1)); } },
-            { "round",    [] (Emitter* self, const thorin::Continuation* cont) { return self->world.round(cont->param(1)); } },
-            { "ceil",     [] (Emitter* self, const thorin::Continuation* cont) { return self->world.ceil(cont->param(1)); } },
-            { "floor",    [] (Emitter* self, const thorin::Continuation* cont) { return self->world.floor(cont->param(1)); } },
-            { "fmin",     [] (Emitter* self, const thorin::Continuation* cont) { return self->world.fmin(cont->param(1), cont->param(2)); } },
-            { "fmax",     [] (Emitter* self, const thorin::Continuation* cont) { return self->world.fmax(cont->param(1), cont->param(2)); } },
-            { "cos",      [] (Emitter* self, const thorin::Continuation* cont) { return self->world.cos(cont->param(1)); } },
-            { "sin",      [] (Emitter* self, const thorin::Continuation* cont) { return self->world.sin(cont->param(1)); } },
-            { "tan",      [] (Emitter* self, const thorin::Continuation* cont) { return self->world.tan(cont->param(1)); } },
-            { "acos",     [] (Emitter* self, const thorin::Continuation* cont) { return self->world.acos(cont->param(1)); } },
-            { "asin",     [] (Emitter* self, const thorin::Continuation* cont) { return self->world.asin(cont->param(1)); } },
-            { "atan",     [] (Emitter* self, const thorin::Continuation* cont) { return self->world.atan(cont->param(1)); } },
-            { "atan2",    [] (Emitter* self, const thorin::Continuation* cont) { return self->world.atan2(cont->param(1), cont->param(2)); } },
-            { "sqrt",     [] (Emitter* self, const thorin::Continuation* cont) { return self->world.sqrt(cont->param(1)); } },
-            { "cbrt",     [] (Emitter* self, const thorin::Continuation* cont) { return self->world.cbrt(cont->param(1)); } },
-            { "pow",      [] (Emitter* self, const thorin::Continuation* cont) { return self->world.pow(cont->param(1), cont->param(2)); } },
-            { "exp",      [] (Emitter* self, const thorin::Continuation* cont) { return self->world.exp(cont->param(1)); } },
-            { "exp2",     [] (Emitter* self, const thorin::Continuation* cont) { return self->world.exp2(cont->param(1)); } },
-            { "log",      [] (Emitter* self, const thorin::Continuation* cont) { return self->world.log(cont->param(1)); } },
-            { "log2",     [] (Emitter* self, const thorin::Continuation* cont) { return self->world.log2(cont->param(1)); } },
-            { "log10",    [] (Emitter* self, const thorin::Continuation* cont) { return self->world.log10(cont->param(1)); } },
-            { "isnan",    [] (Emitter*     , const thorin::Continuation* cont) { return isnan(cont->param(1)); } },
-            { "isfinite", [] (Emitter*     , const thorin::Continuation* cont) { return isfinite(cont->param(1)); } },
-        };
-        assert(functions.count(cont->name()) > 0);
-        enter(cont);
-        jump(cont->params().back(), functions.at(cont->name())(this, cont));
+const thorin::Def* Builtin::emit(Emitter& emitter) const {
+    switch (tag) {
+        case Tag::AlignOf: return emitter.world.align_of(emitter.emit(args[0]->as<TypeVar>()));
+        case Tag::SizeOf: return emitter.world.size_of(emitter.emit(args[0]->as<TypeVar>()));
+        case Tag::BitCast: return emitter.world.bitcast(emitter.emit(args[0]->as<TypeVar>()), emitter.emit(args[1]->as<ValueVar>()));
+        case Tag::Insert: return emitter.world.insert(emitter.emit(args[0]->as<ValueVar>()), emitter.emit(args[1]->as<ValueVar>()), emitter.emit(args[2]->as<ValueVar>()));
+        case Tag::Select: return emitter.world.select(emitter.emit(args[0]->as<ValueVar>()), emitter.emit(args[1]->as<ValueVar>()), emitter.emit(args[2]->as<ValueVar>()));
+        case Tag::IsNaN: return isnan(emitter.emit(args[0]->as<ValueVar>()));
+        case Tag::IsFinite: return isfinite(emitter.emit(args[0]->as<ValueVar>()));
+        case Tag::SignBit: return signbit(emitter.emit(args[0]->as<ValueVar>()));
+        case Tag::Compare:
+            assert(false && "run lower_reflection to eliminate this");
+            break;
     }
-    cont->set_filter(cont->all_true_filter());
-    return cont;
+    assert(false);
 }
 
-const thorin::Def* Emitter::comparator(const Loc& loc, const Type* type) {
-    if (auto it = comparators.find(type); it != comparators.end())
-        return it->second;
-
-    auto converted_type = type->convert(*this);
-    auto operand_type = world.ptr_type(converted_type);
-    auto comparator_type = function_type_with_mem(
-        world.tuple_type({ operand_type, operand_type }), world.type_bool());
-    auto comparator_fn = world.continuation(comparator_type);
-    auto _ = save_state();
-    enter(comparator_fn);
-
-    auto left  = static_cast<const thorin::Def*>(comparator_fn->param(1));
-    auto right = static_cast<const thorin::Def*>(comparator_fn->param(2));
-    auto ret   = comparator_fn->param(3);
-    switch (converted_type->tag()) {
-#define THORIN_ALL_TYPE(T, M) case thorin::Node_PrimType_##T:
-#include <thorin/tables/primtypetable.h>
-        case thorin::Node_PtrType:
-            jump(ret, world.cmp_eq(load(left), load(right)));
-            break;
-        case thorin::Node_TupleType:
-        case thorin::Node_StructType: {
-            auto branch_false = basic_block_with_mem();
-            for (size_t i = 0, n = converted_type->num_ops(); i < n; ++i) {
-                auto branch_true = basic_block_with_mem();
-                auto index = world.literal_qu64(i, {});
-                auto is_eq = call(comparator(loc, member_type(type, i)),
-                    world.tuple({ world.lea(left, index, {}), world.lea(right, index, {}) }));
-                branch(is_eq, branch_true, branch_false);
-                enter(branch_true);
-            }
-            jump(ret, world.literal_bool(true, {}));
-            enter(branch_false);
-            jump(ret, world.literal_bool(false, {}));
-            break;
-        }
-        case thorin::Node_VariantType: {
-            auto variant_type = converted_type->as<thorin::VariantType>();
-            // TODO: Change thorin to be able to extract the address of the index,
-            // along with the address of the contained object, instead of always loading it.
-            left  = load(left);
-            right = load(right);
-            auto is_eq = world.cmp_eq(world.variant_index(left), world.variant_index(right));
-            auto branch_false = basic_block_with_mem();
-            auto branch_true  = basic_block_with_mem();
-            branch(is_eq, branch_true, branch_false);
-
-            enter(branch_false);
-            jump(ret, world.literal_bool(false, {}));
-
-            enter(branch_true);
-            // Optimisation: When all the operands of the variant carry no payload,
-            // just compare the tags.
-            if (!match_app<EnumType>(type).second->is_trivial()) {
-                thorin::Array<thorin::Continuation*> targets(
-                    converted_type->num_ops() - 1, [&] (auto) { return basic_block_with_mem(); });
-                thorin::Array<const thorin::Def*> defs(
-                    converted_type->num_ops() - 1, [&] (size_t i) { return ctor_index(i); });
-                auto otherwise  = basic_block_with_mem();
-                auto join_true  = basic_block_with_mem();
-                auto join_false = basic_block_with_mem();
-
-                state.cont->match(
-                    state.mem,
-                    world.variant_index(left), otherwise,
-                    defs.ref(), targets.ref());
-                for (size_t i = 0, n = converted_type->num_ops(); i < n; ++i) {
-                    auto _ = save_state();
-                    enter(i == n - 1 ? otherwise : targets[i]);
-                    // No payload, return true
-                    if (thorin::is_type_unit(variant_type->types()[i])) {
-                        jump(join_true);
-                        continue;
-                    }
-                    auto left_ptr  = alloc(variant_type->types()[i]);
-                    auto right_ptr = alloc(variant_type->types()[i]);
-                    store(left_ptr,  world.variant_extract(left, i));
-                    store(right_ptr, world.variant_extract(right, i));
-                    auto is_eq = call(comparator(loc, member_type(type, i)),
-                        world.tuple({ left_ptr, right_ptr }));
-                    branch(is_eq, join_true, join_false);
-                }
-                enter(join_true);
-                jump(ret, world.literal_bool(true, {}));
-                enter(join_false);
-                jump(ret, world.literal_bool(false, {}));
-            } else {
-                jump(ret, world.literal_bool(true, {}));
-            }
-            break;
-        }
-        default:
-            error(loc, "cannot compare values containing functions");
-            break;
+const thorin::Def* MathOp::emit(Emitter& emitter) const {
+    thorin::Array<const thorin::Def*> defs(args.size());
+    for (size_t i = 0; i < defs.size(); ++i) {
+        defs[i] = emitter.emit(args[i]);
     }
-    return comparators[type] = comparator_fn;
+    return emitter.world.mathop(tag, defs);
 }
 
 static inline thorin::Pos position(const Loc::Pos& pos) {
@@ -1049,65 +477,473 @@ static inline thorin::Loc location(const Loc& loc) {
     return thorin::Loc(loc.file->c_str(), position(loc.begin), position(loc.end));
 }
 
-thorin::Debug Emitter::debug_info(const ast::NamedDecl& decl) {
-    return thorin::Debug(decl.id.name, location(decl.loc));
+thorin::Debug Emitter::debug_info(const tir::Node* node, const std::string_view&) {
+    std::string name = "";
+    thorin::Loc loc;
+    if (auto type = artic::isa<const Type*>(node))
+        name = type->stringify(*this);
+    if (auto nominal = artic::isa<const NominalDef*>(node)) {
+        if (nominal->loc)
+            loc = location(*nominal->loc);
+    }
+    if (auto mod_sig = artic::isa<const ModSignature*>(node)) {
+        if (mod_sig->loc)
+            loc = location(*mod_sig->loc);
+    }
+    // if (auto struct_type = artic::isa<const StructType*>(node); struct_type && struct_type->decl)
+    //     return thorin::Debug(struct_type->decl->id.name, location(struct_type->decl->id.loc), nullptr);
+    // if (auto enum_type = artic::isa<const EnumType*>(node); enum_type && enum_type->decl)
+    //     return thorin::Debug(enum_type->decl->id.name, location(enum_type->decl->id.loc), nullptr);
+    return thorin::Debug(name, loc);
 }
 
-thorin::Debug Emitter::debug_info(const ast::Node& node, const std::string_view& name) {
-    if (auto named_decl = node.isa<ast::NamedDecl>(); named_decl && name == "")
-        return debug_info(*named_decl);
-    return thorin::Debug(std::string(name), location(node.loc));
+template<typename T, typename R>
+const R* Emitter::emit_letrec(const T* letrec) {
+    LazyEmit decls(letrec->scope, cur_module);
+    ScopeGuard sg(*this, decls);
+    for (auto [var, value] : letrec->vars) {
+        if (var->kind() == NodeKind::Ctor)
+            continue;
+        if (var->kind() == NodeKind::Signature)
+            continue;
+        decls.decls.emplace(var, std::make_unique<LazyEmitDef>(*this, var, value));
+    }
+    for (auto& [var, value] : decls.decls) {
+        if (var->kind() == NodeKind::Ctor)
+            continue;
+        if (var->kind() == NodeKind::Signature)
+            continue;
+        // emit_bound_var(var);
+    }
+    return emit(letrec->body());
+}
+
+void Module::emit(Emitter& emitter) const {
+    for (auto [key, def] : decls) {
+        // TODO: do something with the values in here ?
+        if (auto value = def->isa<ValueVar>())
+            emitter.emit(value);
+        if (auto type = def->isa<TypeVar>())
+            emitter.emit(type);
+        if (auto module = def->isa<ModVar>())
+            emitter.emit(module);
+    }
+}
+
+void ModVar::emit(Emitter& emitter) const {
+    emitter.emit(artic::as_dyn<const Mod*>(emitter.resolve_var(this).def));
+}
+
+void LetRecMod::emit(Emitter& emitter) const {
+    emitter.emit_letrec<LetRecMod, std::nullptr_t>(this);
+}
+
+void ModModAccess::emit(Emitter&) const {
+    assert(false && "TODO");
+}
+
+void ModApp::emit(Emitter&) const {
+    assert(false && "TODO");
+}
+
+void ModError::emit(Emitter&) const {
+    assert(false && "TODO");
+}
+
+LazyEmitDef& Emitter::resolve_var(const Var* var) {
+    const LazyEmit* mod = cur_module;
+    while (mod) {
+        auto found = mod->decls.find(var);
+        if (found != mod->decls.end()) {
+            return *found->second;
+        }
+        mod = mod->super;
+    }
+    assert(false);
+};
+
+const thorin::Def* ValueVar::emit(Emitter& emitter) const {
+    if (emitted)
+        return emitted;
+    LazyEmitDef& lazy = emitter.resolve_var(this);
+    return emitted = artic::as_dyn<const Value*>(lazy.def)->emit(emitter, this);
+}
+
+const thorin::Def* LetRecValue::emit(Emitter& emitter) const {
+    return emitter.emit_letrec<LetRecValue, thorin::Def>(this);
+}
+
+const thorin::Def* Function::emit(Emitter& emitter, const ValueVar* self) const {
+    auto _ = emitter.save_state();
+    auto cont = emitter.world.continuation(
+        emitter.emit(type())->as<thorin::FnType>(),
+        emitter.debug_info(this));
+    // Set the IR node before entering the body
+    if (self)
+        self->emitted = cont;
+    auto is_returnless = match_type_var<NoRetType>(emitter.scope(), resolve_type(emitter.scope())->codom);
+    param->emitted = emitter.tuple_from_params(cont, !is_returnless);
+    //emitter.emit(*param, emitter.tuple_from_params(cont, true));
+    if (filter_)
+        cont->set_filter(emitter.world.filter(thorin::Array<const thorin::Def*>(cont->num_params(), emitter.emit(as_value(*filter_)))));
+    if (body()) {
+        emitter.enter(cont);
+        auto value = emitter.emit(as_value(*body()));
+        if (!is_returnless)
+            emitter.jump(cont->params().back(), value);
+        assert(!emitter.state.cont);
+    }
+
+    if (decl)
+        cont->set_name(decl->id.name);
+
+    // Set the calling convention and export the continuation if needed
+    if (linkage) {
+        cont->set_name(linkage->symbol);
+        cont->attributes().cc = linkage->cc;
+        if (linkage->cc == thorin::CC::Thorin)
+            cont->set_intrinsic();
+        if (linkage->is_external)
+            emitter.world.make_external(cont);
+    }
+
+    // uncomment once rebased on non-broken Thorin
+    // if (cont->ret_param())
+    //     cont->ret_param()->set_name("ret");
+    if (!is_returnless)
+        cont->params().back()->set_name("ret");
+    if (cont->mem_param())
+        cont->mem_param()->set_name("mem");
+
+    return cont;
+}
+
+const thorin::Def* Call::emit(Emitter& emitter) const {
+    auto fn = emitter.emit(callee);
+    auto value = emitter.emit(arg);
+    if (resolve_type(emitter.scope())->isa<artic::NoRetType>()) {
+        emitter.jump(fn, value, emitter.debug_info(this));
+        return emitter.no_ret();
+    }
+    return emitter.call(fn, value, emitter.debug_info(this));
+}
+
+const thorin::Def* GlobalVariable::emit(Emitter& emitter) const {
+    auto value = init
+        ? emitter.emit(as_value(*init))
+        : emitter.world.bottom(emitter.emit(resolve_type(emitter.scope())->pointee));
+    // TODO: one day globals should probably be able to be mutually recursive
+    auto global = emitter.world.global(value, is_mut, emitter.debug_info(this));
+
+    if (linkage) {
+        global->set_name(linkage->symbol);
+        if (linkage->is_external)
+            emitter.world.make_external(const_cast<thorin::Def*>(global));
+    }
+
+    return global;
+}
+
+const thorin::Def* LocalVariable::emit(Emitter& emitter) const {
+    return emitter.alloc(emitter.emit(allocated_type)->as<thorin::Type>(), {});
+}
+
+const thorin::Def* TypedLiteral::emit(Emitter& emitter) const {
+    return emitter.emit(this, value);
+}
+
+const thorin::Def* Undef::emit(Emitter& emitter) const {
+    return emitter.world.bottom(emitter.emit(type())->as<thorin::Type>(), {});
+}
+
+const thorin::Def* ImplicitCast::emit(Emitter& emitter) const {
+    return emitter.down_cast(emitter.emit(src), src->type(), dst);
+}
+
+const thorin::Def* tir::Cast::emit(Emitter& emitter) const {
+    return emitter.world.cast(emitter.emit(dst)->as<thorin::Type>(), emitter.emit(src));
+}
+
+const thorin::Def* Unit::emit(Emitter& emitter) const {
+    return emitter.world.tuple({});
+}
+
+const thorin::Def* ErrorValue::emit(Emitter& emitter) const {
+    assert(false);
+}
+
+const thorin::Def* Agg::emit(Emitter& emitter) const {
+    thorin::Array<const thorin::Def*> elems(args.size());
+    for (size_t i = 0; i < args.size(); ++i) {
+        elems[i] = emitter.emit(args[i]);
+    }
+    if (match_type_var<TupleType>(emitter.scope(), type()))
+        return emitter.world.tuple(elems);
+    else if (auto array_t = match_type_var<SizedArrayType>(emitter.scope(), type())) {
+        return array_t->is_simd ? emitter.world.vector(elems, emitter.debug_info(this))
+           : emitter.world.definite_array(elems, emitter.debug_info(this));
+    } else if (match_type_var<StructType>(emitter.scope(), type())) {
+        return emitter.world.struct_agg(emitter.emit(type())->as<thorin::StructType>(), elems, emitter.debug_info(this));
+    } else {
+        assert(false);
+    }
+}
+
+const thorin::Def* Repeat::emit(Emitter& emitter) const {
+    auto arr_type = match_type_var<SizedArrayType>(emitter.scope(), type());
+    thorin::Array<const thorin::Def*> ops(arr_type->size, emitter.emit(elem));
+    return arr_type->is_simd
+        ? emitter.world.vector(ops, emitter.debug_info(this))
+        : emitter.world.definite_array(ops, emitter.debug_info(this));
+}
+
+const thorin::Def* Extract::emit(Emitter& emitter) const {
+    return emitter.world.extract(emitter.emit(src), emitter.emit(idx));
+}
+
+const thorin::Def* Insert::emit(Emitter& emitter) const {
+    return emitter.world.insert(emitter.emit(src), emitter.emit(idx), emitter.emit(elem));
+}
+
+const thorin::Def* Variant::emit(Emitter& emitter) const {
+    return emitter.world.variant(emitter.emit(type())->as<thorin::VariantType>(), emitter.emit(elem), index);
+}
+
+const thorin::Def* VariantIndex::emit(Emitter& emitter) const {
+    return emitter.world.cast(emitter.world.type_pu64(), emitter.world.variant_index(emitter.emit(src)));
+}
+
+const thorin::Def* VariantExtract::emit(Emitter& emitter) const {
+    return emitter.world.variant_extract(emitter.emit(src), index);
+}
+
+const thorin::Def* Proj::emit(Emitter& emitter) const {
+    return emitter.world.lea(emitter.emit(src), emitter.emit(idx), {});
+}
+
+const thorin::Def* Seq::emit(Emitter& emitter) const {
+    assert(!evaluate.empty());
+    for (auto bind : evaluate) {
+        bind.var->emitted = emitter.emit(bind.value);
+    }
+    return emitter.emit(as_value(yield));
+}
+
+const thorin::Def* UnOp::emit(Emitter& emitter) const {
+    using namespace ast;
+    const thorin::Def* op = nullptr;
+    const thorin::Def* ptr = nullptr;
+    if (tag == UnaryExpr::AddrOf || tag == UnaryExpr::AddrOfMut) {
+        auto def = emitter.emit(arg);
+        if (arg->resolve_type(emitter.scope())->isa<RefType>())
+            return def;
+        return emitter.addr_of(def, emitter.debug_info(this));
+    }
+    if (UnaryExpr::is_inc(tag) || UnaryExpr::is_dec(tag)) {
+        ptr = emitter.emit(arg);
+        op  = emitter.load(ptr, emitter.debug_info(this));
+    } else {
+        op = emitter.emit(arg);
+    }
+    const thorin::Def* res = nullptr;
+    switch (tag) {
+        case UnaryExpr::Plus:
+            [[fallthrough]];
+        case UnaryExpr::Deref:
+            // The operand must be a pointer, so we return it as a reference
+            res = op;
+            break;
+        case UnaryExpr::Not:    res = emitter.world.arithop_not(op, emitter.debug_info(this));   break;
+        case UnaryExpr::Minus:  res = emitter.world.arithop_minus(op, emitter.debug_info(this)); break;
+        case UnaryExpr::Known:  res = emitter.world.known(op, emitter.debug_info(this));         break;
+        case UnaryExpr::Forget: res = emitter.world.hlt(op, emitter.debug_info(this));           break;
+        case UnaryExpr::PreInc:
+        case UnaryExpr::PostInc: {
+            auto one = emitter.world.one(op->type());
+            res = emitter.world.arithop_add(op, one, emitter.debug_info(this));
+            break;
+        }
+        case UnaryExpr::PreDec:
+        case UnaryExpr::PostDec: {
+            auto one = emitter.world.one(op->type());
+            res = emitter.world.arithop_sub(op, one, emitter.debug_info(this));
+            break;
+        }
+        default:
+            assert(false);
+            return nullptr;
+    }
+    if (ptr) {
+        emitter.store(ptr, res, emitter.debug_info(this));
+        return UnaryExpr::is_postfix(tag) ? op : res;
+    }
+    return res;
+}
+
+const thorin::Def* BinOp::emit(Emitter& emitter) const {
+    using namespace ast;
+    auto& s = emitter.scope();
+    const thorin::Def* lhs = nullptr;
+    const thorin::Def* ptr = nullptr;
+    if (match_type_var(s, this->lhs->type())->isa<RefType>()) {
+        ptr = emitter.emit(this->lhs);
+        if (tag != BinaryExpr::Eq)
+            lhs = emitter.load(ptr, emitter.debug_info(this));
+    } else {
+        lhs = emitter.emit(this->lhs);
+    }
+    auto rhs = emitter.emit(this->rhs);
+    const thorin::Def* res = nullptr;
+    switch (BinaryExpr::remove_eq(tag)) {
+        case BinaryExpr::Add:   res = emitter.world.arithop_add(lhs, rhs, emitter.debug_info(this)); break;
+        case BinaryExpr::Sub:   res = emitter.world.arithop_sub(lhs, rhs, emitter.debug_info(this)); break;
+        case BinaryExpr::Mul:   res = emitter.world.arithop_mul(lhs, rhs, emitter.debug_info(this)); break;
+        case BinaryExpr::Div:   res = emitter.world.arithop_div(lhs, rhs, emitter.debug_info(this)); break;
+        case BinaryExpr::Rem:   res = emitter.world.arithop_rem(lhs, rhs, emitter.debug_info(this)); break;
+        case BinaryExpr::And:   res = emitter.world.arithop_and(lhs, rhs, emitter.debug_info(this)); break;
+        case BinaryExpr::Or:    res = emitter.world.arithop_or (lhs, rhs, emitter.debug_info(this)); break;
+        case BinaryExpr::Xor:   res = emitter.world.arithop_xor(lhs, rhs, emitter.debug_info(this)); break;
+        case BinaryExpr::LShft: res = emitter.world.arithop_shl(lhs, rhs, emitter.debug_info(this)); break;
+        case BinaryExpr::RShft: res = emitter.world.arithop_shr(lhs, rhs, emitter.debug_info(this)); break;
+        case BinaryExpr::CmpEq: res = emitter.world.cmp_eq(lhs, rhs, emitter.debug_info(this)); break;
+        case BinaryExpr::CmpNE: res = emitter.world.cmp_ne(lhs, rhs, emitter.debug_info(this)); break;
+        case BinaryExpr::CmpGT: res = emitter.world.cmp_gt(lhs, rhs, emitter.debug_info(this)); break;
+        case BinaryExpr::CmpLT: res = emitter.world.cmp_lt(lhs, rhs, emitter.debug_info(this)); break;
+        case BinaryExpr::CmpGE: res = emitter.world.cmp_ge(lhs, rhs, emitter.debug_info(this)); break;
+        case BinaryExpr::CmpLE: res = emitter.world.cmp_le(lhs, rhs, emitter.debug_info(this)); break;
+        case BinaryExpr::Eq:    res = rhs; break;
+        default:
+            assert(false);
+            return nullptr;
+    }
+    if (BinaryExpr::has_eq(tag)) {
+        emitter.store(ptr, res, emitter.debug_info(this));
+        return emitter.world.tuple({});
+    }
+    return res;
+}
+
+const thorin::Def* MemOp::emit(Emitter& emitter) const {
+    switch (tag) {
+        case Tag::Load: return emitter.load(emitter.emit(ptr));
+        case Tag::Store: {
+            emitter.store(emitter.emit(ptr), emitter.emit(ops[0]));
+            return emitter.world.tuple({});
+        }
+    }
+    assert(false);
+}
+
+const thorin::Def* Asm::emit(Emitter& emitter) const {
+    std::vector<const thorin::Type*> out_types;
+    std::vector<const thorin::Def*> in_values;
+    std::vector<std::string> out_names;
+    std::vector<std::string> in_names;
+    in_values.push_back(nullptr);
+    for (auto& in : ins) {
+        in_values.push_back(emitter.emit(in.expr));
+        in_names.push_back(in.name);
+    }
+    out_types.push_back(emitter.world.mem_type());
+    for (auto& out : outs) {
+        out_types.push_back(match_type_var<tir::RefType>(*out.expr->type()->binder, out.expr->type())->pointee->convert(emitter));
+        out_names.push_back(out.name);
+    }
+    thorin::Assembly::Flags flags = thorin::Assembly::Flags::NoFlag;
+    for (auto& opt : opts) {
+        if (opt == "volatile")
+            flags |= thorin::Assembly::HasSideEffects;
+        else if (opt == "alignstack")
+            flags |= thorin::Assembly::IsAlignStack;
+        else if (opt == "intel")
+            flags |= thorin::Assembly::IsIntelDialect;
+    }
+    in_values.front() = emitter.state.mem;
+    // das ist echt dumm
+    thorin::Array<std::string> thorinized_clobs(clobs.size(), [&](size_t i) {
+        return clobs[i];
+    });
+    auto assembly = emitter.world.assembly(
+        emitter.world.tuple_type(out_types), in_values, src,
+        out_names, in_names, thorinized_clobs, flags, emitter.debug_info(this));
+    emitter.state.mem = assembly->out(0);
+    for (size_t i = 0, n = outs.size(); i < n; ++i)
+        emitter.store(emitter.emit(outs[i].expr), assembly->out(i + 1), emitter.debug_info(this));
+    return emitter.world.tuple({});
+}
+
+const thorin::Def* Block::emit(Emitter& emitter) const {
+    return emitter.emit(as_value(expr));
+}
+
+const thorin::Def* Branch::emit(Emitter& emitter) const {
+    emitter.branch(emitter.emit(cond), emitter.emit(true_branch), emitter.emit(else_branch));
+    return emitter.world.tuple({});
+}
+
+const thorin::Def* Switch::emit(Emitter& emitter) const {
+    thorin::Array<const thorin::Def*> patterns(cases.size(), [&](size_t i) -> const thorin::Def* {
+        return emitter.emit(cases[i].value);
+    });
+    thorin::Array<thorin::Continuation*> conts(cases.size(), [&](size_t i) -> thorin::Continuation* {
+        return emitter.emit(cases[i].branch)->as_nom<thorin::Continuation>();
+    });
+    emitter.match(emitter.emit(value), emitter.emit(default_case)->as_nom<thorin::Continuation>(), patterns, conts);
+    return emitter.world.tuple({});
+}
+
+const thorin::Def* Control::emit(Emitter& emitter) const {
+    auto join = !resolve_type(emitter.scope())->isa<NoRetType>()
+        ? emitter.basic_block_with_mem(
+            emitter.emit(type()),
+            emitter.debug_info(this, "if_join"))
+        : nullptr;
+
+    body->param->emitted = join;
+    emitter.emit(as_value(*body->body()));
+
+    emitter.enter(join);
+    return emitter.tuple_from_params(join);
 }
 
 namespace ast {
 
-const thorin::Def* Node::emit(Emitter&) const {
-    assert(false);
-    return nullptr;
-}
+// const thorin::Def* Node::emit(Emitter&) const {
+//     assert(false);
+//     return nullptr;
+// }
+
+#if 0
 
 // Path ----------------------------------------------------------------------------
 
 const thorin::Def* Path::emit(Emitter& emitter) const {
-    // Currently only supports paths of the form A/A::B/A[T, ...]/A[T, ...]::B
-    if (auto struct_decl = start_decl->isa<StructDecl>();
-        struct_decl && struct_decl->is_tuple_like && struct_decl->fields.empty()) {
-        return emitter.world.struct_agg(
-            type->convert(emitter)->as<thorin::StructType>(), {},
-            emitter.debug_info(*this));
-    }
-
-    const auto* decl = start_decl;
     for (size_t i = 0, n = elems.size(); i < n; ++i) {
+        if (elems[i].is_wildcard())
+            return nullptr;
+        const auto decl = resolve_use_decl(elems[i].decl);
+        if (elems[i].type->isa<ModType>())
+            continue;
         if (elems[i].is_super())
-            decl = i == 0 ? start_decl : decl->as<ModDecl>()->super;
+            continue;
 
-        if (auto mod_type = elems[i].type->isa<ModType>()) {
-            decl = &mod_type->member(elems[i + 1].index);
-        } else if (!is_ctor) {
-            // If type arguments are present, this is a polymorphic application
-            std::unordered_map<const artic::TypeVar*, const artic::Type*> map;
-            if (!elems[i].inferred_args.empty()) {
-                for (size_t j = 0, n = elems[i].inferred_args.size(); j < n; ++j) {
-                    auto var = decl->as<FnDecl>()->type_params->params[j]->type->as<artic::TypeVar>();
-                    auto type = elems[i].inferred_args[j]->replace(emitter.type_vars);
-                    map.emplace(var, type);
-                }
-                // We need to also add the caller's map in case the function is nested in another
-                map.insert(emitter.type_vars.begin(), emitter.type_vars.end());
-                std::swap(map, emitter.type_vars);
+        if (auto struct_decl = decl->isa<StructDecl>();
+            struct_decl && struct_decl->is_tuple_like && struct_decl->fields.empty()) {
+            assert(is_ctor);
+            return emitter.world.struct_agg(
+                type->convert(emitter)->as<thorin::StructType>(), {},
+                emitter.debug_info(*this));
             }
-            auto def = emitter.emit(*decl);
+
+        if (!is_ctor) {
             if (!elems[i].inferred_args.empty()) {
-                // Polymorphic nodes are emitted with the map from type variable
-                // to concrete type, which means that the emitted node cannot be
-                // kept around: Another instantiation may be using a different map,
-                // which would conflict with this one.
-                decl->def = nullptr;
-                std::swap(map, emitter.type_vars);
+                if (auto fn_decl = decl->isa<FnDecl>())
+                    return emitter.emit_poly_decl(decl, &*fn_decl->type_params, &elems[i].inferred_args);
+                assert(false);
             }
-            return def;
+            return emitter.emit_poly_decl(decl, nullptr, nullptr);
         } else if (match_app<StructType>(elems[i].type).second) {
+            assert(is_ctor);
             if (auto it = emitter.struct_ctors.find(elems[i].type); it != emitter.struct_ctors.end())
                 return it->second;
             // Create a constructor for this (tuple-like) structure
@@ -1125,6 +961,7 @@ const thorin::Def* Path::emit(Emitter& emitter) const {
             emitter.jump(cont->params().back(), struct_value, emitter.debug_info(*this));
             return emitter.struct_ctors[elems[i].type] = cont;
         } else if (auto [type_app, enum_type] = match_app<artic::EnumType>(elems[i].type); enum_type) {
+            assert(is_ctor);
             // Find the variant constructor for that enum, if it exists.
             // Remember that the type application (if present) might be polymorphic (i.e. `E[T, U]::A`), and that, thus,
             // we need to replace bound type variables (`T` and `U` in the previous example) to find the constructor in the map.
@@ -1191,6 +1028,7 @@ const thorin::Def* TypedExpr::emit(Emitter& emitter) const {
 }
 
 const thorin::Def* PathExpr::emit(Emitter& emitter) const {
+    assert(emitter.emit(path));
     return emitter.emit(path);
 }
 
@@ -1601,6 +1439,14 @@ const thorin::Def* ImplicitCastExpr::emit(Emitter& emitter) const {
     return emitter.down_cast(emitter.emit(*expr), expr->type, type, emitter.debug_info(*this));
 }
 
+const thorin::Def* ImplicitInstantiationExpr::emit(Emitter& emitter) const {
+    auto def = emitter.emit_poly_decl(impl, &*impl->type_params, &type_args);
+    if (arg) {
+        def = emitter.call(def, emitter.emit(*arg), def->debug());
+    }
+    return def;
+}
+
 const thorin::Def* AsmExpr::emit(Emitter& emitter) const {
     std::vector<const thorin::Type*> out_types;
     std::vector<const thorin::Def*> in_values;
@@ -1645,8 +1491,63 @@ const thorin::Def* LetDecl::emit(Emitter& emitter) const {
     return nullptr;
 }
 
-const thorin::Def* ImplicitDecl::emit(artic::Emitter&) const {
-    return nullptr;
+using SetHeadFn = std::function<void(const thorin::Def*)>;
+
+template<typename DeclType>
+static const thorin::Def* emit_maybe_poly_helper(Emitter& emitter, const Decl* decl, const artic::Type* type, const Ptr<TypeParamList>& type_params, const thorin::Def*& def, std::function<void(const DeclType*, SetHeadFn&)> f) {
+    Emitter::MonoDecl mono_fn { decl, {} };
+    const DeclType* decl_type = nullptr;
+    if (type_params) {
+        for (auto& param : type_params->params)
+            mono_fn.type_args.push_back(param->type->replace(emitter.type_vars));
+        // Try to find an existing monomorphized version of this function with that type
+        if (auto it = emitter.mono_decls.find(mono_fn); it != emitter.mono_decls.end())
+            return it->second;
+        emitter.poly_defs.emplace_back();
+        decl_type = type->as<artic::ForallType>()->body->as<DeclType>();
+    } else {
+        decl_type = type->as<DeclType>();
+    }
+
+    const thorin::Def* head;
+    SetHeadFn set_head = [&](const thorin::Def* def) {
+        head = def;
+
+        if (type_params)
+            emitter.mono_decls.emplace(std::move(mono_fn), def);
+    };
+
+    f(decl_type, set_head);
+    assert(head);
+
+    // Clear the thorin IR generated for this entire function
+    // if the function is polymorphic, so as to allow multiple
+    // instantiations with different types.
+    if (type_params) {
+        for (auto& def : emitter.poly_defs.back())
+            *def = nullptr;
+        emitter.poly_defs.pop_back();
+        decl->def = def = nullptr;
+    }
+
+    return head;
+}
+
+const thorin::Def* ImplicitDecl::emit(artic::Emitter& emitter) const {
+    return emit_maybe_poly_helper<artic::Type>(emitter, this, type, type_params, def, [&](const artic::Type* t, SetHeadFn& set_head) {
+        if (dependencies) {
+            auto fn_type = type->type_table.fn_type(dependencies->type, t);
+            auto _ = emitter.save_state();
+            auto generator = emitter.world.continuation(fn_type->convert(emitter)->as<thorin::FnType>(), emitter.debug_info(*this));
+            set_head(generator);
+            emitter.enter(generator);
+            emitter.emit(*dependencies, emitter.tuple_from_params(generator, true));
+            auto value = emitter.emit(*body);
+            emitter.jump(generator->params().back(), value, emitter.debug_info(*body));
+        } else {
+            set_head(emitter.emit(*body));
+        }
+    });
 }
 
 const thorin::Def* StaticDecl::emit(Emitter& emitter) const {
@@ -1667,81 +1568,29 @@ const thorin::Def* StaticDecl::emit(Emitter& emitter) const {
 }
 
 const thorin::Def* FnDecl::emit(Emitter& emitter) const {
-    auto _ = emitter.save_state();
-    const artic::FnType* fn_type = nullptr;
-    Emitter::MonoFn mono_fn { this, {} };
-    if (type_params) {
-        for (auto& param : type_params->params)
-            mono_fn.type_args.push_back(param->type->replace(emitter.type_vars));
-        // Try to find an existing monomorphized version of this function with that type
-        if (auto it = emitter.mono_fns.find(mono_fn); it != emitter.mono_fns.end())
-            return it->second;
-        emitter.poly_defs.emplace_back();
-        fn_type = type->as<artic::ForallType>()->body->as<artic::FnType>();
-    } else {
-        fn_type = type->as<artic::FnType>();
-    }
+    return emit_maybe_poly_helper<artic::FnType>(emitter, this, type, type_params, fn->def, [&](const artic::FnType* fn_type, SetHeadFn& set_head) {
+        auto _ = emitter.save_state();
 
-    auto cont = emitter.world.continuation(fn_type->convert(emitter)->as<thorin::FnType>(), emitter.debug_info(*this));
-    if (type_params)
-        emitter.mono_fns.emplace(std::move(mono_fn), cont);
+        auto cont = emitter.world.continuation(fn_type->convert(emitter)->as<thorin::FnType>(), emitter.debug_info(*this));
+        set_head(cont);
 
-    cont->params().back()->set_name("ret");
+        cont->params().back()->set_name("ret");
 
-    // Set the calling convention and export the continuation if needed
-    if (attrs) {
-        if (auto export_attr = attrs->find("export")) {
-            if (auto name_attr = export_attr->find("name"))
-                cont->set_name(name_attr->as<LiteralAttr>()->lit.as_string());
-            emitter.world.make_external(cont);
-            cont->attributes().cc = thorin::CC::C;
-        } else if (auto import_attr = attrs->find("import")) {
-            if (auto name_attr = import_attr->find("name"))
-                cont->set_name(name_attr->as<LiteralAttr>()->lit.as_string());
-            if (auto cc_attr = import_attr->find("cc")) {
-                auto cc = cc_attr->as<LiteralAttr>()->lit.as_string();
-                if (cc == "device") {
-                    emitter.world.make_external(cont);
-                    cont->attributes().cc = thorin::CC::Device;
-                } else if (cc == "C") {
-                    emitter.world.make_external(cont);
-                    cont->attributes().cc = thorin::CC::C;
-                } else if (cc == "thorin")
-                    cont->set_intrinsic();
-                else if (cc == "builtin")
-                    emitter.builtin(*this, cont);
-            }
-        } else if (auto intern_attr = attrs->find("intern")) {
-            if (auto name_attr = intern_attr->find("name"))
-                cont->set_name(name_attr->as<LiteralAttr>()->lit.as_string());
-            emitter.world.make_external(cont);
-            cont->attributes().cc = thorin::CC::Thorin;
+
+
+        if (fn->body) {
+            // Set the IR node before entering the body, in case
+            // we encounter `return` or a recursive call.
+            fn->def = def = cont;
+
+            emitter.enter(cont);
+            emitter.emit(*fn->param, emitter.tuple_from_params(cont, !fn_type->codom->isa<artic::NoRetType>()));
+            if (fn->filter)
+                cont->set_filter(emitter.world.filter(thorin::Array<const thorin::Def*>(cont->num_params(), emitter.emit(*fn->filter))));
+            auto value = emitter.emit(*fn->body);
+            emitter.jump(cont->params().back(), value, emitter.debug_info(*fn->body));
         }
-    }
-
-    if (fn->body) {
-        // Set the IR node before entering the body, in case
-        // we encounter `return` or a recursive call.
-        fn->def = def = cont;
-
-        emitter.enter(cont);
-        emitter.emit(*fn->param, emitter.tuple_from_params(cont, !fn_type->codom->isa<artic::NoRetType>()));
-        if (fn->filter)
-            cont->set_filter(emitter.world.filter(thorin::Array<const thorin::Def*>(cont->num_params(), emitter.emit(*fn->filter))));
-        auto value = emitter.emit(*fn->body);
-        emitter.jump(cont->params().back(), value, emitter.debug_info(*fn->body));
-    }
-
-    // Clear the thorin IR generated for this entire function
-    // if the function is polymorphic, so as to allow multiple
-    // instantiations with different types.
-    if (type_params) {
-        for (auto& def : emitter.poly_defs.back())
-            *def = nullptr;
-        emitter.poly_defs.pop_back();
-        fn->def = def = nullptr;
-    }
-    return cont;
+    });
 }
 
 const thorin::Def* StructDecl::emit(Emitter&) const {
@@ -1769,12 +1618,17 @@ const thorin::Def* ModDecl::emit(Emitter& emitter) const {
         // Likewise, we do not emit implicit declarations
         if (auto implicit = decl->isa<ImplicitDecl>())
             continue;
+        // Don't emit use declarations: they might point to modules. When used in expressions we'll emit them.
+        if (auto implicit = decl->isa<UseDecl>())
+            continue;
         emitter.emit(*decl);
     }
     return nullptr;
 }
 
-const thorin::Def* UseDecl::emit(Emitter&) const {
+const thorin::Def* UseDecl::emit(Emitter& emitter) const {
+    if (path.decl)
+        return emitter.emit(*path.decl);
     return nullptr;
 }
 
@@ -1825,6 +1679,8 @@ void ArrayPtrn::emit(Emitter& emitter, const thorin::Def* value) const {
         emitter.emit(*elems[i], emitter.world.extract(value, i));
 }
 
+#endif
+
 } // namespace ast
 
 // Types ---------------------------------------------------------------------------
@@ -1835,6 +1691,11 @@ std::string Type::stringify(Emitter&) const {
     return std::string();
 }
 
+const thorin::Type* Type::convert_head(Emitter&) const {
+    // does nothing
+    return nullptr;
+}
+
 const thorin::Type* Type::convert(Emitter&) const {
     // Should never be called
     assert(false);
@@ -1843,6 +1704,18 @@ const thorin::Type* Type::convert(Emitter&) const {
 
 std::string PrimType::stringify(Emitter&) const {
     return ast::PrimType::tag_to_string(tag);
+}
+
+const thorin::Type* LetRecType::convert_head(Emitter& emitter) const {
+    auto head = body()->convert_head(emitter);
+    if (head) {
+        emitted = head;
+    }
+    return head;
+}
+
+const thorin::Type* LetRecType::convert(Emitter& emitter) const {
+    return emitter.emit_letrec<LetRecType, thorin::Type>(this);
 }
 
 const thorin::Type* PrimType::convert(Emitter& emitter) const {
@@ -1880,7 +1753,7 @@ std::string TupleType::stringify(Emitter& emitter) const {
 const thorin::Type* TupleType::convert(Emitter& emitter) const {
     thorin::Array<const thorin::Type*> ops(args.size());
     for (size_t i = 0, n = args.size(); i < n; ++i)
-        ops[i] = args[i]->convert(emitter);
+        ops[i] = emitter.emit(args[i]);
     return emitter.world.tuple_type(ops);
 }
 
@@ -1890,7 +1763,7 @@ std::string SizedArrayType::stringify(Emitter& emitter) const {
 
 const thorin::Type* SizedArrayType::convert(Emitter& emitter) const {
     if (is_simd) {
-        auto elem_type = elem->convert(emitter);
+        auto elem_type = emitter.emit(elem);
         if (auto prim_type = elem_type->isa<thorin::PrimType>())
             return emitter.world.prim_type(prim_type->primtype_tag(), size);
         else if (auto ptr_type = elem_type->isa<thorin::PtrType>())
@@ -1900,7 +1773,7 @@ const thorin::Type* SizedArrayType::convert(Emitter& emitter) const {
         assert(false);
         return nullptr;
     }
-    return emitter.world.definite_array_type(elem->convert(emitter), size);
+    return emitter.world.definite_array_type(emitter.emit(elem), size);
 }
 
 std::string UnsizedArrayType::stringify(Emitter& emitter) const {
@@ -1908,33 +1781,25 @@ std::string UnsizedArrayType::stringify(Emitter& emitter) const {
 }
 
 const thorin::Type* UnsizedArrayType::convert(Emitter& emitter) const {
-    return emitter.world.indefinite_array_type(elem->convert(emitter));
+    return emitter.world.indefinite_array_type(emitter.emit(elem));
 }
 
 std::string PtrType::stringify(Emitter& emitter) const {
     return "ptr_" + pointee->stringify(emitter);
 }
 
-const thorin::Type* PtrType::convert(Emitter& emitter) const {
-    return emitter.world.ptr_type(pointee->convert(emitter), 1, thorin::AddrSpace(addr_space));
-}
-
-std::string ImplicitParamType::stringify(Emitter& emitter) const {
-    return "implicit_" + underlying->stringify(emitter);
+const thorin::Type* AddrType::convert(Emitter& emitter) const {
+    return emitter.world.ptr_type(emitter.emit(pointee), 1, thorin::AddrSpace(addr_space));
 }
 
 std::string FnType::stringify(Emitter& emitter) const {
     return "fn_" + dom->stringify(emitter) + "_" + codom->stringify(emitter);
 }
 
-const thorin::Type* ImplicitParamType::convert(artic::Emitter& emitter) const {
-    return underlying->convert(emitter);
-}
-
 const thorin::Type* FnType::convert(Emitter& emitter) const {
-    if (codom->isa<BottomType>())
-        return emitter.continuation_type_with_mem(dom->convert(emitter));
-    return emitter.function_type_with_mem(dom->convert(emitter), codom->convert(emitter));
+    if (match_type_var<NoRetType>(emitter.scope(), codom))
+        return emitter.continuation_type_with_mem(emitter.emit(dom));
+    return emitter.function_type_with_mem(emitter.emit(dom), emitter.emit(codom));
 }
 
 std::string NoRetType::stringify(Emitter&) const {
@@ -1946,28 +1811,22 @@ const thorin::Type* NoRetType::convert(Emitter& emitter) const {
 }
 
 std::string TypeVar::stringify(Emitter& emitter) const {
-    return emitter.type_vars[this]->stringify(emitter);
+    assert(false);
+    // return emitter.type_vars[this]->stringify(emitter);
 }
 
 const thorin::Type* TypeVar::convert(Emitter& emitter) const {
-    assert(emitter.type_vars.count(this));
-    return emitter.type_vars[this]->convert(emitter);
+    return emitter.emit(artic::as_dyn<const Type*>(emitter.resolve_var(this).def));
 }
 
-const thorin::Type* UserType::convert(Emitter&, const Type*) const {
-    // Should never be called
-    assert(false);
-    return nullptr;
-}
-
-inline std::string stringify_params(
+inline std::string stringify_types(
     Emitter& emitter,
     const std::string& prefix,
-    const PtrVector<ast::TypeParam>& params)
+    ArrayRef<const tir::TypeVar*> params)
 {
     auto str = prefix;
     for (size_t i = 0, n = params.size(); i < n; ++i) {
-        str += params[i]->type->stringify(emitter);
+        str += params[i]->stringify(emitter);
         if (i != n - 1)
             str += "_";
     }
@@ -1975,90 +1834,85 @@ inline std::string stringify_params(
 }
 
 std::string StructType::stringify(Emitter& emitter) const {
-    if (!type_params())
-        return decl.id.name;
-    return stringify_params(emitter, decl.id.name + "_", type_params()->params);
+    // if (decl) {
+    //     return stringify_types(emitter, decl->id.name + "_", type_params());
+    // }
+    // TODO: stringify members if anon
+    return "anonymous_struct";
 }
 
-const thorin::Type* StructType::convert(Emitter& emitter, const Type* parent) const {
-    if (auto it = emitter.types.find(this); !type_params() && it != emitter.types.end())
-        return it->second;
-    auto type = emitter.world.struct_type(stringify(emitter), decl.fields.size());
-    emitter.types[parent] = type;
-    for (size_t i = 0, n = decl.fields.size(); i < n; ++i) {
-        type->set_op(i, decl.fields[i]->ast::Node::type->convert(emitter));
-        type->set_op_name(i, decl.fields[i]->id.name.empty() ? "_" + std::to_string(i) : decl.fields[i]->id.name);
+const thorin::Type* StructType::convert_head(Emitter& emitter) const {
+    emitted = emitter.world.struct_type(decl ? decl->id.name : std::to_string(gid), member_count());
+    return emitted;
+}
+
+const thorin::Type* StructType::convert(Emitter& emitter) const {
+    thorin::StructType* type = const_cast<thorin::StructType*>(emitted->as<thorin::StructType>());
+    for (size_t i = 0, n = member_count(); i < n; ++i) {
+        type->set_op(i, emitter.emit(member_type(i)));
+        type->set_op_name(i, std::string(member_name(i)));
     }
     return type;
 }
 
 std::string EnumType::stringify(Emitter& emitter) const {
-    if (!decl.type_params)
-        return decl.id.name;
-    return stringify_params(emitter, decl.id.name + "_", decl.type_params->params);
+    // if (decl) {
+    //     return stringify_types(emitter, decl->id.name + "_", type_params());
+    // }
+    // TODO: stringify members if anon
+    return "anonymous_enum";
 }
 
-const thorin::Type* EnumType::convert(Emitter& emitter, const Type* parent) const {
-    if (auto it = emitter.types.find(this); !decl.type_params && it != emitter.types.end())
-        return it->second;
-    auto type = emitter.world.variant_type(stringify(emitter), decl.options.size());
-    emitter.types[parent] = type;
-    for (size_t i = 0, n = decl.options.size(); i < n; ++i) {
-        type->set_op(i, decl.options[i]->type->convert(emitter));
-        type->set_op_name(i, decl.options[i]->id.name);
+const thorin::Type* EnumType::convert_head(Emitter& emitter) const {
+    emitted = emitter.world.variant_type(stringify(emitter), member_count());
+    return emitted;
+}
+
+const thorin::Type* EnumType::convert(Emitter& emitter) const {
+    thorin::VariantType* type = const_cast<thorin::VariantType*>(emitted->as<thorin::VariantType>());
+    for (size_t i = 0, n = member_count(); i < n; ++i) {
+        type->set_op(i, emitter.emit(member_type(i)));
+        type->set_op_name(i, std::string(member_name(i)));
     }
     return type;
 }
 
 std::string TypeApp::stringify(Emitter& emitter) const {
-    auto map = replace(emitter.type_vars)->as<TypeApp>()->replace_map();
+    /*auto map = replace(emitter.type_vars)->as<TypeApp>()->replace_map();
     std::swap(emitter.type_vars, map);
     auto str = applied->stringify(emitter);
     std::swap(emitter.type_vars, map);
-    return str;
+    return str;*/
+    assert(false);
 }
 
-const thorin::Type* TypeApp::convert(Emitter& emitter) const {
-    // Monomorphize this type by replacing bound type variables
-    auto mono_type = replace(emitter.type_vars)->as<TypeApp>();
-    if (auto it = emitter.types.find(mono_type); it != emitter.types.end())
-        return it->second;
+const thorin::Type* TypeApp::convert(Emitter&) const {
+    assert(false);
+}
 
-    // if we have the type application S[i64, i32] and if S has type
-    // variables A and B, then we should use the replacement map
-    // A = i64, B = i32 when entering the applied type.
-    auto map = mono_type->replace_map();
-
-    // Use the new type variable map when replacing the body
-    std::swap(emitter.type_vars, map);
-    auto result = applied->convert(emitter, mono_type);
-    std::swap(emitter.type_vars, map);
-    return result;
+const thorin::Type* ModTypeAccess::convert(Emitter&) const {
+    assert(false);
 }
 
 std::string ExtType::stringify(Emitter& emitter) const {
-    if (!type_params())
-        return decl.id.name;
-    return stringify_params(emitter, decl.id.name + "_", type_params()->params);
+    return decl->id.name + "_";
 }
 
-const thorin::Type* ExtType::convert(Emitter& emitter, const Type* parent) const {
-    if (auto it = emitter.types.find(this); !type_params() && it != emitter.types.end())
-        return it->second;
+const thorin::Type* ExtType::convert_head(Emitter& emitter) const {
+    return emitted = emitter.world.extern_type(decl->type_name, args.size(), { decl->id.name });
+}
 
-    auto type = emitter.world.extern_type(decl.type_name, decl.args_types_.size(), { decl.id.name });
-    emitter.types[parent] = type;
-
-    for (size_t i = 0; i < decl.args_types_.size(); i++) {
-        if (auto t = decl.args_types_[i]) {
-            type->set_op(i, t->convert(emitter));
-        } else if (auto e = std::get_if<Ptr<ast::Expr>>(&decl.args_[i]))
-            type->set_op(i, emitter.emit(**e));
+const thorin::Type* ExtType::convert(Emitter& emitter) const {
+    for (size_t i = 0; i < args.size(); i++) {
+        if (auto type_var = args[i]->isa<TypeVar>())
+            const_cast<thorin::Type*>(emitted)->set_op(i, emitter.emit(type_var));
+        else if (auto value_var = args[i]->isa<ValueVar>())
+            const_cast<thorin::Type*>(emitted)->set_op(i, emitter.emit(value_var));
         else
             assert(false);
     }
 
-    return type;
+    return emitted;
 }
 
 // A read-only buffer from memory, not performing any copy.
@@ -2091,74 +1945,4 @@ struct MemBuf : public std::streambuf {
     }
 };
 
-std::tuple<Ptr<ast::ModDecl>, bool> compile(
-    const std::vector<std::string>& file_names,
-    const std::vector<std::string>& file_data,
-    bool warns_as_errors,
-    bool enable_all_warns,
-    Arena& arena,
-    TypeTable& type_table,
-    thorin::World& world,
-    Log& log)
-{
-    assert(file_data.size() == file_names.size());
-    auto program = arena.make_ptr<ast::ModDecl>();
-    for (size_t i = 0, n = file_names.size(); i < n; ++i) {
-        if (log.locator)
-            log.locator->register_file(file_names[i], file_data[i]);
-        MemBuf mem_buf(file_data[i]);
-        std::istream is(&mem_buf);
-
-        Lexer lexer(log, file_names[i], is);
-        Parser parser(log, lexer, arena);
-        parser.warns_as_errors = warns_as_errors;
-        auto module = parser.parse();
-        if (log.errors > 0)
-            return std::make_tuple(std::move(program), false);
-
-        program->decls.insert(
-            program->decls.end(),
-            std::make_move_iterator(module->decls.begin()),
-            std::make_move_iterator(module->decls.end())
-        );
-    }
-
-    program->set_super();
-
-    NameBinder name_binder(log);
-    name_binder.warns_as_errors = warns_as_errors;
-    if (enable_all_warns)
-        name_binder.warn_on_shadowing = true;
-
-    TypeChecker type_checker(log, type_table, arena);
-    type_checker.warns_as_errors = warns_as_errors;
-
-    Summoner summoner(log, arena);
-
-    if (!name_binder.run(*program) || !type_checker.run(*program) || !summoner.run(*program))
-        return std::make_tuple(std::move(program), false);
-
-    Emitter emitter(log, world, arena);
-    emitter.warns_as_errors = warns_as_errors;
-    if (!emitter.run(*program))
-        return std::make_tuple(std::move(program), false);
-    return std::make_tuple(std::move(program), true);
-}
-
 } // namespace artic
-
-/// Entry-point for the JIT in the runtime system
-bool compile(
-    const std::vector<std::string>& file_names,
-    const std::vector<std::string>& file_data,
-    thorin::World& world,
-    std::ostream& error_stream)
-{
-    using namespace artic;
-    Locator locator;
-    log::Output out(error_stream, false);
-    Log log(out, &locator);
-    Arena arena;
-    TypeTable type_table;
-    return get<1>(artic::compile(file_names, file_data, false, false, arena, type_table, world, log));
-}

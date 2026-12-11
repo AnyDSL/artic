@@ -4,6 +4,8 @@
 #include <memory>
 #include <vector>
 #include <variant>
+#include <optional>
+#include <unordered_map>
 
 #include "artic/arena.h"
 #include "artic/loc.h"
@@ -19,12 +21,31 @@ namespace thorin {
 
 namespace artic {
 
-struct Type;
+namespace tir {
+    struct Node;
+    struct Type;
+    struct Value;
+    struct StructType;
+    struct Module;
+    struct Key;
+    struct Var;
+    struct Function;
+    struct ModVar;
+    struct TypeVar;
+    struct ValueVar;
+    struct SigVar;
+    struct Builder;
+    struct LetRecBuilder;
+    struct ExprBuilder;
+    struct AbstractBuilder;
+    enum class NodeKind;
+}
+
+//struct Type;
 struct Printer;
 class NameBinder;
 class TypeChecker;
-class Emitter;
-class Summoner;
+struct PolyParamsInfer;
 
 template <typename T> using Ptr = arena_ptr<T>;
 template <typename T> using PtrVector = std::vector<Ptr<T>>;
@@ -47,8 +68,8 @@ struct Node : public Cast<Node> {
     /// Location of the node in the source file.
     Loc loc;
 
-    /// Type assigned after type inference. Not all nodes are typeable.
-    mutable const artic::Type* type = nullptr;
+    mutable bool bound = false;
+
     /// IR definition assigned after IR emission.
     mutable const thorin::Def* def = nullptr;
 
@@ -65,14 +86,6 @@ struct Node : public Cast<Node> {
 
     /// Binds identifiers to AST nodes.
     virtual void bind(NameBinder&) = 0;
-    /// Infers the type of the node.
-    virtual const artic::Type* infer(TypeChecker&);
-    /// Checks that the node types and has the given type.
-    virtual const artic::Type* check(TypeChecker&, const artic::Type*);
-    /// Resolves any SummonExpr within itself
-    virtual void resolve_summons(Summoner&) = 0;
-    /// Emits an IR definition for this node.
-    virtual const thorin::Def* emit(Emitter&) const;
     /// Prints the node with the given formatting parameters.
     virtual void print(Printer&) const = 0;
 
@@ -84,12 +97,28 @@ log::Output& operator << (log::Output&, const Node&);
 
 // Base AST nodes ------------------------------------------------------------------
 
+struct ModDecl;
+struct RecDeclsStmt;
+
 /// Base class for all declarations.
 struct Decl : public Node {
     Decl(const Loc& loc) : Node(loc) {}
 
     /// Set to true if this declaration is at the top level of a module.
     bool is_top_level = false;
+
+    ModDecl* enclosing_module = nullptr;
+    RecDeclsStmt* enclosing_stmt = nullptr;
+
+    /// The variable the decl was bound to
+    mutable const tir::Var* var = nullptr;
+    /// Used to access the parent builder scope when inferring Options and Fields
+    mutable tir::LetRecBuilder* builder = nullptr;
+
+    /// Infers the type of the node.
+    virtual const tir::Var* infer(TypeChecker&, tir::LetRecBuilder&);
+    /// Checks that the node types and has the given type.
+    // virtual const tir::Var* check(TypeChecker&, tir::LetRecBuilder&, const tir::TypeVar*);
 
     /// Binds the declaration to its AST node, without entering sub-AST nodes.
     virtual void bind_head(NameBinder&) {}
@@ -99,13 +128,23 @@ struct Decl : public Node {
 struct Type : public Node {
     Type(const Loc& loc) : Node(loc) {}
 
+    /// The simple type correspond to this type
+    mutable const tir::TypeVar* type = nullptr;
+
+    /// Infers the type of the node.
+    virtual const tir::Var* infer(TypeChecker&, tir::LetRecBuilder&) = 0;
+    /// Checks that the node types and has the given type.
+    // virtual const tir::Var* check(TypeChecker&, tir::LetRecBuilder&, const tir::TypeVar*);
+
     bool is_tuple() const;
-    void resolve_summons(Summoner&) override {};
 };
 
 /// Base class for statements.
 struct Stmt : public Node {
     Stmt(const Loc& loc) : Node(loc) {}
+
+    /// Simple value correspond to this statement
+    mutable const tir::ValueVar* value = nullptr;
 
     /// Returns true if the statement is changes the control-flow.
     virtual bool is_jumping() const = 0;
@@ -113,18 +152,27 @@ struct Stmt : public Node {
     virtual bool needs_semicolon() const = 0;
     /// Returns true if the statement has a side effect.
     virtual bool has_side_effect() const = 0;
+
+    /// Infers the type of the node.
+    virtual const tir::Var* infer(TypeChecker&, tir::ExprBuilder&) = 0;
+    /// Checks that the node types and has the given type.
+    virtual const tir::Var* check(TypeChecker&, tir::ExprBuilder&, const tir::TypeVar*) = 0;
 };
 
 /// Base class for expressions.
 struct Expr : public Node {
     Expr(const Loc& loc) : Node(loc) {}
 
+    /// Simple value correspond to this expression
+    mutable const tir::ValueVar* value = nullptr;
+
     bool is_tuple() const;
 
-    const artic::Type* check(TypeChecker&, const artic::Type*) override;
-
-    /// Emits a branch for boolean expressions.
-    virtual void emit_branch(Emitter&, thorin::Continuation*, thorin::Continuation*) const;
+    /// Infers the type of the node.
+    virtual const tir::Var* infer(TypeChecker&, tir::ExprBuilder&);
+    /// Checks that the node types and has the given type.
+    virtual const tir::Var* check(TypeChecker&, tir::ExprBuilder&, const tir::TypeVar*);
+    // const tir::Var* check(TypeChecker&, const tir::TypeVar*) override;
 
     /// Records the fact that this expression is written to.
     virtual void write_to() const {}
@@ -145,64 +193,86 @@ struct Ptrn : public Node {
 
     Ptr<Expr> as_expr;
 
+    /// Contains the type this pattern matches to
+    mutable const tir::TypeVar* type = nullptr;
+
     bool is_tuple() const;
 
-    const artic::Type* check(TypeChecker&, const artic::Type*) override;
-
-    /// Collect patterns that bind an identifier to a value in this pattern.
-    virtual void collect_bound_ptrns(std::vector<const IdPtrn*>&) const;
-    /// Rewrites the pattern into an expression
-    virtual const Expr* to_expr(Arena&) { return as_expr.get(); }
-    /// Returns true when the pattern is trivial (e.g. always matches).
-    virtual bool is_trivial() const = 0;
-    /// Emits IR for the pattern, given a value to bind it to.
-    virtual void emit(Emitter&, const thorin::Def*) const;
+    /// Infers the type of the pattern.
+    virtual const tir::Var* infer(TypeChecker&, tir::LetRecBuilder&);
+    /// Checks that the pattern types and has the given type.
+    virtual const tir::Var* check(TypeChecker&, tir::LetRecBuilder&, const tir::TypeVar*);
 };
 
 // Path ----------------------------------------------------------------------------
 
+struct StaticDecl;
+
 /// A path of the form A[T1, ..., TN]:: ... ::Z[U1, ..., UN]
 struct Path : public Node {
+    struct FnCallInferenceContext {
+        Ptr<Expr>& arg;
+        tir::ExprBuilder& callsite_builder;
+        const tir::TypeVar* ret_type;
+    };
+
     struct Elem {
         Loc loc;
         Identifier id;
         PtrVector<Type> args;
 
         // These members are set during type-checking
-        const artic::Type* type = nullptr;
-        size_t index = 0;
-        std::vector<const artic::Type*> inferred_args;
+        struct Inferred {
+            const tir::Var* var = nullptr;
+            NamedDecl* decl = nullptr;
+            ModDecl* mod_decl = nullptr;
+            //const tir::Module* module = nullptr;
+            struct Option {
+                const tir::TypeVar* parent_type;
+                size_t index;
+                const tir::TypeVar* struct_type;
+            };
+            std::optional<Option> option;
+        };
+
+        // size_t index = 0;
 
         bool is_super() const { return id.name == "super"; }
+        bool is_wildcard() const { return id.name == "*"; }
 
         Elem(const Loc& loc, Identifier&& id, PtrVector<Type>&& args)
             : loc(loc), id(std::move(id)), args(std::move(args))
         {}
+
+        std::optional<Inferred> infer(TypeChecker& checker, tir::Builder&, size_t, const Path& path, Inferred*, std::optional<tir::NodeKind>) const;
+        std::optional<Inferred> infer_poly_args(TypeChecker&, tir::Builder&, size_t, const Path&, const Inferred&, std::optional<FnCallInferenceContext>) const;
     };
 
     std::vector<Elem> elems;
+    // use paths are allowed to have un-instantiated type params
+    bool is_use_path_ = false;
 
     // Set during name-binding, corresponds to the declaration that
     // is associated with the _first_ element of the path.
     // The rest of the path is resolved during type-checking.
-    ast::NamedDecl* start_decl;
+    ast::NamedDecl* start_decl = nullptr;
+    std::shared_ptr<SymbolTable> symbol_table;
 
     // Set during type-checking
     bool is_value = false;
+    // represents tuple-like enum options, or tuple-like structs
     bool is_ctor = false;
 
-    Path(const Loc& loc, std::vector<Elem>&& elems)
-        : Node(loc), elems(std::move(elems))
+    Path(const Loc& loc, bool is_use_path, std::vector<Elem>&& elems)
+        : Node(loc), is_use_path_(is_use_path), elems(std::move(elems))
     {}
 
-    const artic::Type* infer(TypeChecker&, bool, Ptr<Expr>* = nullptr);
-    const artic::Type* infer(TypeChecker& checker) override {
-        return infer(checker, false, nullptr);
-    }
+    std::optional<Elem::Inferred> infer_path(TypeChecker&, tir::Builder&, std::optional<tir::NodeKind>, std::optional<FnCallInferenceContext> = std::nullopt) const;
+    const tir::Var* infer(TypeChecker&, tir::Builder&, std::optional<tir::NodeKind>, std::optional<FnCallInferenceContext> = std::nullopt) const;
 
-    const thorin::Def* emit(Emitter&) const override;
+    const tir::TypeVar* infer_record_constructor(TypeChecker&, tir::Builder&);
+
     void bind(NameBinder&) override;
-    void resolve_summons(Summoner&) override {};
     void print(Printer&) const override;
 };
 
@@ -212,14 +282,14 @@ struct Path : public Node {
 struct Filter : public Node {
     Ptr<Expr> expr;
 
+    mutable const tir::ValueVar* value = nullptr;
+
     Filter(const Loc& loc, Ptr<Expr>&& expr)
         : Node(loc), expr(std::move(expr))
     {}
 
-    const thorin::Def* emit(Emitter&) const override;
-    const artic::Type* check(TypeChecker&, const artic::Type*) override;
+    const tir::Var* check(TypeChecker&, tir::ExprBuilder&, const tir::TypeVar*);
     void bind(NameBinder&) override;
-    void resolve_summons(Summoner&) override;
     void print(Printer&) const override;
 };
 
@@ -233,12 +303,13 @@ struct Attr : public Node {
         : Node(loc), name(std::move(name))
     {}
 
+    mutable bool checked = false;
+
     /// Checks that the attribute is well-formed.
     virtual void check(TypeChecker&, const ast::Node*) = 0;
     /// Finds the sub-attribute with the given name in this attribute.
     virtual const Attr* find(const std::string_view&) const;
 
-    void resolve_summons(Summoner&) override {};
     void bind(NameBinder&) override;
 };
 
@@ -319,7 +390,7 @@ struct PrimType : public Type {
         : Type(loc), tag(tag)
     {}
 
-    const artic::Type* infer(TypeChecker&) override;
+    const tir::Var* infer(TypeChecker&, tir::LetRecBuilder&) override;
     void bind(NameBinder&) override;
     void print(Printer&) const override;
 
@@ -335,7 +406,7 @@ struct TupleType : public Type {
         : Type(loc), args(std::move(args))
     {}
 
-    const artic::Type* infer(TypeChecker&) override;
+    const tir::Var* infer(TypeChecker&, tir::LetRecBuilder&) override;
     void bind(NameBinder&) override;
     void print(Printer&) const override;
 };
@@ -360,7 +431,7 @@ struct SizedArrayType : public ArrayType {
         : ArrayType(loc, std::move(elem)), size(std::move(size)), is_simd(is_simd)
     {}
 
-    const artic::Type* infer(TypeChecker&) override;
+    const tir::Var* infer(TypeChecker&, tir::LetRecBuilder&) override;
     void bind(NameBinder&) override;
     void print(Printer&) const override;
 };
@@ -371,7 +442,7 @@ struct UnsizedArrayType : public ArrayType {
         : ArrayType(loc, std::move(elem))
     {}
 
-    const artic::Type* infer(TypeChecker&) override;
+    const tir::Var* infer(TypeChecker&, tir::LetRecBuilder&) override;
     void print(Printer&) const override;
 };
 
@@ -384,7 +455,7 @@ struct FnType : public Type {
         : Type(loc), from(std::move(from)), to(std::move(to))
     {}
 
-    const artic::Type* infer(TypeChecker&) override;
+    const tir::Var* infer(TypeChecker&, tir::LetRecBuilder&) override;
     void bind(NameBinder&) override;
     void print(Printer&) const override;
 };
@@ -398,7 +469,7 @@ struct PtrType : public Type {
         : Type(loc), pointee(std::move(pointee)), is_mut(is_mut), addr_space(addr_space)
     {}
 
-    const artic::Type* infer(TypeChecker&) override;
+    const tir::Var* infer(TypeChecker&, tir::LetRecBuilder&) override;
     void bind(NameBinder&) override;
     void print(Printer&) const override;
 };
@@ -411,7 +482,7 @@ struct TypeApp : public Type {
         : Type(loc), path(std::move(path))
     {}
 
-    const artic::Type* infer(TypeChecker&) override;
+    const tir::Var* infer(TypeChecker&, tir::LetRecBuilder&) override;
     void bind(NameBinder&) override;
     void print(Printer&) const override;
 };
@@ -422,7 +493,7 @@ struct NoCodomType : public Type {
         : Type(loc)
     {}
 
-    const artic::Type* infer(TypeChecker&) override;
+    const tir::Var* infer(TypeChecker&, tir::LetRecBuilder&) override;
     void bind(NameBinder&) override;
     void print(Printer&) const override;
 };
@@ -433,29 +504,51 @@ struct ErrorType : public Type {
         : Type(loc)
     {}
 
+    const tir::Var* infer(TypeChecker&, tir::LetRecBuilder&) override;
     void bind(NameBinder&) override;
     void print(Printer&) const override;
 };
 
 // Statements ----------------------------------------------------------------------
 
-// Statement containing a declaration.
-struct DeclStmt : public Stmt {
-    Ptr<Decl> decl;
+/// Statement that introduces a new symbol in the scope, with an optional initializer.
+struct LetStmt : public Stmt {
+    Ptr<Ptrn> ptrn;
+    Ptr<Expr> init;
 
-    DeclStmt(const Loc& loc, Ptr<Decl>&& decl)
-        : Stmt(loc), decl(std::move(decl))
+    LetStmt(const Loc& loc, Ptr<Ptrn>&& ptrn, Ptr<Expr>&& init)
+        : Stmt(loc), ptrn(std::move(ptrn)), init(std::move(init))
     {}
 
     bool is_jumping() const override;
     bool needs_semicolon() const override;
     bool has_side_effect() const override;
 
-    const thorin::Def* emit(Emitter&) const override;
-    const artic::Type* infer(TypeChecker&) override;
-    const artic::Type* check(TypeChecker&, const artic::Type*) override;
+    const tir::Var* infer(TypeChecker&, tir::ExprBuilder&) override;
+    const tir::Var* check(TypeChecker&, tir::ExprBuilder&, const tir::TypeVar*) override;
     void bind(NameBinder&) override;
-    void resolve_summons(Summoner&) override;
+    void print(Printer&) const override;
+};
+
+// Statement containing mutually recursive declarations.
+struct RecDeclsStmt : public Stmt {
+    PtrVector<Decl> decls;
+
+    mutable tir::LetRecBuilder* builder = nullptr;
+    // set during type-checking
+    // ScopeBuilder* scope = nullptr;
+
+    RecDeclsStmt(const Loc& loc, PtrVector<Decl>&& decls)
+        : Stmt(loc), decls(std::move(decls))
+    {}
+
+    bool is_jumping() const override;
+    bool needs_semicolon() const override;
+    bool has_side_effect() const override;
+
+    const tir::Var* infer(TypeChecker&, tir::ExprBuilder&) override;
+    const tir::Var* check(TypeChecker&, tir::ExprBuilder&, const tir::TypeVar*) override;
+    void bind(NameBinder&) override;
     void print(Printer&) const override;
 };
 
@@ -471,11 +564,9 @@ struct ExprStmt : public Stmt {
     bool needs_semicolon() const override;
     bool has_side_effect() const override;
 
-    const thorin::Def* emit(Emitter&) const override;
-    const artic::Type* infer(TypeChecker&) override;
-    const artic::Type* check(TypeChecker&, const artic::Type*) override;
+    const tir::Var* infer(TypeChecker&, tir::ExprBuilder&) override;
+    const tir::Var* check(TypeChecker&, tir::ExprBuilder&, const tir::TypeVar*) override;
     void bind(NameBinder&) override;
-    void resolve_summons(Summoner&) override;
     void print(Printer&) const override;
 };
 
@@ -496,10 +587,8 @@ struct TypedExpr : public Expr {
     bool has_side_effect() const override;
     bool is_constant() const override;
 
-    const thorin::Def* emit(Emitter&) const override;
-    const artic::Type* infer(TypeChecker&) override;
+    const tir::Var* infer(TypeChecker&, tir::ExprBuilder&) override;
     void bind(NameBinder&) override;
-    void resolve_summons(Summoner&) override;
     void print(Printer&) const override;
 };
 
@@ -514,10 +603,8 @@ struct PathExpr : public Expr {
     bool is_constant() const override;
     void write_to() const override;
 
-    const thorin::Def* emit(Emitter&) const override;
-    const artic::Type* infer(TypeChecker&) override;
+    const tir::Var* infer(TypeChecker&, tir::ExprBuilder&) override;
     void bind(NameBinder&) override;
-    void resolve_summons(Summoner&) override {};
     void print(Printer&) const override;
 };
 
@@ -531,29 +618,9 @@ struct LiteralExpr : public Expr {
 
     bool is_constant() const override;
 
-    const thorin::Def* emit(Emitter&) const override;
-    const artic::Type* infer(TypeChecker&) override;
-    const artic::Type* check(TypeChecker&, const artic::Type*) override;
+    const tir::Var* infer(TypeChecker&, tir::ExprBuilder&) override;
+    const tir::Var* check(TypeChecker&, tir::ExprBuilder&, const tir::TypeVar*) override;
     void bind(NameBinder&) override;
-    void resolve_summons(Summoner&) override {};
-    void print(Printer&) const override;
-};
-
-/// Expression summoning an implicit value.
-struct SummonExpr : public Expr {
-    Ptr<Type> type_expr;
-
-    const Expr* resolved = nullptr;
-
-    SummonExpr(const Loc& loc, Ptr<Type>&& type_expr)
-        : Expr(loc), type_expr(std::move(type_expr))
-    {}
-
-    const thorin::Def* emit(Emitter&) const override;
-    const artic::Type* infer(TypeChecker&) override;
-    const artic::Type* check(TypeChecker&, const artic::Type*) override;
-    void bind(NameBinder&) override;
-    void resolve_summons(Summoner&) override;
     void print(Printer&) const override;
 };
 
@@ -579,30 +646,28 @@ struct FieldExpr : public Expr {
     bool has_side_effect() const override;
     bool is_constant() const override;
 
-    const thorin::Def* emit(Emitter&) const override;
-    const artic::Type* check(TypeChecker&, const artic::Type*) override;
+    const tir::Var* check(TypeChecker&, tir::ExprBuilder&, const tir::TypeVar*) override;
     void bind(NameBinder&) override;
-    void resolve_summons(Summoner&) override;
     void print(Printer&) const override;
 };
 
 /// Record-like braced expression containing fields
 /// (e.g. `S { x = 1, y = 2 }` or `foo() .{ x = 1 }`).
 struct RecordExpr : public Expr {
-    Ptr<Type> type;
+    std::optional<Path> path;
     Ptr<Expr> expr;
     PtrVector<FieldExpr> fields;
 
     // Set during type-checking if the record is an enumeration variant
-    size_t variant_index = 0;
+    std::optional<size_t> variant_index = std::nullopt;
 
     /// Constructor for the record constructor form: `S { x = 1, y = 2 }`.
     RecordExpr(
         const Loc& loc,
-        Ptr<Type>&& type,
+        Path&& path,
         PtrVector<FieldExpr>&& fields)
         : Expr(loc)
-        , type(std::move(type))
+        , path(std::move(path))
         , fields(std::move(fields))
     {}
 
@@ -620,10 +685,8 @@ struct RecordExpr : public Expr {
     bool has_side_effect() const override;
     bool is_constant() const override;
 
-    const thorin::Def* emit(Emitter&) const override;
-    const artic::Type* infer(TypeChecker&) override;
+    const tir::Var* infer(TypeChecker&, tir::ExprBuilder&) override;
     void bind(NameBinder&) override;
-    void resolve_summons(Summoner&) override;
     void print(Printer&) const override;
 };
 
@@ -639,11 +702,9 @@ struct TupleExpr : public Expr {
     bool has_side_effect() const override;
     bool is_constant() const override;
 
-    const thorin::Def* emit(Emitter&) const override;
-    const artic::Type* infer(TypeChecker&) override;
-    const artic::Type* check(TypeChecker&, const artic::Type*) override;
+    const tir::Var* infer(TypeChecker&, tir::ExprBuilder&) override;
+    const tir::Var* check(TypeChecker&, tir::ExprBuilder&, const tir::TypeVar*) override;
     void bind(NameBinder&) override;
-    void resolve_summons(Summoner&) override;
     void print(Printer&) const override;
 };
 
@@ -660,11 +721,9 @@ struct ArrayExpr : public Expr {
     bool has_side_effect() const override;
     bool is_constant() const override;
 
-    const thorin::Def* emit(Emitter&) const override;
-    const artic::Type* infer(TypeChecker&) override;
-    const artic::Type* check(TypeChecker&, const artic::Type*) override;
+    const tir::Var* infer(TypeChecker&, tir::ExprBuilder&) override;
+    const tir::Var* check(TypeChecker&, tir::ExprBuilder&, const tir::TypeVar*) override;
     void bind(NameBinder&) override;
-    void resolve_summons(Summoner&) override;
     void print(Printer&) const override;
 };
 
@@ -682,13 +741,13 @@ struct RepeatArrayExpr : public Expr {
     bool has_side_effect() const override;
     bool is_constant() const override;
 
-    const thorin::Def* emit(Emitter&) const override;
-    const artic::Type* infer(TypeChecker&) override;
-    const artic::Type* check(TypeChecker&, const artic::Type*) override;
+    const tir::Var* infer(TypeChecker&, tir::ExprBuilder&) override;
+    const tir::Var* check(TypeChecker&, tir::ExprBuilder&, const tir::TypeVar*) override;
     void bind(NameBinder&) override;
-    void resolve_summons(Summoner&) override;
     void print(Printer&) const override;
 };
+
+struct FnDecl;
 
 /// Anonymous function expression.
 struct FnExpr : public Expr {
@@ -696,6 +755,14 @@ struct FnExpr : public Expr {
     Ptr<Ptrn>   param;
     Ptr<Type>   ret_type;
     Ptr<Expr>   body;
+
+    // set during name-binding, if this is actually part of a FnDecl.
+    mutable FnDecl* decl = nullptr;
+
+    // set during type-checking
+    // mutable const tir::Value* tir_body = nullptr;
+    mutable const tir::ValueVar* return_ = nullptr;
+    mutable const tir::TypeVar* codom = nullptr;
 
     FnExpr(
         const Loc& loc,
@@ -712,12 +779,12 @@ struct FnExpr : public Expr {
 
     bool is_constant() const override;
 
-    const thorin::Def* emit(Emitter&) const override;
-    const artic::Type* infer(TypeChecker&) override;
-    const artic::Type* check(TypeChecker&, const artic::Type*) override;
+    const tir::Var* infer(TypeChecker&, tir::ExprBuilder&) override;
+    const tir::Var* check(TypeChecker&, tir::ExprBuilder&, const tir::TypeVar*) override;
+    const tir::Function* infer_function(TypeChecker&, tir::Builder&);
+    const tir::Function* check_function(TypeChecker&, tir::Builder&, const tir::TypeVar*);
     void bind(NameBinder&, bool);
     void bind(NameBinder&) override;
-    void resolve_summons(Summoner&) override;
     void print(Printer&) const override;
 };
 
@@ -733,11 +800,9 @@ struct BlockExpr : public Expr {
     bool is_jumping() const override;
     bool has_side_effect() const override;
 
-    const thorin::Def* emit(Emitter&) const override;
-    const artic::Type* infer(TypeChecker&) override;
-    const artic::Type* check(TypeChecker&, const artic::Type*) override;
+    const tir::Var* infer(TypeChecker&, tir::ExprBuilder&) override;
+    const tir::Var* check(TypeChecker&, tir::ExprBuilder&, const tir::TypeVar*) override;
     void bind(NameBinder&) override;
-    void resolve_summons(Summoner&) override;
     void print(Printer&) const override;
 };
 
@@ -757,10 +822,9 @@ struct CallExpr : public Expr {
 
     void write_to() const override;
 
-    const thorin::Def* emit(Emitter&) const override;
-    const artic::Type* infer(TypeChecker&) override;
+    const tir::Var* infer(TypeChecker&, tir::ExprBuilder&) override;
+    const tir::Var* check(TypeChecker&, tir::ExprBuilder&, const tir::TypeVar*) override;
     void bind(NameBinder&) override;
-    void resolve_summons(Summoner&) override;
     void print(Printer&) const override;
 };
 
@@ -790,10 +854,8 @@ struct ProjExpr : public Expr {
 
     void write_to() const override;
 
-    const thorin::Def* emit(Emitter&) const override;
-    const artic::Type* infer(TypeChecker&) override;
+    const tir::Var* infer(TypeChecker&, tir::ExprBuilder&) override;
     void bind(NameBinder&) override;
-    void resolve_summons(Summoner&) override;
     void print(Printer&) const override;
 };
 
@@ -834,11 +896,9 @@ struct IfExpr : public Expr {
     bool is_jumping() const override;
     bool has_side_effect() const override;
 
-    const thorin::Def* emit(Emitter&) const override;
-    const artic::Type* infer(TypeChecker&) override;
-    const artic::Type* check(TypeChecker&, const artic::Type*) override;
+    const tir::Var* infer(TypeChecker&, tir::ExprBuilder&) override;
+    const tir::Var* check(TypeChecker&, tir::ExprBuilder&, const tir::TypeVar*) override;
     void bind(NameBinder&) override;
-    void resolve_summons(Summoner&) override;
     void print(Printer&) const override;
 };
 
@@ -857,7 +917,6 @@ struct CaseExpr : public Expr {
     bool has_side_effect() const override;
 
     void bind(NameBinder&) override;
-    void resolve_summons(Summoner&) override;
     void print(Printer&) const override;
 };
 
@@ -875,19 +934,17 @@ struct MatchExpr : public Expr {
     bool is_jumping() const override;
     bool has_side_effect() const override;
 
-    const thorin::Def* emit(Emitter&) const override;
-    const artic::Type* infer(TypeChecker&) override;
-    const artic::Type* check(TypeChecker&, const artic::Type*) override;
+    const tir::Var* infer(TypeChecker&, tir::ExprBuilder&) override;
+    const tir::Var* check(TypeChecker&, tir::ExprBuilder&, const tir::TypeVar*) override;
     void bind(NameBinder&) override;
-    void resolve_summons(Summoner&) override;
     void print(Printer&) const override;
 };
 
 /// Base class for loop expressions (while, for)
 struct LoopExpr : public Expr {
     // Set during IR emission
-    mutable const thorin::Def* break_ = nullptr;
-    mutable const thorin::Def* continue_ = nullptr;
+    mutable const tir::ValueVar* break_ = nullptr;
+    mutable const tir::ValueVar* continue_ = nullptr;
 
     LoopExpr(const Loc& loc)
         : Expr(loc)
@@ -914,28 +971,26 @@ struct WhileExpr : public LoopExpr {
     bool is_jumping() const override;
     bool has_side_effect() const override;
 
-    const thorin::Def* emit(Emitter&) const override;
-    const artic::Type* infer(TypeChecker&) override;
+    const tir::Var* infer(TypeChecker&, tir::ExprBuilder&) override;
     void bind(NameBinder&) override;
-    void resolve_summons(Summoner&) override;
     void print(Printer&) const override;
 };
 
 /// For loop expression.
 struct ForExpr : public LoopExpr {
-    Ptr<CallExpr> call;
+    Ptr<FnExpr> body;
+    Ptr<Expr> generator;
+    Ptr<Expr> generator_args;
 
-    ForExpr(const Loc& loc, Ptr<CallExpr>&& call)
-        : LoopExpr(loc), call(std::move(call))
+    ForExpr(const Loc& loc, Ptr<FnExpr>&& body, Ptr<Expr>&& generator, Ptr<Expr>&& generator_args)
+        : LoopExpr(loc), body(std::move(body)), generator(std::move(generator)), generator_args(std::move(generator_args))
     {}
 
     bool is_jumping() const override;
     bool has_side_effect() const override;
 
-    const thorin::Def* emit(Emitter&) const override;
-    const artic::Type* infer(TypeChecker&) override;
+    const tir::Var* infer(TypeChecker&, tir::ExprBuilder&) override;
     void bind(NameBinder&) override;
-    void resolve_summons(Summoner&) override;
     void print(Printer&) const override;
 };
 
@@ -947,10 +1002,8 @@ struct BreakExpr : public Expr {
         : Expr(loc)
     {}
 
-    const thorin::Def* emit(Emitter&) const override;
-    const artic::Type* infer(TypeChecker&) override;
+    const tir::Var* infer(TypeChecker&, tir::ExprBuilder&) override;
     void bind(NameBinder&) override;
-    void resolve_summons(Summoner&) override {};
     void print(Printer&) const override;
 };
 
@@ -962,10 +1015,8 @@ struct ContinueExpr : public Expr {
         : Expr(loc)
     {}
 
-    const thorin::Def* emit(Emitter&) const override;
-    const artic::Type* infer(TypeChecker&) override;
+    const tir::Var* infer(TypeChecker&, tir::ExprBuilder&) override;
     void bind(NameBinder&) override;
-    void resolve_summons(Summoner&) override {};
     void print(Printer&) const override;
 };
 
@@ -977,9 +1028,7 @@ struct ReturnExpr : public Expr {
         : Expr(loc)
     {}
 
-    const thorin::Def* emit(Emitter&) const override;
-    const artic::Type* infer(TypeChecker&) override;
-    void resolve_summons(Summoner&) override {};
+    const tir::Var* infer(TypeChecker&, tir::ExprBuilder&) override;
     void bind(NameBinder&) override;
     void print(Printer&) const override;
 };
@@ -1003,23 +1052,22 @@ struct UnaryExpr : public Expr {
     };
     Tag tag;
     Ptr<Expr> arg;
+    std::shared_ptr<SymbolTable> symbol_table;
 
     UnaryExpr(const Loc& loc, Tag tag, Ptr<Expr>&& arg)
         : Expr(loc), tag(tag), arg(std::move(arg))
     {}
 
     bool is_prefix() const { return !is_postfix(); }
-    bool is_postfix() const { return tag == PostInc || tag == PostDec; }
+    bool is_postfix() const { return is_postfix(tag); }
 
     bool is_jumping() const override;
     bool has_side_effect() const override;
     bool is_constant() const override;
 
-    const thorin::Def* emit(Emitter&) const override;
-    const artic::Type* infer(TypeChecker&) override;
-    const artic::Type* check(TypeChecker&, const artic::Type*) override;
+    const tir::Var* infer(TypeChecker&, tir::ExprBuilder&) override;
+    const tir::Var* check(TypeChecker&, tir::ExprBuilder&, const tir::TypeVar*) override;
     void bind(NameBinder&) override;
-    void resolve_summons(Summoner&) override;
     void print(Printer&) const override;
 
     bool is_inc() const { return is_inc(tag); }
@@ -1027,6 +1075,7 @@ struct UnaryExpr : public Expr {
 
     static bool is_inc(Tag tag) { return tag == PreInc || tag == PostInc; }
     static bool is_dec(Tag tag) { return tag == PreDec || tag == PostDec; }
+    static bool is_postfix(Tag tag) { return tag == PostInc || tag == PostDec; }
 
     static std::string tag_to_string(Tag);
     static Tag tag_from_token(const Token&, bool);
@@ -1048,6 +1097,7 @@ struct BinaryExpr : public Expr {
     Tag tag;
     Ptr<Expr> left;
     Ptr<Expr> right;
+    std::shared_ptr<SymbolTable> symbol_table;
 
     BinaryExpr(
         const Loc& loc,
@@ -1066,13 +1116,9 @@ struct BinaryExpr : public Expr {
     bool is_constant() const override;
     int precedence() const { return precedence(tag); }
 
-    void emit_branch(Emitter&, thorin::Continuation*, thorin::Continuation*) const override;
-
-    const thorin::Def* emit(Emitter&) const override;
-    const artic::Type* infer(TypeChecker&) override;
-    const artic::Type* check(TypeChecker&, const artic::Type*) override;
+    const tir::Var* infer(TypeChecker&, tir::ExprBuilder&) override;
+    const tir::Var* check(TypeChecker&, tir::ExprBuilder&, const tir::TypeVar*) override;
     void bind(NameBinder&) override;
-    void resolve_summons(Summoner&) override;
     void print(Printer&) const override;
 
     static Tag remove_eq(Tag);
@@ -1103,10 +1149,8 @@ struct FilterExpr : public Expr {
 
     bool has_side_effect() const override;
 
-    const thorin::Def* emit(Emitter&) const override;
-    const artic::Type* infer(TypeChecker&) override;
+    const tir::Var* infer(TypeChecker&, tir::ExprBuilder&) override;
     void bind(NameBinder&) override;
-    void resolve_summons(Summoner&) override;
     void print(Printer&) const override;
 };
 
@@ -1126,33 +1170,8 @@ struct CastExpr : public Expr {
     bool has_side_effect() const override;
     bool is_constant() const override;
 
-    const thorin::Def* emit(Emitter&) const override;
-    const artic::Type* infer(TypeChecker&) override;
+    const tir::Var* infer(TypeChecker&, tir::ExprBuilder&) override;
     void bind(NameBinder&) override;
-    void resolve_summons(Summoner&) override;
-    void print(Printer&) const override;
-};
-
-/// Implicit cast expression, inserted during type-checking.
-struct ImplicitCastExpr : public Expr {
-    Ptr<Expr> expr;
-
-    ImplicitCastExpr(
-        const Loc& loc,
-        Ptr<Expr>&& expr,
-        const artic::Type* type)
-        : Expr(loc), expr(std::move(expr))
-    {
-        this->type = type;
-    }
-
-    bool is_jumping() const override;
-    bool has_side_effect() const override;
-    bool is_constant() const override;
-
-    const thorin::Def* emit(Emitter&) const override;
-    void bind(NameBinder&) override;
-    void resolve_summons(Summoner&) override;
     void print(Printer&) const override;
 };
 
@@ -1189,10 +1208,9 @@ struct AsmExpr : public Expr {
 
     bool has_side_effect() const override;
 
-    const thorin::Def* emit(Emitter&) const override;
-    const artic::Type* infer(TypeChecker&) override;
+
+    const tir::Var* infer(TypeChecker&, tir::ExprBuilder&) override;
     void bind(NameBinder&) override;
-    void resolve_summons(Summoner&) override;
     void print(Printer&) const override;
 };
 
@@ -1203,7 +1221,6 @@ struct ErrorExpr : public Expr {
     {}
 
     void bind(NameBinder&) override;
-    void resolve_summons(Summoner&) override {};
     void print(Printer&) const override;
 };
 
@@ -1212,6 +1229,8 @@ struct ErrorExpr : public Expr {
 /// Declaration associated with an identifier.
 struct NamedDecl : public Decl {
     Identifier id;
+
+    mutable const tir::Key* key = nullptr;
 
     NamedDecl(const Loc& loc, Identifier&& id)
         : Decl(loc), id(std::move(id))
@@ -1232,28 +1251,52 @@ struct CtorDecl : public NamedDecl {
     {}
 };
 
-/// Type parameter, introduced by the operator [].
-struct TypeParam : public NamedDecl {
+/// Polymorphic definition parameter, introduced by the operator [].
+struct PolyParam : public NamedDecl {
+    PolyParam(const Loc& loc, Identifier&& id, bool implicit) : NamedDecl(loc, std::move(id)), implicit(implicit) {}
+
+    virtual const tir::Var* build_param(TypeChecker&, PolyParamsInfer&) const = 0;
+
+    bool implicit;
+};
+
+/// Type form of polymorphic parameters
+/// Introduced by an identifier, optionally preceded by `type`
+struct TypeParam : public PolyParam {
     TypeParam(const Loc& loc, Identifier&& id)
-        : NamedDecl(loc, std::move(id))
+        : PolyParam(loc, std::move(id), false)
     {}
 
-    const artic::Type* infer(TypeChecker&) override;
+    // Set during type-checking. Contains the type variable
+    mutable const tir::TypeVar* type = nullptr;
+
+    const tir::Var* build_param(TypeChecker&, PolyParamsInfer&) const override;
     void bind(NameBinder&) override;
-    void resolve_summons(Summoner&) override {};
     void print(Printer&) const override;
 };
 
-/// Type parameter list, of the form [T, U, ...]
-struct TypeParamList : public Node {
-    PtrVector<TypeParam> params;
+struct ModParam : public PolyParam {
+    ModParam(const Loc& loc, Identifier&& id, bool implicit, Path&& signature) : PolyParam(loc, std::move(id), implicit), signature(std::move(signature)) {}
 
-    TypeParamList(const Loc& loc, PtrVector<TypeParam>&& params)
+    Path signature;
+
+    // Set during type-checking. Contains the module variable
+    mutable const tir::ModVar* module = nullptr;
+
+    const tir::Var* build_param(TypeChecker&, PolyParamsInfer&) const override;
+    void bind(NameBinder&) override;
+    void print(Printer&) const override;
+};
+
+/// Polymorphic parameter list, of the form [T, U, ...]
+struct PolyParamList : public Node {
+    PtrVector<PolyParam> params;
+
+    PolyParamList(const Loc& loc, PtrVector<PolyParam>&& params)
         : Node(loc), params(std::move(params))
     {}
 
     void bind(NameBinder&) override;
-    void resolve_summons(Summoner&) override {};
     void print(Printer&) const override;
 };
 
@@ -1268,50 +1311,8 @@ struct PtrnDecl : public ValueDecl {
         : ValueDecl(loc, std::move(id)), is_mut(is_mut)
     {}
 
-    const artic::Type* check(TypeChecker&, const artic::Type*) override;
+    const tir::Var* check(TypeChecker&, tir::LetRecBuilder&, const tir::TypeVar*);
     void bind(NameBinder&) override;
-    void resolve_summons(Summoner&) override {};
-    void print(Printer&) const override;
-};
-
-/// Declaration that introduces a new symbol in the scope, with an optional initializer.
-struct LetDecl : public Decl {
-    Ptr<Ptrn> ptrn;
-    Ptr<Expr> init;
-
-    LetDecl(const Loc& loc, Ptr<Ptrn>&& ptrn, Ptr<Expr>&& init)
-        : Decl(loc)
-        , ptrn(std::move(ptrn))
-        , init(std::move(init))
-    {}
-
-    const thorin::Def* emit(Emitter&) const override;
-    const artic::Type* infer(TypeChecker&) override;
-    void bind(NameBinder&) override;
-    void resolve_summons(Summoner&) override;
-    void print(Printer&) const override;
-};
-
-/// Declaration that introduces an implicit value, or implicit value generator in the scope
-struct ImplicitDecl : public Decl {
-    Ptr<Type> type;
-    Ptr<Expr> value;
-    bool is_generator;
-
-    ImplicitDecl(const Loc& loc,
-                 Ptr<Type>&& type,
-                 Ptr<Expr>&& value,
-                 bool is_generator = false)
-            : Decl(loc)
-            , type(std::move(type))
-            , value(std::move(value))
-            , is_generator(is_generator)
-    {}
-
-    const thorin::Def* emit(Emitter&) const override;
-    const artic::Type* infer(TypeChecker&) override;
-    void bind(NameBinder&) override;
-    void resolve_summons(Summoner&) override;
     void print(Printer&) const override;
 };
 
@@ -1335,37 +1336,35 @@ struct StaticDecl : public ValueDecl {
         , is_mut(is_mut)
     {}
 
-    const thorin::Def* emit(Emitter&) const override;
-    const artic::Type* infer(TypeChecker&) override;
+    const tir::Var* infer(TypeChecker&, tir::LetRecBuilder&) override;
     void bind_head(NameBinder&) override;
     void bind(NameBinder&) override;
-    void resolve_summons(Summoner&) override;
     void print(Printer&) const override;
 };
 
 /// Function declaration.
 struct FnDecl : public ValueDecl {
     Ptr<FnExpr> fn;
-    Ptr<TypeParamList> type_params;
+    Ptr<PolyParamList> poly_params;
 
     FnDecl(
         const Loc& loc,
         Identifier&& id,
         Ptr<FnExpr>&& fn,
-        Ptr<TypeParamList>&& type_params)
+        Ptr<PolyParamList>&& poly_params)
         : ValueDecl(loc, std::move(id))
         , fn(std::move(fn))
-        , type_params(std::move(type_params))
+        , poly_params(std::move(poly_params))
     {}
 
-    const thorin::Def* emit(Emitter&) const override;
-    const artic::Type* infer(TypeChecker&) override;
-    const artic::Type* check(TypeChecker&, const artic::Type*) override;
+    const tir::Var* infer(TypeChecker&, tir::LetRecBuilder&) override;
+    const tir::Var* check(TypeChecker&, tir::LetRecBuilder&, const tir::TypeVar*);
     void bind_head(NameBinder&) override;
     void bind(NameBinder&) override;
-    void resolve_summons(Summoner&) override;
     void print(Printer&) const override;
 };
+
+struct RecordDecl;
 
 /// Structure field declaration.
 struct FieldDecl : public NamedDecl {
@@ -1382,9 +1381,15 @@ struct FieldDecl : public NamedDecl {
         , init(std::move(init))
     {}
 
-    const artic::Type* infer(TypeChecker&) override;
+    // Set during name-binding, points to parent StructDecl/OptionDfecl
+    RecordDecl* parent = nullptr;
+
+    // Set during type-checking. Contains the type this field declares
+    mutable const tir::TypeVar* field_type = nullptr;
+    mutable const tir::ValueVar* default_value_fn = nullptr;
+
+    const tir::Var* infer(TypeChecker&, tir::LetRecBuilder&) override;
     void bind(NameBinder&) override;
-    void resolve_summons(Summoner&) override;
     void print(Printer&) const override;
 };
 
@@ -1400,27 +1405,28 @@ struct RecordDecl : public CtorDecl {
         , fields(std::move(fields))
     {}
 
-    void resolve_summons(Summoner&) override;
 };
 
 /// Structure type declarations.
 struct StructDecl : public RecordDecl {
-    Ptr<TypeParamList> type_params;
+    Ptr<PolyParamList> poly_params;
     bool is_tuple_like;
 
     StructDecl(
         const Loc& loc,
         Identifier&& id,
-        Ptr<TypeParamList>&& type_params,
+        Ptr<PolyParamList>&& poly_params,
         PtrVector<FieldDecl>&& fields,
         bool is_tuple_like)
         : RecordDecl(loc, std::move(id), std::move(fields))
-        , type_params(std::move(type_params))
+        , poly_params(std::move(poly_params))
         , is_tuple_like(is_tuple_like)
     {}
 
-    const thorin::Def* emit(Emitter&) const override;
-    const artic::Type* infer(TypeChecker&) override;
+    mutable const tir::Var* ctor_or_default_value_ = nullptr;
+    const tir::Var* ctor_or_default_value(TypeChecker&) const;
+
+    const tir::Var* infer(TypeChecker&, tir::LetRecBuilder&) override;
     void bind_head(NameBinder&) override;
     void bind(NameBinder&) override;
     void print(Printer&) const override;
@@ -1433,12 +1439,16 @@ struct OptionDecl : public RecordDecl {
     Ptr<Type> param;
     bool has_fields;
 
+    // Set during type-checking. Contains the type the option constructs
+    mutable const tir::Var* maybe_ctor_type_or_unit = nullptr;
+
     // Set during type-checking for options that have braces
-    // Note: can be a type application of a structure type
-    const artic::Type* struct_type = nullptr;
+    // Note: can be a type constructor for a structure type
+    const tir::Var* struct_type = nullptr;
 
     // Set at name-binding time, points to the parent enumeration
     EnumDecl* parent = nullptr;
+    size_t index = -1;
 
     OptionDecl(
         const Loc& loc,
@@ -1451,69 +1461,96 @@ struct OptionDecl : public RecordDecl {
         , has_fields(has_fields)
     {}
 
-    const artic::Type* infer(TypeChecker&) override;
+    mutable const tir::Var* ctor_or_default_value_ = nullptr;
+    const tir::Var* ctor_or_default_value(TypeChecker&) const;
+
+    const tir::Var* infer(TypeChecker&, tir::LetRecBuilder&, std::unique_ptr<PolyParamsInfer>&);
     void bind(NameBinder&) override;
-    void resolve_summons(Summoner&) override {};
     void print(Printer&) const override;
 };
 
 /// Enumeration declaration.
 struct EnumDecl : public CtorDecl {
-    Ptr<TypeParamList> type_params;
+    Ptr<PolyParamList> poly_params;
     PtrVector<OptionDecl> options;
 
     EnumDecl(
         const Loc& loc,
         Identifier&& id,
-        Ptr<TypeParamList>&& type_params,
+        Ptr<PolyParamList>&& poly_params,
         PtrVector<OptionDecl>&& options)
         : CtorDecl(loc, std::move(id))
-        , type_params(std::move(type_params))
+        , poly_params(std::move(poly_params))
         , options(std::move(options))
     {}
 
-    const thorin::Def* emit(Emitter&) const override;
-    const artic::Type* infer(TypeChecker&) override;
+    std::optional<OptionDecl*> find_member(const std::string_view&) const;
+
+    // const tir::Type* unnamed_type;
+    // std::unique_ptr<PolyParamsInfer> poly_params_infer;
+
+    const tir::Var* infer(TypeChecker&, tir::LetRecBuilder&) override;
     void bind_head(NameBinder&) override;
     void bind(NameBinder&) override;
-    void resolve_summons(Summoner&) override {};
     void print(Printer&) const override;
 };
 
 /// Type alias declaration.
 struct TypeDecl : public NamedDecl {
-    Ptr<TypeParamList> type_params;
+    Ptr<PolyParamList> poly_params;
     Ptr<Type> aliased_type;
 
     TypeDecl(
         const Loc& loc,
         Identifier&& id,
-        Ptr<TypeParamList>&& type_params,
+        Ptr<PolyParamList>&& poly_params,
         Ptr<Type>&& aliased_type)
         : NamedDecl(loc, std::move(id))
-        , type_params(std::move(type_params))
+        , poly_params(std::move(poly_params))
         , aliased_type(std::move(aliased_type))
     {}
 
-    const thorin::Def* emit(Emitter&) const override;
-    const artic::Type* infer(TypeChecker&) override;
+    const tir::Var* infer(TypeChecker&, tir::LetRecBuilder&) override;
     void bind_head(NameBinder&) override;
     void bind(NameBinder&) override;
-    void resolve_summons(Summoner&) override {};
+    void print(Printer&) const override;
+};
+
+struct Signature : public Node {
+    bool is_impl;
+    Path path;
+
+    Signature(const Loc& loc, bool is_impl, Path&& path)
+        : Node(loc), is_impl(is_impl), path(std::move(path))
+    {}
+
+    void bind(NameBinder&) override;
+    void print(Printer&) const override;
+};
+
+/// List of signatures implemented by a module
+struct SignaturesList : public Node {
+    PtrVector<Signature> signatures;
+
+    SignaturesList(const Loc& loc, PtrVector<Signature>&& signatures)
+        : Node(loc), signatures(std::move(signatures))
+    {}
+
+    void bind(NameBinder&) override;
     void print(Printer&) const override;
 };
 
 struct ExtTypeDecl : public NamedDecl {
-    Ptr<TypeParamList> type_params;
+    Ptr<PolyParamList> type_params;
     std::string type_name;
     std::vector<std::variant<Ptr<Type>, Ptr<Expr>>> args_;
-    std::vector<const artic::Type*> args_types_;
+    // std::vector<const artic::Type*> args_types_;
 
     ExtTypeDecl(
         const Loc& loc,
         Identifier&& id,
         std::string&& type_name,
-        Ptr<TypeParamList>&& type_params,
+        Ptr<PolyParamList>&& type_params,
         std::vector<std::variant<Ptr<Type>, Ptr<Expr>>>&& args)
         : NamedDecl(loc, std::move(id))
         , type_name(type_name)
@@ -1521,43 +1558,58 @@ struct ExtTypeDecl : public NamedDecl {
         , args_(std::move(args)) {
     }
 
-    const thorin::Def* emit(Emitter&) const override;
-    const artic::Type* infer(TypeChecker&) override;
+    const tir::Var* infer(TypeChecker&, tir::LetRecBuilder&) override;
     void bind_head(NameBinder&) override;
     void bind(NameBinder&) override;
-    void resolve_summons(Summoner&) override {};
     void print(Printer&) const override;
 };
 
 /// Module definition.
 struct ModDecl : public NamedDecl {
+    bool is_sig;
+    Ptr<PolyParamList> poly_params;
     PtrVector<Decl> decls;
+    Ptr<SignaturesList> implements;
     ModDecl* super = nullptr;
+    bool hidden = false;
 
-    std::vector<const NamedDecl*> members;
+    // Created in infer_head
+    mutable const tir::Var* head = nullptr;
+    std::unique_ptr<PolyParamsInfer>* poly_params_infer_ptr = nullptr;
+    std::vector<std::tuple<bool, const tir::SigVar*>> implemented_signatures;
+
+    mutable const tir::SigVar* sig_var = nullptr;
+    mutable const tir::ModVar* mod_var = nullptr;
+    mutable tir::LetRecBuilder* infer_decls_in_this_builder = nullptr;
+    mutable tir::LetRecBuilder* build_body_there = nullptr;
+
+    mutable tir::AbstractBuilder* signature_incomplete_module_abs = nullptr;
+    mutable tir::LetRecBuilder* signature_incomplete_module_letrec = nullptr;
+
+    std::unordered_map<const tir::Key*, const tir::Var*> undefined_sig_members;
 
     /// Constructor for the implicitly defined global module.
     /// When using this constructor, the user is responsible for calling
     /// `set_super()` once the declarations have been added to the module.
     explicit ModDecl()
-        : NamedDecl(Loc(), Identifier())
+        : NamedDecl(Loc(), Identifier()), is_sig(false)
     {}
 
     /// Constructor for a regular module declaration.
-    ModDecl(const Loc& loc, Identifier&& id, PtrVector<Decl>&& decls)
-        : NamedDecl(loc, std::move(id)), decls(std::move(decls))
+    ModDecl(const Loc& loc, bool is_sig, Identifier&& id, Ptr<PolyParamList>&& poly_params, PtrVector<Decl>&& decls, Ptr<SignaturesList>&& implements)
+        : NamedDecl(loc, std::move(id)), is_sig(is_sig), poly_params(std::move(poly_params)), decls(std::move(decls)), implements(std::move(implements))
     {
         set_super();
     }
 
     void set_super();
+    std::optional<NamedDecl*> find_member(const std::string_view& name) const;
 
-    const thorin::Def* emit(Emitter&) const override;
-    const artic::Type* infer(TypeChecker&) override;
+    const tir::Var* infer_head(TypeChecker&, tir::LetRecBuilder&);
+    const tir::Var* infer(TypeChecker&, tir::LetRecBuilder&) override;
     void bind_head(NameBinder&) override;
     void bind(NameBinder&) override;
     void print(Printer&) const override;
-    void resolve_summons(Summoner&) override;
 };
 
 /// Module use, with or without `as`.
@@ -1568,12 +1620,17 @@ struct UseDecl : public NamedDecl {
         : NamedDecl(loc, std::move(id)), path(std::move(path))
     {}
 
-    const thorin::Def* emit(Emitter&) const override;
-    const artic::Type* infer(TypeChecker&) override;
+    const tir::Var* infer(TypeChecker&, tir::LetRecBuilder&) override;
     void bind_head(NameBinder&) override;
     void bind(NameBinder&) override;
-    void resolve_summons(Summoner&) override {};
     void print(Printer&) const override;
+
+    /// If true, don't consider this an actual declaration in the module
+    bool is_alias() const {
+        return id.name.empty();
+    }
+
+    PtrVector<UseDecl> wildcard_imports;
 };
 
 /// Incorrect declaration, coming from parsing.
@@ -1581,7 +1638,6 @@ struct ErrorDecl : public Decl {
     ErrorDecl(const Loc& loc) : Decl(loc) {}
 
     void bind(NameBinder&) override;
-    void resolve_summons(Summoner&) override {};
     void print(Printer&) const override;
 };
 
@@ -1596,14 +1652,8 @@ struct TypedPtrn : public Ptrn {
         : Ptrn(loc), ptrn(std::move(ptrn)), type(std::move(type))
     {}
 
-    void collect_bound_ptrns(std::vector<const IdPtrn*>&) const override;
-    bool is_trivial() const override;
-
-    void emit(Emitter&, const thorin::Def*) const override;
-    const artic::Type* infer(TypeChecker&) override;
+    const tir::Var* infer(TypeChecker&, tir::LetRecBuilder&) override;
     void bind(NameBinder&) override;
-    const Expr* to_expr(Arena&) override;
-    void resolve_summons(Summoner&) override;
     void print(Printer&) const override;
 };
 
@@ -1616,15 +1666,9 @@ struct IdPtrn : public Ptrn {
         : Ptrn(loc), decl(std::move(decl)), sub_ptrn(std::move(sub_ptrn))
     {}
 
-    void collect_bound_ptrns(std::vector<const IdPtrn*>&) const override;
-    bool is_trivial() const override;
-
-    void emit(Emitter&, const thorin::Def*) const override;
-    const artic::Type* infer(TypeChecker&) override;
-    const artic::Type* check(TypeChecker&, const artic::Type*) override;
+    const tir::Var* infer(TypeChecker&, tir::LetRecBuilder&) override;
+    const tir::Var* check(TypeChecker&, tir::LetRecBuilder&, const tir::TypeVar*) override;
     void bind(NameBinder&) override;
-    const Expr* to_expr(Arena&) override;
-    void resolve_summons(Summoner&) override;
     void print(Printer&) const override;
 };
 
@@ -1636,30 +1680,9 @@ struct LiteralPtrn : public Ptrn {
         : Ptrn(loc), lit(lit)
     {}
 
-    bool is_trivial() const override;
-
-    const artic::Type* infer(TypeChecker&) override;
-    const artic::Type* check(TypeChecker&, const artic::Type*) override;
+    const tir::Var* infer(TypeChecker&, tir::LetRecBuilder&) override;
+    const tir::Var* check(TypeChecker&, tir::LetRecBuilder&, const tir::TypeVar*) override;
     void bind(NameBinder&) override;
-    const Expr* to_expr(Arena&) override;
-    void resolve_summons(Summoner&) override {};
-    void print(Printer&) const override;
-};
-
-struct ImplicitParamPtrn : public Ptrn {
-    Ptr<Ptrn> underlying;
-
-    ImplicitParamPtrn(const Loc& loc, Ptr<Ptrn>&& underlying)
-        : Ptrn(loc), underlying(std::move(underlying))
-    {}
-
-    bool is_trivial() const override;
-
-    void emit(Emitter&, const thorin::Def*) const override;
-    const artic::Type* infer(TypeChecker&) override;
-    const artic::Type* check(TypeChecker&, const artic::Type*) override;
-    void bind(NameBinder&) override;
-    void resolve_summons(Summoner&) override;
     void print(Printer&) const override;
 };
 
@@ -1676,13 +1699,8 @@ struct FieldPtrn : public Ptrn {
 
     bool is_etc() const { return !ptrn; }
 
-    void collect_bound_ptrns(std::vector<const IdPtrn*>&) const override;
-    bool is_trivial() const override;
-
-    void emit(Emitter&, const thorin::Def*) const override;
-    const artic::Type* check(TypeChecker&, const artic::Type*) override;
+    const tir::Var* check(TypeChecker&, tir::LetRecBuilder&, const tir::TypeVar*) override;
     void bind(NameBinder&) override;
-    void resolve_summons(Summoner&) override;
     void print(Printer&) const override;
 };
 
@@ -1692,7 +1710,7 @@ struct RecordPtrn : public Ptrn {
     PtrVector<FieldPtrn> fields;
 
     // Set during type-checking if the record is an enumeration variant
-    size_t variant_index = 0;
+    std::optional<size_t> variant_index = std::nullopt;
 
     RecordPtrn(const Loc& loc, Path&& path, PtrVector<FieldPtrn>&& fields)
         : Ptrn(loc), path(std::move(path)), fields(std::move(fields))
@@ -1700,13 +1718,8 @@ struct RecordPtrn : public Ptrn {
 
     bool has_etc() const { return !fields.empty() && fields.back()->is_etc(); }
 
-    void collect_bound_ptrns(std::vector<const IdPtrn*>&) const override;
-    bool is_trivial() const override;
-
-    void emit(Emitter&, const thorin::Def*) const override;
-    const artic::Type* infer(TypeChecker&) override;
+    const tir::Var* infer(TypeChecker&, tir::LetRecBuilder&) override;
     void bind(NameBinder&) override;
-    void resolve_summons(Summoner&) override;
     void print(Printer&) const override;
 };
 
@@ -1716,19 +1729,14 @@ struct CtorPtrn : public Ptrn {
     Ptr<Ptrn> arg;
 
     // Set during type-checking if the constructor is an enumeration variant
-    size_t variant_index = 0;
+    std::optional<size_t> variant_index = std::nullopt;
 
     CtorPtrn(const Loc& loc, Path&& path, Ptr<Ptrn>&& arg)
         : Ptrn(loc), path(std::move(path)), arg(std::move(arg))
     {}
 
-    void collect_bound_ptrns(std::vector<const IdPtrn*>&) const override;
-    bool is_trivial() const override;
-
-    void emit(Emitter&, const thorin::Def*) const override;
-    const artic::Type* infer(TypeChecker&) override;
+    const tir::Var* infer(TypeChecker&, tir::LetRecBuilder&) override;
     void bind(NameBinder&) override;
-    void resolve_summons(Summoner&) override;
     void print(Printer&) const override;
 };
 
@@ -1740,14 +1748,9 @@ struct TuplePtrn : public Ptrn {
         : Ptrn(loc), args(std::move(args))
     {}
 
-    void collect_bound_ptrns(std::vector<const IdPtrn*>&) const override;
-    bool is_trivial() const override;
-
-    void emit(Emitter&, const thorin::Def*) const override;
-    const artic::Type* infer(TypeChecker&) override;
-    const artic::Type* check(TypeChecker&, const artic::Type*) override;
+    const tir::Var* infer(TypeChecker&, tir::LetRecBuilder&) override;
+    const tir::Var* check(TypeChecker&, tir::LetRecBuilder&, const tir::TypeVar*) override;
     void bind(NameBinder&) override;
-    void resolve_summons(Summoner&) override;
     void print(Printer&) const override;
 };
 
@@ -1760,14 +1763,9 @@ struct ArrayPtrn : public Ptrn {
         : Ptrn(loc), elems(std::move(elems)), is_simd(is_simd)
     {}
 
-    void collect_bound_ptrns(std::vector<const IdPtrn*>&) const override;
-    bool is_trivial() const override;
-
-    void emit(Emitter&, const thorin::Def*) const override;
-    const artic::Type* infer(TypeChecker&) override;
-    const artic::Type* check(TypeChecker&, const artic::Type*) override;
+    const tir::Var* infer(TypeChecker&, tir::LetRecBuilder&) override;
+    const tir::Var* check(TypeChecker&, tir::LetRecBuilder&, const tir::TypeVar*) override;
     void bind(NameBinder&) override;
-    void resolve_summons(Summoner&) override;
     void print(Printer&) const override;
 };
 
@@ -1775,10 +1773,7 @@ struct ArrayPtrn : public Ptrn {
 struct ErrorPtrn : public Ptrn {
     ErrorPtrn(const Loc& loc) : Ptrn(loc) {}
 
-    bool is_trivial() const override;
-
     void bind(NameBinder&) override;
-    void resolve_summons(Summoner&) override {};
     void print(Printer&) const override;
 };
 

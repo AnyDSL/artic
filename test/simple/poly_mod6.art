@@ -1,0 +1,12 @@
+mod M[T] {
+    struct S {
+        // the IR must rewrite accesses to S::s to use M[...]::S !
+        // same as poly_mod5 but we validate against self-recursion this time
+        s: &S,
+    }
+}
+
+fn foo(s: M[i32]::S) -> &M[i32]::S {
+    let s2: &M[i32]::S = s.s;
+    s2
+}

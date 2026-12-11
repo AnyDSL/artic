@@ -7,6 +7,8 @@
 #include <array>
 #include <optional>
 #include <string>
+#include <filesystem>
+#include <unordered_set>
 
 #include "artic/log.h"
 #include "artic/lexer.h"
@@ -14,53 +16,70 @@
 
 namespace artic {
 
+struct ParserOptions {
+    size_t tab_width;
+    bool warns_as_errors;
+};
+
+struct ModFile {
+    std::filesystem::path file_path;
+    // search paths may or may not be the parent folder of the file
+    // (in line with https://doc.rust-lang.org/edition-guide/rust-2018/path-changes.html)
+    std::filesystem::path module_path;
+};
+
+bool parse_file(Log&, Arena&, ast::ModDecl&, const ParserOptions&, std::unordered_set<std::filesystem::path>&, ModFile);
+
+std::tuple<Ptr<ast::ModDecl>, bool> include_module(Log&, Arena&, const Loc&, const ParserOptions&, std::unordered_set<std::filesystem::path>&, const std::filesystem::path&, ast::Identifier&&);
+
 /// Generates an AST from a stream of tokens.
 class Parser : public Logger {
 public:
-    Parser(Log& log, Lexer&, Arena&);
+    Parser(Log& log, Lexer&, Arena&, const ParserOptions&, std::unordered_set<std::filesystem::path>&, std::optional<ModFile>);
 
     /// Parses a program read from the Lexer object.
     /// Errors are reported by the Logger.
-    Ptr<ast::ModDecl> parse();
+    void parse(ast::ModDecl&);
 
 private:
-    Ptr<ast::Decl>          parse_decl(bool = false);
-    Ptr<ast::LetDecl>       parse_let_decl();
+    Ptr<ast::Decl>          parse_decl(bool = false, bool = false);
     Ptr<ast::FnDecl>        parse_fn_decl();
     Ptr<ast::FieldDecl>     parse_field_decl(bool);
     Ptr<ast::StructDecl>    parse_struct_decl();
     Ptr<ast::OptionDecl>    parse_option_decl();
     Ptr<ast::EnumDecl>      parse_enum_decl();
-    Ptr<ast::ImplicitDecl>  parse_implicit_decl();
     Ptr<ast::StaticDecl>    parse_static_decl();
-    Ptr<ast::TypeDecl>      parse_type_decl();
+    Ptr<ast::TypeDecl>      parse_type_decl(bool);
     Ptr<ast::ExtTypeDecl>   parse_ext_type_decl();
     Ptr<ast::TypeParam>     parse_type_param();
-    Ptr<ast::TypeParamList> parse_type_params();
-    Ptr<ast::ModDecl>       parse_mod_decl();
+    Ptr<ast::ModParam>      parse_module_param();
+    Ptr<ast::PolyParamList> parse_poly_params();
+    Ptr<ast::Signature>     parse_signature();
+    Ptr<ast::SignaturesList> parse_signatures_list();
+    Ptr<ast::ModDecl>       parse_mod_decl(bool);
     Ptr<ast::UseDecl>       parse_use_decl();
     Ptr<ast::ErrorDecl>     parse_error_decl();
 
-    Ptr<ast::Ptrn>          parse_ptrn(bool = false, bool = false);
+    Ptr<ast::Ptrn>          parse_ptrn(bool = false);
     Ptr<ast::Ptrn>          parse_typed_ptrn(Ptr<ast::Ptrn>&&);
     Ptr<ast::IdPtrn>        parse_id_ptrn(ast::Identifier&&, bool);
     Ptr<ast::LiteralPtrn>   parse_literal_ptrn();
     Ptr<ast::FieldPtrn>     parse_field_ptrn();
     Ptr<ast::RecordPtrn>    parse_record_ptrn(ast::Path &&path);
     Ptr<ast::CtorPtrn>      parse_ctor_ptrn(ast::Path&& path);
-    Ptr<ast::Ptrn>          parse_tuple_ptrn(bool = false, bool = false, Token::Tag = Token::LParen, Token::Tag = Token::RParen);
+    Ptr<ast::Ptrn>          parse_tuple_ptrn(bool = false, Token::Tag = Token::LParen, Token::Tag = Token::RParen);
     Ptr<ast::ArrayPtrn>     parse_array_ptrn();
     Ptr<ast::ErrorPtrn>     parse_error_ptrn();
 
     Ptr<ast::Stmt>          parse_stmt();
-    Ptr<ast::DeclStmt>      parse_decl_stmt();
+    Ptr<ast::LetStmt>       parse_let_stmt();
+    Ptr<ast::RecDeclsStmt>  parse_rec_decls_stmt();
     Ptr<ast::ExprStmt>      parse_expr_stmt();
 
     Ptr<ast::Expr>          parse_expr(bool = true);
     Ptr<ast::Expr>          parse_typed_expr(Ptr<ast::Expr>&&);
     Ptr<ast::PathExpr>      parse_path_expr();
     Ptr<ast::LiteralExpr>   parse_literal_expr();
-    Ptr<ast::SummonExpr>    parse_summon_expr();
     Ptr<ast::FieldExpr>     parse_field_expr();
     Ptr<ast::RecordExpr>    parse_record_expr(ast::Path &&path);
     Ptr<ast::RecordExpr>    parse_record_expr(Ptr<ast::Expr> &&expr);
@@ -102,9 +121,9 @@ private:
     Ptr<ast::AttrList>      parse_attr_list();
     Ptr<ast::Attr>          parse_attr();
 
-    ast::Path               parse_path(ast::Identifier&&, bool);
-    ast::Path               parse_path(bool allow_types = true) { return parse_path(parse_path_elem(), allow_types); }
-    ast::Identifier         parse_path_elem();
+    ast::Path               parse_path(ast::Identifier&&, bool is_use_path);
+    ast::Path               parse_path(bool is_use_path = false) { return parse_path(parse_path_elem(), is_use_path); }
+    ast::Identifier         parse_path_elem(bool allow_wildcard = false);
     ast::Identifier         parse_id();
     ast::AsmExpr::Constr    parse_constr();
     Literal                 parse_lit();
@@ -210,6 +229,9 @@ private:
     Lexer& lexer_;
     Loc prev_;
     Arena& _arena;
+    const ParserOptions& options_;
+    std::unordered_set<std::filesystem::path>& seen_;
+    std::optional<ModFile> file_;
 };
 
 } // namespace artic

@@ -1,0 +1,16 @@
+sig S[U] {
+    type T;
+    fn get() -> T;
+}
+
+mod M : impl S[i32] {
+    type T = f32;
+    fn get() -> f32 = 67.0;
+}
+
+struct Foo[T, impl mod M: S[T]] {
+    x: M::T
+}
+
+#[export]
+fn bar() -> Foo[i32] = Foo[i32] { x = 6.7 };

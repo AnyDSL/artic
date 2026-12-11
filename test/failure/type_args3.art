@@ -1,0 +1,4 @@
+fn foo[T](a: i32) = ();
+fn test() {
+    foo(67)
+}

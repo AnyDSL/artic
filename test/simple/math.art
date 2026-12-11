@@ -27,7 +27,7 @@
 fn test_math(x: f32, y: f32) {
     fabs(x) +
     copysign(x, y) +
-    (if signbit(x) { 1.0 } else { 0.0 }) +
+    (if signbit(x) { 1.0 } else { 0.0 }) as f32 +
     round(x) +
     ceil(x) +
     floor(x) +
@@ -48,8 +48,8 @@ fn test_math(x: f32, y: f32) {
     log(x) +
     log2(x) +
     log10(x) +
-    (if isnan(x) { 1.0 } else { 0.0 }) +
-    (if isfinite(x) { 1.0 } else { 0.0 })
+    (if isnan(x) { 1.0 } else { 0.0 }) as f32 +
+    (if isfinite(x) { 1.0 } else { 0.0 }) as f32
 }
 
 #[export] fn test(x: f32, y: f32) {

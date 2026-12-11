@@ -6,8 +6,8 @@
 
 namespace artic {
 
-Parser::Parser(Log& log, Lexer& lexer, Arena& arena)
-    : Logger(log), lexer_(lexer), _arena(arena)
+Parser::Parser(Log& log, Lexer& lexer, Arena& arena, const ParserOptions& options, std::unordered_set<std::filesystem::path>& seen, std::optional<ModFile> file)
+    : Logger(log), lexer_(lexer), _arena(arena), options_(options), seen_(seen), file_(file)
 {
     for (int i = 0; i < max_ahead; i++)
         ahead_[i] = Token(Loc());
@@ -15,55 +15,78 @@ Parser::Parser(Log& log, Lexer& lexer, Arena& arena)
         next();
 }
 
-Ptr<ast::ModDecl> Parser::parse() {
+void Parser::parse(ast::ModDecl& dst) {
+    if (file_) {
+        if (seen_.contains(file_->file_path)) {
+            error(dst.loc, "we've already parsed {}, check for recursive/duplicate imports", file_->file_path);
+            return;
+        }
+        seen_.emplace(file_->file_path);
+    }
     Tracker tracker(this);
-    PtrVector<ast::Decl> decls;
     while (ahead().tag() != Token::End)
-        decls.emplace_back(parse_decl(true));
-    return _arena.make_ptr<ast::ModDecl>(tracker(), ast::Identifier(), std::move(decls));
+        dst.decls.push_back(parse_decl(true));
+}
+
+std::tuple<Ptr<ast::ModDecl>, bool> include_module(Log& log, Arena& arena, const Loc& loc, const ParserOptions& options, std::unordered_set<std::filesystem::path>& seen, const std::filesystem::path& parent_folder, ast::Identifier&& id) {
+    auto filename = id.name;
+    PtrVector<ast::Decl> decls;
+    auto module = arena.make_ptr<ast::ModDecl>(loc, false, std::move(id), nullptr, std::move(decls), nullptr);
+    auto module_folder_path = parent_folder / std::filesystem::path(filename);
+    auto module_root_outside_folder = parent_folder / std::filesystem::path(filename + ".art");
+    auto module_root_inside_folder = parent_folder / std::filesystem::path(filename) / std::filesystem::path("mod.art");
+    if (std::filesystem::exists(module_root_outside_folder)) {
+        ModFile file = {
+            .file_path = module_root_outside_folder,
+            .module_path = module_folder_path,
+        };
+        parse_file(log, arena, *module, options, seen, file);
+        module->set_super();
+        return { std::move(module), true };
+    }
+    if (std::filesystem::exists(module_root_inside_folder)) {
+        ModFile file = {
+            .file_path = module_root_inside_folder,
+            .module_path = module_folder_path,
+        };
+        parse_file(log, arena, *module, options, seen, file);
+        module->set_super();
+        return { std::move(module), true };
+    }
+    log::error("neither {} nor {} exist !", module_root_outside_folder, module_root_inside_folder);
+    return { std::move(module), false };
 }
 
 // Declarations --------------------------------------------------------------------
 
-Ptr<ast::Decl> Parser::parse_decl(bool is_top_level) {
+Ptr<ast::Decl> Parser::parse_decl(bool is_top_level, bool signature) {
     Ptr<ast::AttrList> attrs;
     if (ahead().tag() == Token::Hash)
         attrs = parse_attr_list();
     Ptr<ast::Decl> decl;
-    switch (ahead().tag()) {
-        case Token::Let:
-            decl = parse_let_decl();
-            if (is_top_level && decl->isa<ast::LetDecl>()) {
-                error(decl->loc, "let-statements are not allowed here");
-                note("use a static variable instead");
-            }
-            break;
-        case Token::Fn:       decl = parse_fn_decl();       break;
-        case Token::Struct:   decl = parse_struct_decl();   break;
-        case Token::Enum:     decl = parse_enum_decl();     break;
-        case Token::Type:     decl = parse_type_decl();     break;
-        case Token::TypeExt:  decl = parse_ext_type_decl(); break;
-        case Token::Implicit: decl = parse_implicit_decl(); break;
-        case Token::Static:   decl = parse_static_decl();   break;
-        case Token::Mod:      decl = parse_mod_decl();      break;
-        case Token::Use:      decl = parse_use_decl();      break;
-        default:              decl = parse_error_decl();    break;
+    if (signature) {
+        switch (ahead().tag()) {
+            case Token::Fn:       decl = parse_fn_decl();       break;
+            case Token::Type:     decl = parse_type_decl(true); break;
+            default:              decl = parse_error_decl();    break;
+        }
+    } else {
+        switch (ahead().tag()) {
+            case Token::Fn:       decl = parse_fn_decl();           break;
+            case Token::Struct:   decl = parse_struct_decl();       break;
+            case Token::Enum:     decl = parse_enum_decl();         break;
+            case Token::Type:     decl = parse_type_decl(false);    break;
+            case Token::TypeExt:  decl = parse_ext_type_decl(); break;
+            case Token::Static:   decl = parse_static_decl();       break;
+            case Token::Mod:      decl = parse_mod_decl(false); break;
+            case Token::Sig:      decl = parse_mod_decl(true);  break;
+            case Token::Use:      decl = parse_use_decl();          break;
+            default:              decl = parse_error_decl();        break;
+        }
     }
     decl->attrs = std::move(attrs);
     decl->is_top_level = is_top_level;
     return decl;
-}
-
-Ptr<ast::LetDecl> Parser::parse_let_decl() {
-    Tracker tracker(this);
-    eat(Token::Let);
-
-    auto ptrn = parse_ptrn();
-    Ptr<ast::Expr> init;
-    if (accept(Token::Eq))
-        init = parse_expr();
-    expect(Token::Semi);
-    return _arena.make_ptr<ast::LetDecl>(tracker(), std::move(ptrn), std::move(init));
 }
 
 Ptr<ast::FnDecl> Parser::parse_fn_decl() {
@@ -75,13 +98,13 @@ Ptr<ast::FnDecl> Parser::parse_fn_decl() {
         filter = parse_filter();
 
     auto id = parse_id();
-    Ptr<ast::TypeParamList> type_params;
+    Ptr<ast::PolyParamList> type_params;
     if (ahead().tag() == Token::LBracket)
-        type_params = parse_type_params();
+        type_params = parse_poly_params();
 
     Ptr<ast::Ptrn> param;
     if (ahead().tag() == Token::LParen)
-        param = parse_tuple_ptrn(true, true);
+        param = parse_tuple_ptrn(true);
     else
         error(ahead().loc(), "parameter list expected in function definition");
 
@@ -128,9 +151,9 @@ Ptr<ast::StructDecl> Parser::parse_struct_decl() {
     eat(Token::Struct);
     auto id = parse_id();
 
-    Ptr<ast::TypeParamList> type_params;
+    Ptr<ast::PolyParamList> type_params;
     if (ahead().tag() == Token::LBracket)
-        type_params = parse_type_params();
+        type_params = parse_poly_params();
 
     PtrVector<ast::FieldDecl> fields;
     bool is_tuple_like = accept(Token::LParen);
@@ -172,9 +195,9 @@ Ptr<ast::EnumDecl> Parser::parse_enum_decl() {
     eat(Token::Enum);
     auto id = parse_id();
 
-    Ptr<ast::TypeParamList> type_params;
+    Ptr<ast::PolyParamList> type_params;
     if (ahead().tag() == Token::LBracket)
-        type_params = parse_type_params();
+        type_params = parse_poly_params();
 
     PtrVector<ast::OptionDecl> options;
     expect(Token::LBrace);
@@ -186,14 +209,18 @@ Ptr<ast::EnumDecl> Parser::parse_enum_decl() {
     return _arena.make_ptr<ast::EnumDecl>(tracker(), std::move(id), std::move(type_params), std::move(options));
 }
 
-Ptr<ast::TypeDecl> Parser::parse_type_decl() {
+Ptr<ast::TypeDecl> Parser::parse_type_decl(bool allow_incomplete) {
     Tracker tracker(this);
     eat(Token::Type);
     auto id = parse_id();
 
-    Ptr<ast::TypeParamList> type_params;
+    Ptr<ast::PolyParamList> type_params;
     if (ahead().tag() == Token::LBracket)
-        type_params = parse_type_params();
+        type_params = parse_poly_params();
+
+    if (allow_incomplete && accept(Token::Semi)) {
+        return _arena.make_ptr<ast::TypeDecl>(tracker(), std::move(id), std::move(type_params), nullptr);
+    }
 
     expect(Token::Eq);
     auto aliased_type = parse_type();
@@ -206,9 +233,9 @@ Ptr<ast::ExtTypeDecl> Parser::parse_ext_type_decl() {
     eat(Token::TypeExt);
     auto id = parse_id();
 
-    Ptr<ast::TypeParamList> type_params;
+    Ptr<ast::PolyParamList> type_params;
     // if (ahead().tag() == Token::LBracket)
-    //     type_params = parse_type_params();
+    //     type_params = parse_poly_params();
 
     std::vector<std::variant<Ptr<ast::Type>, Ptr<ast::Expr>>> args;
     expect(Token::Eq);
@@ -223,20 +250,6 @@ Ptr<ast::ExtTypeDecl> Parser::parse_ext_type_decl() {
 
     expect(Token::Semi);
     return _arena.make_ptr<ast::ExtTypeDecl>(tracker(), std::move(id), std::move(type_name), std::move(type_params), std::move(args));
-}
-
-Ptr<ast::ImplicitDecl> Parser::parse_implicit_decl() {
-    Tracker tracker(this);
-    eat(Token::Implicit);
-
-    Ptr<ast::Type> type = nullptr;
-    if (ahead().tag() != Token::Eq)
-        type = parse_type();
-
-    expect(Token::Eq);
-    auto value = parse_expr(true);
-    expect(Token::Semi);
-    return _arena.make_ptr<ast::ImplicitDecl>(tracker(), std::move(type), std::move(value));
 }
 
 Ptr<ast::StaticDecl> Parser::parse_static_decl() {
@@ -258,36 +271,95 @@ Ptr<ast::StaticDecl> Parser::parse_static_decl() {
 
 Ptr<ast::TypeParam> Parser::parse_type_param() {
     Tracker tracker(this);
+    accept(Token::Type);
     auto id = parse_id();
     return _arena.make_ptr<ast::TypeParam>(tracker(), std::move(id));
 }
 
-Ptr<ast::TypeParamList> Parser::parse_type_params() {
+Ptr<ast::ModParam> Parser::parse_module_param() {
     Tracker tracker(this);
-    eat(Token::LBracket);
-    PtrVector<ast::TypeParam> type_params;
-    parse_list(Token::RBracket, Token::Comma, [&] {
-        type_params.emplace_back(parse_type_param());
-    });
-    return _arena.make_ptr<ast::TypeParamList>(tracker(), std::move(type_params));
-}
-
-Ptr<ast::ModDecl> Parser::parse_mod_decl() {
-    Tracker tracker(this);
+    bool is_impl = accept(Token::Impl);
     eat(Token::Mod);
     auto id = parse_id();
+    expect(Token::Colon);
+    auto sig = parse_path();
+    return _arena.make_ptr<ast::ModParam>(tracker(), std::move(id), is_impl, std::move(sig));
+}
+
+Ptr<ast::PolyParamList> Parser::parse_poly_params() {
+    Tracker tracker(this);
+    eat(Token::LBracket);
+    PtrVector<ast::PolyParam> type_params;
+    parse_list(Token::RBracket, Token::Comma, [&] {
+        if (ahead().tag() == Token::Mod || ahead().tag() == Token::Impl)
+            type_params.emplace_back(parse_module_param());
+        else
+            type_params.emplace_back(parse_type_param());
+    });
+    return _arena.make_ptr<ast::PolyParamList>(tracker(), std::move(type_params));
+}
+
+Ptr<ast::Signature> Parser::parse_signature() {
+    Tracker tracker(this);
+    bool is_impl = accept(Token::Impl);
+    if (ahead().tag() != Token::Id && ahead().tag() != Token::Super) {
+        error(ahead().loc(), "expected signature, got '{}'", ahead().string());
+        return nullptr;
+    }
+    auto path = parse_path();
+    return _arena.make_ptr<ast::Signature>(tracker(), is_impl, std::move(path));
+}
+
+Ptr<ast::SignaturesList> Parser::parse_signatures_list() {
+    Tracker tracker(this);
+    eat(Token::Colon);
+    PtrVector<ast::Signature> signatures;
+    do {
+        auto signature = parse_signature();
+        if (!signature)
+            break;
+        signatures.emplace_back(std::move(signature));
+    } while (accept(Token::Comma));
+    return _arena.make_ptr<ast::SignaturesList>(tracker(), std::move(signatures));
+}
+
+Ptr<ast::ModDecl> Parser::parse_mod_decl(bool sig) {
+    Tracker tracker(this);
+    eat(sig ? Token::Sig : Token::Mod);
+    auto id = parse_id();
+    Ptr<ast::PolyParamList> type_params = nullptr;
+    if (ahead().tag() == Token::LBracket)
+        type_params = parse_poly_params();
+    Ptr<ast::SignaturesList> implements;
+    if (ahead().tag() == Token::Colon) {
+        if (sig)
+            error(tracker(), "signatures cannot extend other signatures for now.");
+        else
+            implements = parse_signatures_list();
+    }
     PtrVector<ast::Decl> decls;
+    if (!sig && accept(Token::Semi)) {
+        if (!file_) {
+            auto module = _arena.make_ptr<ast::ModDecl>(tracker(), false, std::move(id), nullptr, std::move(decls), nullptr);
+            error(tracker(), "cannot reference module in other files because we don't know the path of the current file");
+            return module;
+        }
+        auto [mod, ok] = include_module(log, _arena, tracker(), options_, seen_, file_->module_path, std::move(id));
+        if (!ok)
+            errors++;
+        return std::move(mod);
+    }
     expect(Token::LBrace);
     while (ahead().tag() != Token::End && ahead().tag() != Token::RBrace)
-        decls.emplace_back(parse_decl(true));
+        decls.emplace_back(parse_decl(true, sig));
     expect(Token::RBrace);
-    return _arena.make_ptr<ast::ModDecl>(tracker(), std::move(id), std::move(decls));
+    return _arena.make_ptr<ast::ModDecl>(tracker(), sig, std::move(id), std::move(type_params), std::move(decls), std::move(implements));
 }
 
 Ptr<ast::UseDecl> Parser::parse_use_decl() {
     Tracker tracker(this);
     eat(Token::Use);
-    auto path = parse_path();
+    auto path = parse_path(true);
     ast::Identifier id;
     if (accept(Token::As))
         id = parse_id();
@@ -310,7 +382,7 @@ Ptr<ast::ErrorDecl> Parser::parse_error_decl() {
 
 // Patterns ------------------------------------------------------------------------
 
-Ptr<ast::Ptrn> Parser::parse_ptrn(bool allow_types, bool allow_implicits) {
+Ptr<ast::Ptrn> Parser::parse_ptrn(bool allow_types) {
     Ptr<ast::Ptrn> ptrn;
     switch (ahead().tag()) {
         case Token::Super:
@@ -328,7 +400,7 @@ Ptr<ast::Ptrn> Parser::parse_ptrn(bool allow_types, bool allow_implicits) {
                     ahead().tag() == Token::LParen ||
                     ahead().tag() == Token::LBrace ||
                     (allow_types && ahead().tag() != Token::Colon && ahead().tag() != Token::As)) {
-                    auto path = parse_path(std::move(id), true);
+                    auto path = parse_path(std::move(id), false);
                     if (ahead().tag() == Token::LBrace)
                         ptrn = parse_record_ptrn(std::move(path));
                     else if (allow_types) {
@@ -346,7 +418,7 @@ Ptr<ast::Ptrn> Parser::parse_ptrn(bool allow_types, bool allow_implicits) {
                 ptrn = parse_id_ptrn(parse_id(), true);
             }
             break;
-        case Token::LParen: ptrn = parse_tuple_ptrn(allow_types, false); break;
+        case Token::LParen: ptrn = parse_tuple_ptrn(allow_types); break;
         case Token::Lit:    ptrn = parse_literal_ptrn(); break;
         case Token::Simd:
         case Token::LBracket:
@@ -362,14 +434,6 @@ Ptr<ast::Ptrn> Parser::parse_ptrn(bool allow_types, bool allow_implicits) {
                 return _arena.make_ptr<ast::TypedPtrn>(type->loc, Ptr<ast::Ptrn>(), std::move(type));
             }
             [[fallthrough]];
-        case Token::Implicit:
-            {
-                if (!allow_implicits)
-                    return parse_error_ptrn();
-                eat(Token::Implicit);
-                auto underlying = parse_ptrn();
-                return _arena.make_ptr<ast::ImplicitParamPtrn>(underlying->loc, std::move(underlying));
-            }
         default:
             ptrn = parse_error_ptrn();
             break;
@@ -439,12 +503,12 @@ Ptr<ast::CtorPtrn> Parser::parse_ctor_ptrn(ast::Path&& path) {
     return _arena.make_ptr<ast::CtorPtrn>(tracker(), std::move(path), std::move(arg));
 }
 
-Ptr<ast::Ptrn> Parser::parse_tuple_ptrn(bool allow_types, bool allow_implicits, Token::Tag beg, Token::Tag end) {
+Ptr<ast::Ptrn> Parser::parse_tuple_ptrn(bool allow_types, Token::Tag beg, Token::Tag end) {
     Tracker tracker(this);
     eat(beg);
     PtrVector<ast::Ptrn> args;
     parse_list(end, Token::Comma, [&] {
-        args.emplace_back(parse_ptrn(allow_types, allow_implicits));
+        args.emplace_back(parse_ptrn(allow_types));
     });
     if (args.size() == 1) {
         args[0]->loc = tracker();
@@ -474,8 +538,10 @@ Ptr<ast::ErrorPtrn> Parser::parse_error_ptrn() {
 // Statements ----------------------------------------------------------------------
 
 Ptr<ast::Stmt> Parser::parse_stmt() {
-    if (ahead().tag() == Token::Let || ahead().tag() == Token::Fn || ahead().tag() == Token::Implicit)
-        return parse_decl_stmt();
+    if (ahead().tag() == Token::Let)
+        return parse_let_stmt();
+    if (ahead().tag() == Token::Fn)
+        return parse_rec_decls_stmt();
     Tracker tracker(this);
     Ptr<ast::Expr> expr;
     switch (ahead().tag()) {
@@ -489,10 +555,25 @@ Ptr<ast::Stmt> Parser::parse_stmt() {
     return _arena.make_ptr<ast::ExprStmt>(tracker(), std::move(expr));
 }
 
-Ptr<ast::DeclStmt> Parser::parse_decl_stmt() {
+Ptr<ast::LetStmt> Parser::parse_let_stmt() {
     Tracker tracker(this);
-    auto decl = parse_decl();
-    return _arena.make_ptr<ast::DeclStmt>(tracker(), std::move(decl));
+    eat(Token::Let);
+
+    auto ptrn = parse_ptrn();
+    Ptr<ast::Expr> init;
+    if (accept(Token::Eq))
+        init = parse_expr();
+    expect(Token::Semi);
+    return _arena.make_ptr<ast::LetStmt>(tracker(), std::move(ptrn), std::move(init));
+}
+
+Ptr<ast::RecDeclsStmt> Parser::parse_rec_decls_stmt() {
+    Tracker tracker(this);
+    PtrVector<ast::Decl> decls;
+    while (ahead().tag() == Token::Fn) {
+        decls.push_back(parse_decl(true));
+    }
+    return _arena.make_ptr<ast::RecDeclsStmt>(tracker(), std::move(decls));
 }
 
 Ptr<ast::ExprStmt> Parser::parse_expr_stmt() {
@@ -515,7 +596,7 @@ Ptr<ast::Expr> Parser::parse_typed_expr(Ptr<ast::Expr>&& expr) {
 }
 
 Ptr<ast::PathExpr> Parser::parse_path_expr() {
-    auto path = parse_path(true);
+    auto path = parse_path();
     return _arena.make_ptr<ast::PathExpr>(std::move(path));
 }
 
@@ -523,15 +604,6 @@ Ptr<ast::LiteralExpr> Parser::parse_literal_expr() {
     Tracker tracker(this);
     auto lit = parse_lit();
     return _arena.make_ptr<ast::LiteralExpr>(tracker(), lit);
-}
-
-Ptr<ast::SummonExpr> Parser::parse_summon_expr() {
-    Tracker tracker(this);
-    eat(Token::Summon);
-    expect(Token::LBracket);
-    auto t = parse_type();
-    expect(Token::RBracket);
-    return _arena.make_ptr<ast::SummonExpr>(tracker(), std::move(t));
 }
 
 Ptr<ast::FieldExpr> Parser::parse_field_expr() {
@@ -548,13 +620,12 @@ Ptr<ast::RecordExpr> Parser::parse_record_expr(ast::Path&& path) {
     // path.loc and std::move(path) in the argument list
     // (argument evaluation order is not defined).
     auto loc = path.loc;
-    auto type_app = _arena.make_ptr<ast::TypeApp>(loc, std::move(path));
     eat(Token::LBrace);
     PtrVector<ast::FieldExpr> fields;
     parse_list(Token::RBrace, Token::Comma, [&] {
         fields.emplace_back(parse_field_expr());
     });
-    return _arena.make_ptr<ast::RecordExpr>(tracker(), std::move(type_app), std::move(fields));
+    return _arena.make_ptr<ast::RecordExpr>(tracker(), std::move(path), std::move(fields));
 }
 
 Ptr<ast::RecordExpr> Parser::parse_record_expr(Ptr<ast::Expr>&& expr) {
@@ -644,7 +715,6 @@ Ptr<ast::BlockExpr> Parser::parse_block_expr() {
             case Token::Asm:
             case Token::Simd:
             case Token::Let:
-            case Token::Implicit:
             case Token::Summon:
             case Token::Fn:
                 if (!last_semi && !stmts.empty() && stmts.back()->needs_semicolon())
@@ -674,7 +744,7 @@ Ptr<ast::FnExpr> Parser::parse_fn_expr(Ptr<ast::Filter>&& filter, bool nested) {
         parse_nested = parse_list(
             std::array<Token::Tag, 2>{ Token::Or, Token::LogicOr },
             std::array<Token::Tag, 1>{ Token::Comma }, [&] {
-                args.emplace_back(parse_ptrn(false, true));
+                args.emplace_back(parse_ptrn(false));
             }) == 1;
         if (args.size() == 1) {
             ptrn = std::move(args.front());
@@ -799,7 +869,7 @@ Ptr<ast::Expr> Parser::parse_for_expr() {
         ahead(2).tag() == Token::Mut ||
         ahead(2).tag() == Token::Comma ||
         ahead(2).tag() == Token::Colon)
-        ptrn = parse_tuple_ptrn(false, false, Token::For, Token::In);
+        ptrn = parse_tuple_ptrn(false, Token::For, Token::In);
     else {
         eat(Token::For);
         ptrn = _arena.make_ptr<ast::TuplePtrn>(tracker(), PtrVector<ast::Ptrn>{});
@@ -807,8 +877,8 @@ Ptr<ast::Expr> Parser::parse_for_expr() {
 
     auto expr = parse_expr();
     auto call_loc = expr->loc;
-    Ptr<ast::CallExpr> call(expr->isa<ast::CallExpr>() ? expr->as<ast::CallExpr>() : nullptr);
-    if (!call) {
+    Ptr<ast::CallExpr> generator_pseudo_call(expr->isa<ast::CallExpr>() ? expr->as<ast::CallExpr>() : nullptr);
+    if (!generator_pseudo_call) {
         error(ahead().loc(), "invalid for loop expression");
         return _arena.make_ptr<ast::ErrorExpr>(tracker());
     }
@@ -823,9 +893,7 @@ Ptr<ast::Expr> Parser::parse_for_expr() {
     // Cannot use body->loc directly because std::move(body) might be executed first
     auto lambda = _arena.make_ptr<ast::FnExpr>(lambda_loc, nullptr, std::move(ptrn), nullptr, std::move(body));
 
-    Ptr<ast::Expr> callee(call->callee.get());
-    call->callee = _arena.make_ptr<ast::CallExpr>(call_loc, std::move(callee), std::move(lambda));
-    return _arena.make_ptr<ast::ForExpr>(tracker(), std::move(call));
+    return _arena.make_ptr<ast::ForExpr>(tracker(), std::move(lambda), std::move(generator_pseudo_call->callee), std::move(generator_pseudo_call->arg));
 }
 
 Ptr<ast::BreakExpr> Parser::parse_break_expr() {
@@ -891,7 +959,6 @@ Ptr<ast::Expr> Parser::parse_primary_expr(bool allow_structs, bool allow_casts) 
         case Token::Continue: expr = parse_continue_expr(); break;
         case Token::Return:   expr = parse_return_expr();   break;
         case Token::Asm:      expr = parse_asm_expr();      break;
-        case Token::Summon:   expr = parse_summon_expr();   break;
         default:
             expr = parse_error_expr();
             break;
@@ -1206,7 +1273,7 @@ Ptr<ast::Attr> Parser::parse_attr() {
     }
 }
 
-ast::Path Parser::parse_path(ast::Identifier&& id, bool allow_types) {
+ast::Path Parser::parse_path(ast::Identifier&& id, bool is_use_path) {
     Tracker tracker(this, id.loc);
 
     std::vector<ast::Path::Elem> elems;
@@ -1214,22 +1281,26 @@ ast::Path Parser::parse_path(ast::Identifier&& id, bool allow_types) {
         Tracker elem_tracker(this, id.loc);
         PtrVector<ast::Type> args;
         // Do not accept type arguments on `super`
-        if (allow_types && id.name != "super" && accept(Token::LBracket)) {
+        if (id.name != "super" && accept(Token::LBracket)) {
             parse_list(Token::RBracket, Token::Comma, [&] {
                 args.emplace_back(parse_type());
             });
         }
         elems.emplace_back(elem_tracker(), std::move(id), std::move(args));
+        if (id.name == "*")
+            break;
         if (!accept(Token::DblColon))
             break;
-        id = parse_path_elem();
+        id = parse_path_elem(is_use_path);
     } while (true) ;
 
-    return ast::Path(tracker(), std::move(elems));
+    return ast::Path(tracker(), is_use_path, std::move(elems));
 }
 
-ast::Identifier Parser::parse_path_elem() {
+ast::Identifier Parser::parse_path_elem(bool allow_wildcard) {
     auto prev_loc = ahead().loc();
+    if (allow_wildcard && accept(Token::Mul))
+        return ast::Identifier(prev_loc, "*");
     return accept(Token::Super) ? ast::Identifier(prev_loc, "super") : parse_id();
 }
 

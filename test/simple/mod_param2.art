@@ -1,0 +1,25 @@
+sig S {
+    type T;
+    fn get() -> T;
+}
+
+mod Moo : S {
+    type T = i32;
+
+    fn get() = 42;
+}
+
+mod Foo[mod M: S] {
+    struct Foo {
+        x: M::T
+    }
+
+    fn make_foo() -> Foo = Foo {
+        x = M::get()
+    };
+}
+
+fn make_foo[mod M: S]() -> Foo[M]::Foo = Foo[M]::make_foo();
+
+#[export]
+fn make_foo_moo() -> Foo[Moo]::Foo = Foo[Moo]::make_foo();

@@ -32,9 +32,10 @@ namespace artic {
     f(Type, "type") \
     f(TypeExt, "type_ext") \
     f(Static, "static") \
-    f(Implicit, "implicit") \
+    f(Impl, "impl") \
     f(Summon, "summon") \
     f(Mod, "mod") \
+    f(Sig, "sig") \
     f(Use, "use") \
     f(Super, "super") \
     f(Asm, "asm") \

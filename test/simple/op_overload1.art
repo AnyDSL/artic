@@ -1,0 +1,22 @@
+struct Vec2f {
+    x: f32,
+    y: f32
+}
+
+mod Vec2f_scalar_mul_dont_pick_me : impl core::ops::Mul[Vec2f, i32] {
+    type Output = super::Vec2f;
+    fn mul(v: super::Vec2f, s: i32) -> super::Vec2f = super::Vec2f {
+        x = v.x * s as f32,
+        y = v.y * s as f32,
+    };
+}
+
+mod Vec2f_scalar_mul : impl core::ops::Mul[Vec2f, f32] {
+    type Output = super::Vec2f;
+    fn mul(v: super::Vec2f, s: f32) -> super::Vec2f = super::Vec2f {
+        x = v.x * s,
+        y = v.y * s,
+    };
+}
+
+fn foo(v: Vec2f, s: f32) = v * s;

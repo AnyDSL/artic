@@ -2,7 +2,9 @@
 #include <algorithm>
 
 #include "artic/ast.h"
-#include "artic/types.h"
+#include "artic/tir/type.h"
+#include "artic/tir/value.h"
+#include "artic/tir/inspect.h"
 
 namespace artic::ast {
 
@@ -291,18 +293,29 @@ const Attr* NamedAttr::find(const std::string_view& name) const {
 
 // Statements ----------------------------------------------------------------------
 
-bool DeclStmt::is_jumping() const {
+bool LetStmt::is_jumping() const {
     return
-        decl->isa<LetDecl>() &&
-        decl->as<LetDecl>()->init &&
-        decl->as<LetDecl>()->init->is_jumping();
+        init &&
+        init->is_jumping();
 }
 
-bool DeclStmt::needs_semicolon() const {
+bool LetStmt::needs_semicolon() const {
     return false;
 }
 
-bool DeclStmt::has_side_effect() const {
+bool LetStmt::has_side_effect() const {
+    return true;
+}
+
+bool RecDeclsStmt::is_jumping() const {
+    return false;
+}
+
+bool RecDeclsStmt::needs_semicolon() const {
+    return false;
+}
+
+bool RecDeclsStmt::has_side_effect() const {
     return true;
 }
 
@@ -338,8 +351,10 @@ bool TypedExpr::is_constant() const {
 }
 
 bool PathExpr::is_constant() const {
-    assert(type);
-    return !type->isa<artic::RefType>();
+    assert(value);
+    if (!value->type()->binder)
+        return false;
+    return !tir::match_type_var<tir::RefType>(*value->type()->binder, value->type());
 }
 
 void PathExpr::write_to() const {
@@ -448,8 +463,8 @@ bool BlockExpr::has_side_effect() const {
 }
 
 bool CallExpr::is_jumping() const {
-    assert(type);
-    return type->isa<artic::NoRetType>();
+    assert(value);
+    return tir::match_type_var<tir::NoRetType>(*value->type()->binder, value->type());
 }
 
 bool CallExpr::has_side_effect() const {
@@ -523,11 +538,11 @@ bool WhileExpr::has_side_effect() const {
 }
 
 bool ForExpr::is_jumping() const {
-    return call->is_jumping();
+    return body->is_jumping() || generator->is_jumping() || generator_args->is_jumping();
 }
 
 bool ForExpr::has_side_effect() const {
-    return call->has_side_effect();
+    return body->has_side_effect() || generator->has_side_effect() || generator_args->has_side_effect();
 }
 
 bool UnaryExpr::is_jumping() const {
@@ -582,139 +597,12 @@ bool CastExpr::is_constant() const {
     return expr->is_constant();
 }
 
-bool ImplicitCastExpr::is_jumping() const {
-    return expr->is_jumping();
-}
-
-bool ImplicitCastExpr::has_side_effect() const {
-    return expr->has_side_effect();
-}
-
-bool ImplicitCastExpr::is_constant() const {
-    assert(expr->type);
-    if (auto path_expr = expr->isa<PathExpr>();
-        path_expr && path_expr->path.elems.size() == 1 && path_expr->path.start_decl)
-    {
-        if (auto static_decl = path_expr->path.start_decl->isa<StaticDecl>()) {
-            // Allow using other constant static declarations as constants
-            return !static_decl->is_mut;
-        }
-    }
-    return expr->is_constant();
-}
-
 bool AsmExpr::has_side_effect() const {
     return !outs.empty() || std::find(opts.begin(), opts.end(), "volatile") != opts.end();
 }
 
+// Decls ---------------------------------------------------------------------------
+
 // Patterns ------------------------------------------------------------------------
-
-void Ptrn::collect_bound_ptrns(std::vector<const IdPtrn*>&) const {}
-
-void TypedPtrn::collect_bound_ptrns(std::vector<const IdPtrn*>& bound_ptrns) const {
-    ptrn->collect_bound_ptrns(bound_ptrns);
-}
-
-bool TypedPtrn::is_trivial() const {
-    return !ptrn || ptrn->is_trivial();
-}
-
-const Expr* TypedPtrn::to_expr(Arena& arena) {
-    if (!ptrn)
-        return nullptr;
-    return ptrn->to_expr(arena);
-}
-
-void IdPtrn::collect_bound_ptrns(std::vector<const IdPtrn*>& bound_ptrns) const {
-    bound_ptrns.emplace_back(this);
-    if (sub_ptrn)
-        sub_ptrn->collect_bound_ptrns(bound_ptrns);
-}
-
-bool IdPtrn::is_trivial() const {
-    return !sub_ptrn || sub_ptrn->is_trivial();
-}
-
-const Expr* IdPtrn::to_expr(Arena& arena) {
-    if (as_expr)
-        return as_expr.get();
-    Identifier id = decl->id;
-    std::vector<Path::Elem> elems;
-    elems.push_back(Path::Elem( loc, std::move(id), {} ));
-    Path path = Path(loc, std::move(elems));
-    path.start_decl = decl.get();
-    path.is_value = true;
-    as_expr = arena.make_ptr<PathExpr>(std::move(path));
-    return as_expr.get();
-}
-
-bool LiteralPtrn::is_trivial() const {
-    return false;
-}
-
-const Expr* LiteralPtrn::to_expr(Arena& arena) {
-    if (as_expr)
-        return as_expr.get();
-    as_expr = arena.make_ptr<LiteralExpr>(loc, lit);
-    return as_expr.get();
-}
-
-bool ImplicitParamPtrn::is_trivial() const {
-    return underlying->is_trivial();
-}
-
-void FieldPtrn::collect_bound_ptrns(std::vector<const IdPtrn*>& bound_ptrns) const {
-    if (ptrn)
-        ptrn->collect_bound_ptrns(bound_ptrns);
-}
-
-bool FieldPtrn::is_trivial() const {
-    return !ptrn || ptrn->is_trivial();
-}
-
-void RecordPtrn::collect_bound_ptrns(std::vector<const IdPtrn*>& bound_ptrns) const {
-    for (auto& field : fields)
-        field->collect_bound_ptrns(bound_ptrns);
-}
-
-bool RecordPtrn::is_trivial() const {
-    assert(type);
-    return
-        match_app<StructType>(type).second &&
-        std::all_of(fields.begin(), fields.end(), [] (auto& field) {
-            return field->is_trivial();
-        });
-}
-
-void CtorPtrn::collect_bound_ptrns(std::vector<const IdPtrn*>& bound_ptrns) const {
-    if (arg) arg->collect_bound_ptrns(bound_ptrns);
-}
-
-bool CtorPtrn::is_trivial() const {
-    assert(type);
-    return match_app<StructType>(type).second && (!arg || arg->is_trivial());
-}
-
-void TuplePtrn::collect_bound_ptrns(std::vector<const IdPtrn*>& bound_ptrns) const {
-    for (auto& arg : args)
-        arg->collect_bound_ptrns(bound_ptrns);
-}
-
-bool TuplePtrn::is_trivial() const {
-    return std::all_of(args.begin(), args.end(), [] (auto& arg) { return arg->is_trivial(); });
-}
-
-void ArrayPtrn::collect_bound_ptrns(std::vector<const IdPtrn*>& bound_ptrns) const {
-    for (auto& elem : elems)
-        elem->collect_bound_ptrns(bound_ptrns);
-}
-
-bool ArrayPtrn::is_trivial() const {
-    return std::all_of(elems.begin(), elems.end(), [] (auto& elem) { return elem->is_trivial(); });
-}
-
-bool ErrorPtrn::is_trivial() const {
-    return false;
-}
 
 } // namespace artic::ast

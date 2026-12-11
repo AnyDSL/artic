@@ -1,0 +1,21 @@
+mod M[T] {
+    type TT = (T, T);
+    fn make_tt() -> TT;
+    fn take_tt(TT) -> ();
+
+    // Introducing S here changes behavior, now the signature of M applied to i32
+    // contains an unknown type variable standing in for the unspecialized S.
+    // Usage of TT should however be unaffected!
+    struct S {
+        x: T
+    }
+    fn make_s() -> S;
+    fn take_s(S) -> ();
+}
+
+fn foo() -> M[i32]::S = M[i32]::make_s();
+
+fn bar(tt: M[i32]::TT) -> () {
+    let (a, b) = M[i32]::make_tt();
+    M[i32]::take_tt(tt);
+}

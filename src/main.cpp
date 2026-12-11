@@ -6,8 +6,11 @@
 
 #include "artic/log.h"
 #include "artic/print.h"
-#include "artic/emit.h"
+#include "artic/compile.h"
 #include "artic/locator.h"
+
+#include "artic/tir/builder.h"
+#include "artic/tir/print.h"
 
 #include <thorin/world.h>
 #include <thorin/be/codegen.h>
@@ -43,8 +46,9 @@ static void usage() {
                 " -Wall   --enable-all-warnings  Enables all warnings\n"
                 " -Werror --warnings-as-errors   Treat warnings as errors\n"
                 "         --max-errors <n>       Sets the maximum number of error messages (unlimited by default)\n"
-                "         --print-ast            Prints the AST after parsing and type-checking\n"
+                "         --print-ast            Prints the AST after parsing and name-binding\n"
                 "         --show-implicit-casts  Shows implicit casts as comments when printing the AST\n"
+                "         --print-tir            Prints the TIR after type checking and conversion\n"
                 "         --emit-thorin          Prints the Thorin IR after code generation\n"
                 "         --emit-c-interface     Emits C interface for exported functions and imported types\n"
                 "         --log-level <lvl>      Changes the log level in Thorin (lvl = debug, verbose, info, warn, or error, defaults to error)\n"
@@ -95,7 +99,10 @@ struct ProgramOptions {
     bool enable_all_warns = false;
     bool debug = false;
     bool print_ast = false;
+    bool include_core = true;
     bool emit_thorin = false;
+    bool print_tir = false;
+    bool print_unspecialized_tir = false;
     bool emit_c_int = false;
     bool emit_host_code = false;
     bool emit_c = false;
@@ -106,7 +113,6 @@ struct ProgramOptions {
     std::string host_cpu;
     std::string host_attr;
     std::string hls_flags;
-    bool show_implicit_casts = false;
     unsigned opt_level = 0;
     size_t max_errors = 0;
     size_t tab_width = 2;
@@ -163,7 +169,11 @@ struct ProgramOptions {
                 } else if (matches(argv[i], "--print-ast")) {
                     print_ast = true;
                 } else if (matches(argv[i], "--show-implicit-casts")) {
-                    show_implicit_casts = true;
+                    log::error("--show-implicit-casts has been removed.");
+                } else if (matches(argv[i], "--print-tir")) {
+                    print_tir = true;
+                } else if (matches(argv[i], "--print-unspecialized-tir")) {
+                    print_unspecialized_tir = true;
                 } else if (matches(argv[i], "--emit-thorin")) {
                     emit_thorin = true;
                 } else if (matches(argv[i], "--emit-json")) {
@@ -198,6 +208,8 @@ struct ProgramOptions {
                     if (!check_arg(argc, argv, i))
                         return false;
                     tab_width = std::strtoull(argv[++i], NULL, 10);
+                } else if (matches(argv[i], "--no-core")) {
+                    include_core = false;
                 } else if (matches(argv[i], "--emit-llvm")) {
 #ifdef ENABLE_LLVM
                     emit_host_code = true;
@@ -257,33 +269,6 @@ struct ProgramOptions {
     }
 };
 
-static std::optional<std::string> read_file(const std::string& file) {
-    std::ifstream is(file);
-    if (!is)
-        return std::nullopt;
-    // Try/catch needed in case file is a directory (throws exception upon read)
-    try {
-        return std::make_optional(std::string(
-            std::istreambuf_iterator<char>(is),
-            std::istreambuf_iterator<char>()
-        ));
-    } catch (...) {
-        return std::nullopt;
-    }
-}
-
-static std::string tabs_to_spaces(const std::string& str, size_t indent) {
-    std::string res;
-    res.reserve(str.size());
-    for (auto c : str) {
-        size_t n = 1;
-        if (c == '\t')
-            n = indent, c = ' ';
-        res.append(n, c);
-    }
-    return res;
-}
-
 int main(int argc, char** argv) {
     ProgramOptions opts;
     if (!opts.parse(argc, argv))
@@ -306,28 +291,19 @@ int main(int argc, char** argv) {
     Log log(log::err, &locator);
     log.max_errors = opts.max_errors;
 
-    std::vector<std::string> file_data;
-    for (auto& file : opts.files) {
-        // Tabs to spaces conversion is necessary in order to provide good error diagnostics.
-        auto data = read_file(file);
-        if (!data) {
-            log::error("cannot open file '{}'", file);
-            return EXIT_FAILURE;
-        }
-        file_data.emplace_back(tabs_to_spaces(*data, opts.tab_width));
-    }
-
     thorin::Thorin thorin(opts.module_name);
     thorin.world().set(opts.log_level);
     thorin.world().set(std::make_shared<thorin::Stream>(std::cerr));
 
     Arena arena;
-    TypeTable type_table;
-    auto [program, success] = compile(
-        opts.files, file_data,
+    auto [ast, module, success] = compile(
+        opts.files,
+        opts.include_core ? find_core_library_location() : std::nullopt,
+        opts.tab_width,
         opts.warns_as_errors,
         opts.enable_all_warns,
-        arena, type_table, thorin.world(), log);
+        opts.print_unspecialized_tir,
+        arena, thorin.world(), log);
 
     log.print_summary();
 
@@ -335,9 +311,19 @@ int main(int argc, char** argv) {
         if (log.errors > 0 || log.warns > 0)
             log::out << '\n';
         Printer p(log::out);
-        p.show_implicit_casts = opts.show_implicit_casts;
         p.tab = std::string(opts.tab_width, ' ');
-        program->print(p);
+        ast->print(p);
+        log::out << '\n';
+        log::out.stream.flush();
+    }
+
+    if (opts.print_tir && module) {
+        if (log.errors > 0 || log.warns > 0)
+            log::out << '\n';
+        Printer p(log::out);
+        p.tab = std::string(opts.tab_width, ' ');
+        tir::Printer tp(p);
+        tp.print(*module);
         log::out << '\n';
         log::out.stream.flush();
     }
