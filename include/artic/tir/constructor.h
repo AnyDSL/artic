@@ -55,7 +55,7 @@ struct Constructor : public CtorDef, NominalDef {
         return instantiate_into(s, builder, args);
     }
 
-    Constructor(LetRecBuilder&, Scope&, bool, const ArrayRef<const Var*>&, const Node*);
+    Constructor(LetRecBuilder&, NominalLoc, Scope&, bool, const ArrayRef<const Var*>&, const Node*);
 
 private:
     const Node* instantiate_into(Rewriter&, Builder&, ArrayRef<const Var*> args) const;
@@ -73,7 +73,7 @@ struct ConstructorConstructor : public Constructor {
     void print(Printer&) const override;
     const Node* rewrite(Rewriter&, Builder&) const override;
 
-    ConstructorConstructor(Builder&, Scope&, bool, const ArrayRef<const Var*>&, CtorExpr);
+    ConstructorConstructor(Builder&, NominalLoc, Scope&, bool, const ArrayRef<const Var*>&, CtorExpr);
 };
 
 struct LetRecCtor : public Ctor, public LetRec {

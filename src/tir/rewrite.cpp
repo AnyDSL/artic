@@ -68,7 +68,7 @@ const Var* Rewriter::instantiate_var(const Var* old) {
 }
 
 const Value* Seq::rewrite(Rewriter& r, Builder& builder) const {
-    ExprBuilder seq_builder(builder, "seq_expr");
+    ExprBuilder seq_builder(builder, loc, "seq_expr");
     Rewriter::FrameGuard guard(r, seq_builder);
     for (auto bind : evaluate) {
         const Value* new_value = nullptr; // = r.instantiate_rhs(seq_builder, bind.value)->as<Value>();
@@ -94,7 +94,7 @@ const Value* Seq::rewrite(Rewriter& r, Builder& builder) const {
     }
     LetRecBuilder letrec_builder(seq_builder, "seq_final");
     Rewriter::FrameGuard tail_guard(r, letrec_builder);
-    return as_value(seq_builder.finish(letrec_builder.finish_value(r.instantiate_expr(letrec_builder, yield))));
+    return as_value(seq_builder.finish(loc, letrec_builder.finish_value(r.instantiate_expr(letrec_builder, yield))));
 }
 
 const Node* Rewriter::instantiate_expr(Builder& b, const Node* must_be_expr) {
@@ -144,7 +144,7 @@ const TypeVar* TupleType::rewrite(Rewriter& r, Builder& b) const {
 }
 
 const StructType* StructType::rewrite(Rewriter& r, Builder&) const {
-    auto ns = r.unsafe_builder().struct_type(decl);
+    auto ns = r.unsafe_builder().struct_type(loc, decl);
     //r.insert(this, ns);
     for (auto elem : members) {
         ns->members.push_back(r.instantiate_var(elem));
@@ -153,7 +153,7 @@ const StructType* StructType::rewrite(Rewriter& r, Builder&) const {
 }
 
 const EnumType* EnumType::rewrite(Rewriter& r, Builder&) const {
-    auto ne = r.unsafe_builder().enum_type(decl);
+    auto ne = r.unsafe_builder().enum_type(loc, decl);
     //r.insert(this, ne);
     for (auto elem : members) {
         ne->members.push_back(r.instantiate_var(elem));
@@ -162,7 +162,7 @@ const EnumType* EnumType::rewrite(Rewriter& r, Builder&) const {
 }
 
 const ExtType* ExtType::rewrite(Rewriter& r, Builder&) const {
-    auto next = r.unsafe_builder().ext_type(decl);
+    auto next = r.unsafe_builder().ext_type(loc, decl);
     //r.insert(this, ne);
     for (auto elem : args) {
         next->args.push_back(r.instantiate_var(elem));
@@ -225,7 +225,7 @@ const Module* Module::rewrite(Rewriter& r, Builder&) const {
         auto nval = r.instantiate_var(oval);
         decls.emplace(nkey, nval);
     }
-    return r.unsafe_builder().module(std::move(decls), r.instantiate_var(signature()), decl);
+    return r.unsafe_builder().module(loc, std::move(decls), r.instantiate_var(signature()), decl);
 }
 
 const ModCtor* ModCtor::rewrite(Rewriter& r, Builder& builder) const {
@@ -238,7 +238,7 @@ const ModCtor* ModCtor::rewrite(Rewriter& r, Builder& builder) const {
     }
     auto body_builder = LetRecBuilder(ctor_builder, "mod_ctor_body");
     Rewriter::FrameGuard body_guard(r, body_builder);
-    return r.unsafe_builder().mod_ctor(ctor_builder.scope, params, body_builder.finish_module(r.instantiate_expr(body_builder, body_expr())));
+    return r.unsafe_builder().mod_ctor(loc, ctor_builder.scope, params, body_builder.finish_module(r.instantiate_expr(body_builder, body_expr())));
 }
 
 const Node* TypeCtor::rewrite(Rewriter& r, Builder& builder) const {
@@ -251,7 +251,7 @@ const Node* TypeCtor::rewrite(Rewriter& r, Builder& builder) const {
     }
     auto body_builder = LetRecBuilder(ctor_builder, "type_ctor_body");
     Rewriter::FrameGuard body_guard(r, body_builder);
-    return r.unsafe_builder().type_ctor(ctor_builder.scope, transparent, params, body_builder.finish_type(r.instantiate_expr(body_builder, body_expr())));
+    return r.unsafe_builder().type_ctor(loc, ctor_builder.scope, transparent, params, body_builder.finish_type(r.instantiate_expr(body_builder, body_expr())));
 }
 
 const Node* ValueCtor::rewrite(Rewriter& r, Builder& builder) const {
@@ -264,7 +264,7 @@ const Node* ValueCtor::rewrite(Rewriter& r, Builder& builder) const {
     }
     auto body_builder = LetRecBuilder(ctor_builder, "value_ctor_body");
     Rewriter::FrameGuard body_guard(r, body_builder);
-    return r.unsafe_builder().value_ctor(ctor_builder.scope, params, body_builder.finish_value(r.instantiate_expr(body_builder, body_expr())));
+    return r.unsafe_builder().value_ctor(loc, ctor_builder.scope, params, body_builder.finish_value(r.instantiate_expr(body_builder, body_expr())));
 }
 
 const Node* ConstructorConstructor::rewrite(Rewriter& r, Builder& builder) const {
@@ -277,7 +277,7 @@ const Node* ConstructorConstructor::rewrite(Rewriter& r, Builder& builder) const
     }
     auto body_builder = LetRecBuilder(ctor_builder, "ctor_ctor_body");
     Rewriter::FrameGuard body_guard(r, body_builder);
-    return r.unsafe_builder().ctor_ctor(ctor_builder.scope, transparent, params, body_builder.finish_ctor(r.instantiate_expr(body_builder, body_expr())));
+    return r.unsafe_builder().ctor_ctor(loc, ctor_builder.scope, transparent, params, body_builder.finish_ctor(r.instantiate_expr(body_builder, body_expr())));
 }
 
 const Ctor* LetRecCtor::rewrite(Rewriter& r, Builder& b) const {
@@ -400,14 +400,14 @@ const Node* GlobalVariable::rewrite(Rewriter& r, Builder& b) const {
     std::optional<ValueExpr> init;
     if (this->init)
         init = r.instantiate_expr(b, *this->init);
-    auto nglobal = r.unsafe_builder().global_variable(r.instantiate_var(allocated_type), is_mut, std::move(init), decl);
+    auto nglobal = r.unsafe_builder().global_variable(loc, r.instantiate_var(allocated_type), is_mut, std::move(init), decl);
     if (linkage)
         nglobal->linkage = linkage;
     return nglobal;
 }
 
 const Node* LocalVariable::rewrite(Rewriter& r, Builder&) const {
-    return r.unsafe_builder().local_variable(r.instantiate_var(allocated_type));
+    return r.unsafe_builder().local_variable(loc, r.instantiate_var(allocated_type));
 }
 
 const ValueVar* ModValueAccess::rewrite(Rewriter& r, Builder& b) const {
@@ -421,7 +421,7 @@ const Node* Function::rewrite(Rewriter& r, Builder& b) const {
     AbstractBuilder fn_builder(b, "fn_abs["+std::to_string(param->gid)+"]");
     Rewriter::FrameGuard fn_guard(r, fn_builder);
     fn_builder.register_var(nparam);
-    auto nfn = r.unsafe_builder().function(nparam, fn_builder.scope, ncodom, decl);
+    auto nfn = r.unsafe_builder().function(loc, nparam, fn_builder.scope, ncodom, decl);
     //r.insert(this, nfn);
     r.frame().insert(param, nparam);
     if (body_) {
@@ -452,15 +452,15 @@ const ValueVar* ValueVar::rebuild(Rewriter& r, Builder& builder) const {
 }
 
 const Node* Call::rewrite(Rewriter& r, Builder&) const {
-    return r.unsafe_builder().call(r.instantiate_var(callee), r.instantiate_var(arg));
+    return r.unsafe_builder().call(loc, r.instantiate_var(callee), r.instantiate_var(arg));
 }
 
 const Node* ImplicitCast::rewrite(Rewriter& r, Builder&) const {
-    return r.unsafe_builder().implicit_cast(r.instantiate_var(src), r.instantiate_var(type_));
+    return r.unsafe_builder().implicit_cast(loc, r.instantiate_var(src), r.instantiate_var(type_));
 }
 
 const Node* Cast::rewrite(Rewriter& r, Builder&) const {
-    return r.unsafe_builder().cast(r.instantiate_var(src), r.instantiate_var(type_));
+    return r.unsafe_builder().cast(loc, r.instantiate_var(src), r.instantiate_var(type_));
 }
 
 const ValueVar* TypedLiteral::rewrite(Rewriter& r, Builder& b) const {
@@ -472,55 +472,55 @@ const ValueVar* Undef::rewrite(Rewriter& r, Builder& b) const {
 }
 
 const Node* Agg::rewrite(Rewriter& r, Builder&) const {
-    return r.unsafe_builder().agg(r.instantiate_var(type_), r.instantiate_var_array(args));
+    return r.unsafe_builder().agg(loc, r.instantiate_var(type_), r.instantiate_var_array(args));
 }
 
 const Node* Repeat::rewrite(Rewriter& r, Builder&) const {
-    return r.unsafe_builder().repeat(r.instantiate_var(type_), r.instantiate_var(elem));
+    return r.unsafe_builder().repeat(loc, r.instantiate_var(type_), r.instantiate_var(elem));
 }
 
 const Node* Extract::rewrite(Rewriter& r, Builder&) const {
-    return r.unsafe_builder().extract(r.instantiate_var(src), r.instantiate_var(idx));
+    return r.unsafe_builder().extract(loc, r.instantiate_var(src), r.instantiate_var(idx));
 }
 
 const Node* Insert::rewrite(Rewriter& r, Builder&) const {
-    return r.unsafe_builder().insert(r.instantiate_var(src), r.instantiate_var(idx), r.instantiate_var(elem));
+    return r.unsafe_builder().insert(loc, r.instantiate_var(src), r.instantiate_var(idx), r.instantiate_var(elem));
 }
 
 const Node* Variant::rewrite(Rewriter& r, Builder&) const {
-    return r.unsafe_builder().variant(r.instantiate_var(type()), index, r.instantiate_var(elem));
+    return r.unsafe_builder().variant(loc, r.instantiate_var(type()), index, r.instantiate_var(elem));
 }
 
 const Node* VariantIndex::rewrite(Rewriter& r, Builder&) const {
-    return r.unsafe_builder().variant_index(r.instantiate_var(src));
+    return r.unsafe_builder().variant_index(loc, r.instantiate_var(src));
 }
 
 const Node* VariantExtract::rewrite(Rewriter& r, Builder&) const {
-    return r.unsafe_builder().variant_extract(r.instantiate_var(src), index);
+    return r.unsafe_builder().variant_extract(loc, r.instantiate_var(src), index);
 }
 
 const Node* Proj::rewrite(Rewriter& r, Builder&) const {
-    return r.unsafe_builder().proj(r.instantiate_var(src), r.instantiate_var(idx));
+    return r.unsafe_builder().proj(loc, r.instantiate_var(src), r.instantiate_var(idx));
 }
 
 const Node* UnOp::rewrite(Rewriter& r, Builder&) const {
-    return r.unsafe_builder().unop(tag, r.instantiate_var(arg));
+    return r.unsafe_builder().unop(loc, tag, r.instantiate_var(arg));
 }
 
 const Node* BinOp::rewrite(Rewriter& r, Builder&) const {
-    return r.unsafe_builder().binop(tag, r.instantiate_var(lhs), r.instantiate_var(rhs));
+    return r.unsafe_builder().binop(loc, tag, r.instantiate_var(lhs), r.instantiate_var(rhs));
 }
 
 const Node* MemOp::rewrite(Rewriter& r, Builder& b) const {
-    return r.unsafe_builder().memop(tag, r.instantiate_var(ptr), r.instantiate_var_array(ops));
+    return r.unsafe_builder().memop(loc, tag, r.instantiate_var(ptr), r.instantiate_var_array(ops));
 }
 
 const Node* Builtin::rewrite(Rewriter& r, Builder&) const {
-    return r.unsafe_builder().builtin(tag, r.instantiate_var_array(args));
+    return r.unsafe_builder().builtin(loc, tag, r.instantiate_var_array(args));
 }
 
 const Node* MathOp::rewrite(Rewriter& r, Builder&) const {
-    return r.unsafe_builder().mathop(tag, r.instantiate_var_array(args));
+    return r.unsafe_builder().mathop(loc, tag, r.instantiate_var_array(args));
 }
 
 const Node* Asm::rewrite(Rewriter& r, Builder& b) const {
@@ -540,16 +540,16 @@ const Node* Asm::rewrite(Rewriter& r, Builder& b) const {
             .expr = r.instantiate_var(outs[i].expr)
         };
     }
-    return b.unsafe().ass(src, nins, nouts, clobs, opts);
+    return b.unsafe().ass(loc, src, nins, nouts, clobs, opts);
 }
 
 const Node* Block::rewrite(Rewriter& r, Builder& b) const {
     LetRecBuilder builder(b, "block_builder");
-    return r.unsafe_builder().block(builder.finish_value(r.instantiate_expr(builder, expr)));
+    return r.unsafe_builder().block(loc, builder.finish_value(r.instantiate_expr(builder, expr)));
 }
 
 const Node* Branch::rewrite(Rewriter& r, Builder& b) const {
-    return r.unsafe_builder().branch(r.instantiate_var(cond), r.instantiate_fn(b, true_branch), r.instantiate_fn(b, else_branch));
+    return r.unsafe_builder().branch(loc, r.instantiate_var(cond), r.instantiate_fn(b, true_branch), r.instantiate_fn(b, else_branch));
 }
 
 const Match::Ptrn* Match::Ptrn::rewrite(Rewriter& r) const {
@@ -581,11 +581,11 @@ const Node* Switch::rewrite(Rewriter& r, Builder& b) const {
     for (size_t i = 0; i < cases.size(); i++) {
         ncases[i] = Case(r.instantiate_var(cases[i].value), r.instantiate_fn(b, cases[i].branch));
     }
-    return r.unsafe_builder().switch_(r.instantiate_var(value), r.instantiate_fn(b, default_case), std::move(ncases));
+    return r.unsafe_builder().switch_(loc, r.instantiate_var(value), r.instantiate_fn(b, default_case), std::move(ncases));
 }
 
 const Node* Control::rewrite(Rewriter& r, Builder& b) const {
-    return r.unsafe_builder().control(r.instantiate_fn(b, body));
+    return r.unsafe_builder().control(loc, r.instantiate_fn(b, body));
 }
 
 const SigVar* ValueSignature::rewrite(Rewriter& rewriter, Builder& b) const {
@@ -607,7 +607,7 @@ const SigVar* ModSignature::rewrite(Rewriter& rewriter, Builder& b) const {
     for (auto sig : this->implements) {
         nimplements.emplace(rewriter.instantiate_var(sig));
     }
-    return b.module_signature(nominal, std::move(nelems), std::move(nimplements));
+    return b.module_signature(loc, nominal, std::move(nelems), std::move(nimplements));
 }
 
 const SigVar* CtorSignature::rewrite(Rewriter& rewriter, Builder& b) const {
@@ -631,11 +631,11 @@ const SignatureConstructor* SignatureConstructor::rewrite(Rewriter& r, Builder& 
     }
     auto body_builder = LetRecBuilder(ctor_builder, "sig_ctor_body");
     Rewriter::FrameGuard body_guard(r, body_builder);
-    return r.unsafe_builder().sig_ctor(ctor_builder.scope, params, body_builder.finish_signature(r.instantiate_expr(body_builder, body_expr())));
+    return r.unsafe_builder().sig_ctor(loc, ctor_builder.scope, params, body_builder.finish_signature(r.instantiate_expr(body_builder, body_expr())));
 }
 
 const IncompleteSignature* IncompleteSignature::rewrite(Rewriter& r, Builder& b) const {
-    return b.unsafe().incomplete_sig(r.instantiate_var(ctor));
+    return b.unsafe().incomplete_sig(loc, r.instantiate_var(ctor));
 }
 
 const Var* SigApp::rewrite(Rewriter& r, Builder& b) const {

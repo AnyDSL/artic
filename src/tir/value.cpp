@@ -15,18 +15,18 @@ const TypeDef* Value::resolve_type(const Scope& s) const {
     return resolve_type_var(s, type());
 }
 
-GlobalVariable::GlobalVariable(Builder& builder, const TypeVar* value_type, bool is_mut, std::optional<ValueExpr>&& init, const ast::StaticDecl* decl)
-    : ValueDef(builder.arena, builder.enclosing_let_rec().ref_type(value_type, is_mut, 0)), Node(builder.arena), allocated_type(value_type), is_mut(is_mut), init(init), decl(decl) {
+GlobalVariable::GlobalVariable(Builder& builder, NominalLoc loc, const TypeVar* value_type, bool is_mut, std::optional<ValueExpr>&& init, const ast::StaticDecl* decl)
+    : ValueDef(builder.arena, builder.enclosing_let_rec().ref_type(value_type, is_mut, 0)), Node(builder.arena), NominalDef(loc), allocated_type(value_type), is_mut(is_mut), init(init), decl(decl) {
     if (this->init)
         assert(is_subtype(as_value(*this->init)->type(), value_type));
 }
 
-LocalVariable::LocalVariable(Builder& builder, const TypeVar* allocated_type)
-    : ValueDef(builder.arena, builder.enclosing_let_rec().ref_type(allocated_type, true, 0)), Node(builder.arena), allocated_type(allocated_type) {
+LocalVariable::LocalVariable(Builder& builder, NominalLoc loc, const TypeVar* allocated_type)
+    : ValueDef(builder.arena, builder.enclosing_let_rec().ref_type(allocated_type, true, 0)), Node(builder.arena), NominalDef(loc), allocated_type(allocated_type) {
 }
 
-Function::Function(Builder& builder, Scope& scope, const ValueVar* param, const TypeVar* codom, const ast::FnDecl* decl)
-    : ValueDef(builder.arena, builder.enclosing_let_rec().fn_type(param->type(), codom)), NominalDef(), Node(builder.arena), scope(scope), param(param), codom(codom), decl(decl) {
+Function::Function(Builder& builder, NominalLoc loc, Scope& scope, const ValueVar* param, const TypeVar* codom, const ast::FnDecl* decl)
+    : ValueDef(builder.arena, builder.enclosing_let_rec().fn_type(param->type(), codom)), NominalDef(loc), Node(builder.arena), scope(scope), param(param), codom(codom), decl(decl) {
     assert(scope.is_in_scope(param));
 }
 
@@ -157,8 +157,8 @@ bool ValueApp::equals(const Def* other) const {
     return false;
 }
 
-ValueCtor::ValueCtor(Builder& builder, Scope& scope, const ArrayRef<const Var*>& params, ValueExpr body)
-    : Node(builder.arena), Constructor(builder.enclosing_let_rec(), scope, false, params, as_value(body))
+ValueCtor::ValueCtor(Builder& builder, NominalLoc loc, Scope& scope, const ArrayRef<const Var*>& params, ValueExpr body)
+    : Node(builder.arena), Constructor(builder.enclosing_let_rec(), loc, scope, false, params, as_value(body))
 {}
 
 const Value* as_value(const ValueExpr& expr) {
@@ -295,9 +295,9 @@ bool LetRecValue::equals(const Node* other) const {
     return false;
 }
 
-Call::Call(Builder& builder, const ValueVar* callee, const ValueVar* arg) : ValueDef(builder.arena, [&]() -> const TypeVar* {
+Call::Call(Builder& builder, NominalLoc loc, const ValueVar* callee, const ValueVar* arg) : ValueDef(builder.arena, [&]() -> const TypeVar* {
     return match_type_var<tir::FnType>(builder.scope, callee->type())->codom;
-}()), Node(builder.arena), callee(callee), arg(arg) {}
+}()), Node(builder.arena), NominalDef(loc), callee(callee), arg(arg) {}
 
 /*size_t Call::hash() const {
     return fnv::Hash().combine(callee).combine(arg);
@@ -309,7 +309,7 @@ bool Call::equals(const Node* other) const {
     return false;
 }*/
 
-ImplicitCast::ImplicitCast(Builder& builder, const ValueVar* src, const TypeVar* dst) : ValueDef(builder.arena, dst), Node(builder.arena), src(src), dst(dst) {
+ImplicitCast::ImplicitCast(Builder& builder, NominalLoc loc, const ValueVar* src, const TypeVar* dst) : ValueDef(builder.arena, dst), Node(builder.arena), NominalDef(loc), src(src), dst(dst) {
     assert(is_subtype(src->type(), dst));
 }
 
@@ -323,7 +323,7 @@ bool ImplicitCast::equals(const Node* other) const {
     return false;
 }*/
 
-Cast::Cast(Arena& arena, const ValueVar* src, const TypeVar* dst) : ValueDef(arena, dst), Node(arena), src(src), dst(dst) {}
+Cast::Cast(Arena& arena, NominalLoc loc, const ValueVar* src, const TypeVar* dst) : ValueDef(arena, dst), Node(arena), NominalDef(loc), src(src), dst(dst) {}
 
 /*size_t Cast::hash() const {
     return fnv::Hash().combine(src).combine(dst);
@@ -392,7 +392,7 @@ bool Undef::equals(const Def* other) const {
     return false;
 }
 
-Agg::Agg(Builder& builder, const TypeVar* agg_type, const ArrayRef<const ValueVar*>& args) : ValueDef(builder.arena, agg_type), Node(builder.arena), args(args) {
+Agg::Agg(Builder& builder, NominalLoc loc, const TypeVar* agg_type, const ArrayRef<const ValueVar*>& args) : ValueDef(builder.arena, agg_type), Node(builder.arena), NominalDef(loc), args(args) {
     auto& s = builder.scope;
     for (size_t i = 0; i < args.size(); i++) {
         auto mem_ty = member_type(builder.enclosing_let_rec(), agg_type, i);
@@ -420,13 +420,13 @@ bool Agg::equals(const Def* other) const {
     return false;
 }
 
-Extract::Extract(Builder& builder, const ValueVar* src, const ValueVar* idx) : ValueDef(builder.arena, [&]() -> const TypeVar* {
+Extract::Extract(Builder& builder, NominalLoc loc, const ValueVar* src, const ValueVar* idx) : ValueDef(builder.arena, [&]() -> const TypeVar* {
     auto& s = builder.scope;
     std::optional<size_t> known_idx;
     if (auto lit_idx = match_value_var<TypedLiteral>(s, idx))
         known_idx = lit_idx->value.as_integer();
     return member_type(builder.enclosing_let_rec(), src->type(), known_idx);
-}()), Node(builder.arena), src(src), idx(idx) {}
+}()), Node(builder.arena), NominalDef(loc), src(src), idx(idx) {}
 
 /*size_t Extract::hash() const {
     return fnv::Hash().combine(src).combine(idx);
@@ -440,7 +440,7 @@ bool Extract::equals(const Node* other) const {
     return false;
 }*/
 
-Insert::Insert(Builder& builder, const ValueVar* src, const ValueVar* idx, const ValueVar* elem) : ValueDef(builder.arena, [&]() -> const TypeVar* {
+Insert::Insert(Builder& builder, NominalLoc loc, const ValueVar* src, const ValueVar* idx, const ValueVar* elem) : ValueDef(builder.arena, [&]() -> const TypeVar* {
     auto& s = builder.scope;
     std::optional<size_t> known_idx;
     if (auto lit_idx = match_value_var<TypedLiteral>(s, idx))
@@ -448,12 +448,12 @@ Insert::Insert(Builder& builder, const ValueVar* src, const ValueVar* idx, const
     auto member_ty = member_type(builder.enclosing_let_rec(), src->type(), known_idx);
     assert(is_subtype(elem->type(), member_ty));
     return src->type();
-}()), Node(builder.arena), src(src), idx(idx), elem(elem) {}
+}()), Node(builder.arena), NominalDef(loc), src(src), idx(idx), elem(elem) {}
 
-Variant::Variant(Builder& builder, const TypeVar* type, size_t idx, const ValueVar* elem)
-    : Node(builder.arena), ValueDef(builder.arena, type), index(idx), elem(elem) {}
+Variant::Variant(Builder& builder, NominalLoc loc, const TypeVar* type, size_t idx, const ValueVar* elem)
+    : Node(builder.arena), ValueDef(builder.arena, type), NominalDef(loc), index(idx), elem(elem) {}
 
-size_t Variant::hash() const {
+/*size_t Variant::hash() const {
     return fnv::Hash().combine(elem).combine(index).combine(type());
 }
 
@@ -463,10 +463,10 @@ bool Variant::equals(const Def* other) const {
             return true;
     }
     return false;
-}
+}*/
 
-VariantIndex::VariantIndex(Builder& builder, const ValueVar* src)
-    : Node(builder.arena), ValueDef(builder.arena, builder.enclosing_let_rec().prim_type(ast::PrimType::U64)), src(src) {}
+VariantIndex::VariantIndex(Builder& builder, NominalLoc loc, const ValueVar* src)
+    : Node(builder.arena), ValueDef(builder.arena, builder.enclosing_let_rec().prim_type(ast::PrimType::U64)), NominalDef(loc), src(src) {}
 
 /*size_t VariantIndex::hash() const {
     return fnv::Hash().combine(src);
@@ -479,9 +479,9 @@ bool VariantIndex::equals(const Node* other) const {
     return false;
 }*/
 
-VariantExtract::VariantExtract(Builder& builder, const ValueVar* src, size_t idx) : Node(builder.arena), ValueDef(builder.arena, [&]() -> const TypeVar* {
+VariantExtract::VariantExtract(Builder& builder, NominalLoc loc, const ValueVar* src, size_t idx) : Node(builder.arena), ValueDef(builder.arena, [&]() -> const TypeVar* {
     return member_type(builder.enclosing_let_rec(), src->type(), idx);
-}()), src(src), index(idx) {}
+}()), NominalDef(loc), src(src), index(idx) {}
 
 /*size_t VariantExtract::hash() const {
     return fnv::Hash().combine(src).combine(index);
@@ -494,12 +494,12 @@ bool VariantExtract::equals(const Node* other) const {
     return false;
 }*/
 
-Repeat::Repeat(Builder& builder, const TypeVar* type, const ValueVar* elem) : ValueDef(builder.arena, type), Node(builder.arena), elem(elem) {
+Repeat::Repeat(Builder& builder, NominalLoc loc, const TypeVar* type, const ValueVar* elem) : ValueDef(builder.arena, type), Node(builder.arena), NominalDef(loc), elem(elem) {
     auto is_array_type = match_type_var<ArrayType>(builder.scope, type);
     assert(is_array_type);
 }
 
-size_t Repeat::hash() const {
+/*size_t Repeat::hash() const {
     return fnv::Hash().combine(type()).combine(elem);
 }
 
@@ -509,9 +509,9 @@ bool Repeat::equals(const Def* other) const {
             return true;
     }
     return false;
-}
+}*/
 
-Proj::Proj(Builder& builder, const ValueVar* src, const ValueVar* idx) : ValueDef(builder.arena, [&]() -> const TypeVar* {
+Proj::Proj(Builder& builder, NominalLoc loc, const ValueVar* src, const ValueVar* idx) : ValueDef(builder.arena, [&]() -> const TypeVar* {
     auto& s = builder.scope;
     const TypeVar* pointee_t = nullptr;
     bool mut;
@@ -534,7 +534,7 @@ Proj::Proj(Builder& builder, const ValueVar* src, const ValueVar* idx) : ValueDe
     if (auto lit_idx = match_value_var<TypedLiteral>(s, idx))
         known_idx = lit_idx->value.as_integer();
     return builder.enclosing_let_rec().ref_type(member_type(builder.enclosing_let_rec(), pointee_t, known_idx), mut, as);
-}()), Node(builder.arena), src(src), idx(idx) {}
+}()), Node(builder.arena), NominalDef(loc), src(src), idx(idx) {}
 
 /*size_t Proj::hash() const {
     return fnv::Hash().combine(src).combine(idx);
@@ -567,7 +567,7 @@ bool Bind::equals(const Node* other) const {
     return false;
 }*/
 
-Seq::Seq(Builder& builder, const ArrayRef<Bind>& evaluate, ValueExpr expr) : ValueDef(builder.arena, as_value(expr)->type()), Node(builder.arena), evaluate(evaluate), yield(expr) {
+Seq::Seq(Builder& builder, NominalLoc loc, const ArrayRef<Bind>& evaluate, ValueExpr expr) : ValueDef(builder.arena, as_value(expr)->type()), Node(builder.arena), NominalDef(loc), evaluate(evaluate), yield(expr) {
     assert(!evaluate.empty());
     for (auto e : evaluate) {
         // if (auto bind = std::get_if<Bind>(&e)) {
@@ -619,7 +619,7 @@ bool Seq::equals(const Node* other) const {
 
 using namespace artic::ast;
 
-UnOp::UnOp(Builder& builder, const UnaryExpr::Tag tag, const ValueVar* arg) : ValueDef(builder.arena, [&]() -> const TypeVar* {
+UnOp::UnOp(Builder& builder, NominalLoc loc, const UnaryExpr::Tag tag, const ValueVar* arg) : ValueDef(builder.arena, [&]() -> const TypeVar* {
     auto [ref_type, arg_type] = remove_ref(builder.scope, arg->type());
     if (tag == UnaryExpr::Known)
         return builder.enclosing_let_rec().bool_type();
@@ -635,7 +635,7 @@ UnOp::UnOp(Builder& builder, const UnaryExpr::Tag tag, const ValueVar* arg) : Va
         return builder.enclosing_let_rec().type_error();
     }
     return arg_type;
-}()), Node(builder.arena), tag(tag), arg(arg) {}
+}()), Node(builder.arena), NominalDef(loc), tag(tag), arg(arg) {}
 
 /*size_t UnOp::hash() const {
     return fnv::Hash().combine(tag).combine(arg);
@@ -649,7 +649,7 @@ bool UnOp::equals(const Node* other) const {
     return false;
 }*/
 
-BinOp::BinOp(Builder& builder, const BinaryExpr::Tag tag, const ValueVar* lhs, const ValueVar* rhs) : ValueDef(builder.arena, [&]() -> const TypeVar* {
+BinOp::BinOp(Builder& builder, NominalLoc loc, const BinaryExpr::Tag tag, const ValueVar* lhs, const ValueVar* rhs) : ValueDef(builder.arena, [&]() -> const TypeVar* {
     if (BinaryExpr::has_eq(tag)) {
         assert(match_type_var<RefType>(builder.scope, lhs->type()));
         return builder.enclosing_let_rec().unit_type();
@@ -658,7 +658,7 @@ BinOp::BinOp(Builder& builder, const BinaryExpr::Tag tag, const ValueVar* lhs, c
     if (lhs->type() != rhs->type())
         return builder.enclosing_let_rec().type_error();
     return lhs->type();
-}()), Node(builder.arena), tag(tag), lhs(lhs), rhs(rhs) {}
+}()), Node(builder.arena), NominalDef(loc), tag(tag), lhs(lhs), rhs(rhs) {}
 
 /*size_t BinOp::hash() const {
     return fnv::Hash().combine(tag).combine(lhs).combine(rhs);
@@ -672,7 +672,7 @@ bool BinOp::equals(const Node* other) const {
     return false;
 }*/
 
-MemOp::MemOp(Builder& builder, Tag tag, const ValueVar* ptr, const ArrayRef<const ValueVar*>& ops) : ValueDef(builder.arena, [&]() -> const TypeVar* {
+MemOp::MemOp(Builder& builder, NominalLoc loc, Tag tag, const ValueVar* ptr, const ArrayRef<const ValueVar*>& ops) : ValueDef(builder.arena, [&]() -> const TypeVar* {
     if (auto addr_type = match_type_var<AddrType>(builder.scope, ptr->type())) {
         switch (tag) {
             case Tag::Load: return addr_type->pointee;
@@ -685,7 +685,7 @@ MemOp::MemOp(Builder& builder, Tag tag, const ValueVar* ptr, const ArrayRef<cons
         assert(false);
     }
     return builder.type_error();
-}()), Node(builder.arena), tag(tag), ptr(ptr), ops(ops) {}
+}()), Node(builder.arena), NominalDef(loc), tag(tag), ptr(ptr), ops(ops) {}
 
 void MemOp::free_variables(FVSet& set, Seen& seen) const {
     ptr->free_variables(set, seen);
@@ -693,7 +693,7 @@ void MemOp::free_variables(FVSet& set, Seen& seen) const {
         op->free_variables(set, seen);
 }
 
-Builtin::Builtin(Builder& builder, Tag tag, const ArrayRef<const Var*>& args) : ValueDef(builder.arena, [&]() -> const TypeVar* {
+Builtin::Builtin(Builder& builder, NominalLoc loc, Tag tag, const ArrayRef<const Var*>& args) : ValueDef(builder.arena, [&]() -> const TypeVar* {
     switch (tag) {
         case Tag::AlignOf:
         case Tag::SizeOf:
@@ -715,7 +715,7 @@ Builtin::Builtin(Builder& builder, Tag tag, const ArrayRef<const Var*>& args) : 
     }
     assert(false && "unhandled builtin");
     return nullptr;
-}()), Node(builder.arena), tag(tag), args(args) {}
+}()), Node(builder.arena), NominalDef(loc), tag(tag), args(args) {}
 
 /*size_t Builtin::hash() const {
     auto h = fnv::Hash();
@@ -740,8 +740,8 @@ bool Builtin::equals(const Node* other) const {
     return false;
 }*/
 
-MathOp::MathOp(Builder& builder, thorin::MathOpTag tag, const ArrayRef<const ValueVar*>& args)
-: ValueDef(builder.arena, args[0]->type()), Node(builder.arena), tag(tag), args(args) {}
+MathOp::MathOp(Builder& builder, NominalLoc loc, thorin::MathOpTag tag, const ArrayRef<const ValueVar*>& args)
+: ValueDef(builder.arena, args[0]->type()), Node(builder.arena), NominalDef(loc), tag(tag), args(args) {}
 
 /*size_t MathOp::hash() const {
     auto h = fnv::Hash();
@@ -766,8 +766,8 @@ bool MathOp::equals(const Node* other) const {
     return false;
 }*/
 
-Asm::Asm(Builder& builder, std::string src, const ArrayRef<Constr>& ins, const ArrayRef<Constr>& outs, const ArrayRef<std::string>& clobs, const ArrayRef<std::string>& opts)
-    : ValueDef(builder.arena, builder.unit_type()), Node(builder.arena), NominalDef(), src(src), ins(ins), outs(outs), clobs(clobs), opts(opts) {}
+Asm::Asm(Builder& builder, NominalLoc loc, std::string src, const ArrayRef<Constr>& ins, const ArrayRef<Constr>& outs, const ArrayRef<std::string>& clobs, const ArrayRef<std::string>& opts)
+    : ValueDef(builder.arena, builder.unit_type()), Node(builder.arena), NominalDef(loc), src(src), ins(ins), outs(outs), clobs(clobs), opts(opts) {}
 
 void Asm::free_variables(FVSet& set, Seen& seen) const {
     for (auto constraint : ins) {
@@ -778,11 +778,11 @@ void Asm::free_variables(FVSet& set, Seen& seen) const {
     }
 }
 
-Block::Block(Builder& builder, ValueExpr expr) : ValueDef(builder.arena, [&]() -> const tir::TypeVar* {
+Block::Block(Builder& builder, NominalLoc loc, ValueExpr expr) : ValueDef(builder.arena, [&]() -> const tir::TypeVar* {
     return as_value(expr)->type();
-}()), Node(builder.arena), expr(expr) {}
+}()), Node(builder.arena), NominalDef(loc), expr(expr) {}
 
-Branch::Branch(Builder& builder, const ValueVar* cond, const Function* true_branch, const Function* else_branch) : ValueDef(builder.arena, [&]() -> const TypeVar* {
+Branch::Branch(Builder& builder, NominalLoc loc, const ValueVar* cond, const Function* true_branch, const Function* else_branch) : ValueDef(builder.arena, [&]() -> const TypeVar* {
     if (!is_bool_type(cond->type()))
         return builder.enclosing_let_rec().type_error();
     // both branches must have no param
@@ -794,7 +794,7 @@ Branch::Branch(Builder& builder, const ValueVar* cond, const Function* true_bran
     if (true_branch->resolve_type(builder.scope)->codom != else_branch->resolve_type(builder.scope)->codom)
         return builder.enclosing_let_rec().type_error();
     return true_branch->resolve_type(builder.scope)->codom;
-}()), Node(builder.arena), cond(cond), true_branch(true_branch), else_branch(else_branch) {
+}()), Node(builder.arena), NominalDef(loc), cond(cond), true_branch(true_branch), else_branch(else_branch) {
 }
 
 /*size_t Branch::hash() const {
@@ -809,17 +809,17 @@ bool Branch::equals(const Node* other) const {
     return false;
 }*/
 
-Match::Match(Builder& builder, const Loc& loc, const ValueVar* value, Array<Case>&& cases)
-: Node(builder.arena), ValueDef(builder.arena, builder.enclosing_let_rec().no_ret_type()), loc(loc), value(value), cases(std::move(cases)) {
+Match::Match(Builder& builder, NominalLoc loc, const ValueVar* value, Array<Case>&& cases)
+: Node(builder.arena), ValueDef(builder.arena, builder.enclosing_let_rec().no_ret_type()), NominalDef(loc), value(value), cases(std::move(cases)) {
     for (auto& cas : this->cases) {
     }
 }
 
-Switch::Switch(Builder& builder, const ValueVar* value, const Function* default_case, Array<Case>&& cases)
-    : Node(builder.arena), ValueDef(builder.arena, builder.enclosing_let_rec().no_ret_type()), value(value), default_case(default_case), cases(std::move(cases))
+Switch::Switch(Builder& builder, NominalLoc loc, const ValueVar* value, const Function* default_case, Array<Case>&& cases)
+    : Node(builder.arena), ValueDef(builder.arena, builder.enclosing_let_rec().no_ret_type()), NominalDef(loc), value(value), default_case(default_case), cases(std::move(cases))
 {}
 
-Control::Control(Builder& builder, const Function* fn) : ValueDef(builder.arena, [&]() -> const TypeVar* {
+Control::Control(Builder& builder, NominalLoc loc, const Function* fn) : ValueDef(builder.arena, [&]() -> const TypeVar* {
     if (!match_type_var<NoRetType>(builder.scope, fn->codom))
         return builder.enclosing_let_rec().type_error();
     if (auto yield_fn_type = match_type_var<tir::FnType>(builder.scope, fn->param->type())) {
@@ -828,7 +828,7 @@ Control::Control(Builder& builder, const Function* fn) : ValueDef(builder.arena,
         return yield_fn_type->dom;
     }
     return builder.enclosing_let_rec().type_error();
-}()), Node(builder.arena), body(fn) {}
+}()), NominalDef(loc), Node(builder.arena), body(fn) {}
 
 /*size_t Control::hash() const {
     return fnv::Hash().combine(body);

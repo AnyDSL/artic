@@ -8,8 +8,8 @@
 
 namespace artic::tir {
 
-Module::Module(Builder& builder, std::unordered_map<const Key*, const Var*>&& decls, const SigVar* signature, const ast::ModDecl* decl)
-    : ModDef(), NominalDef(), Node(builder.arena), decls(std::move(decls)), decl(decl), signature_(signature) {
+Module::Module(Builder& builder, NominalLoc loc, std::unordered_map<const Key*, const Var*>&& decls, const SigVar* signature, const ast::ModDecl* decl)
+    : ModDef(), NominalDef(loc), Node(builder.arena), decls(std::move(decls)), decl(decl), signature_(signature) {
     const ModSignature* ms = resolve_sig_var(builder.scope, signature->as<SigVar>())->isa<ModSignature>();
     assert(ms);
 }
@@ -108,8 +108,8 @@ public:
             }
             Array<const Var*> vars { extra[j].var };
             assert(&*extra[j].letrec != &dst);
-            auto ctor = parent_builder->sig_ctor(extra[j].abs->scope, vars, extra[j].letrec->finish_signature(sig));
-            sig = parent_builder->incomplete_sig(ctor);
+            auto ctor = parent_builder->sig_ctor(std::nullopt, extra[j].abs->scope, vars, extra[j].letrec->finish_signature(sig));
+            sig = parent_builder->incomplete_sig(std::nullopt, ctor);
         }
         // sig->dump_deep(3);
         return sig;
@@ -209,8 +209,8 @@ bool ModModAccess::equals(const Def* other) const {
     assert(false && "TODO");
 }*/
 
-ModCtor::ModCtor(Builder& builder, Scope& scope, const ArrayRef<const Var*>& params, ModExpr expr)
-    : Node(builder.arena), Constructor(builder.enclosing_let_rec(), scope, false, params, as_mod(expr)) {
+ModCtor::ModCtor(Builder& builder, NominalLoc loc, Scope& scope, const ArrayRef<const Var*>& params, ModExpr expr)
+    : Node(builder.arena), Constructor(builder.enclosing_let_rec(), loc, scope, false, params, as_mod(expr)) {
     // assert(signature_->elem_kind == NodeKind::Ctor);
     // assert(signature->dom.size() == params.size());
     for (size_t i = 0; i < params.size(); i++) {

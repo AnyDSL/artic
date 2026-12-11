@@ -179,8 +179,6 @@ public:
     // const thorin::Def* builtin(const ast::FnDecl&, thorin::Continuation*);
     // const thorin::Def* comparator(const Loc&, const Type*);
 
-    thorin::Debug debug_info(const ast::NamedDecl&);
-    thorin::Debug debug_info(const ast::Node&, const std::string_view& = "");
     thorin::Debug debug_info(const tir::Node*, const std::string_view& = "");
 
     // tir::Scope* scope = nullptr;

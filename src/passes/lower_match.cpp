@@ -190,18 +190,18 @@ private:
             std::vector<const ValueVar*> new_values(member_count);
             for (size_t j = 0; j < member_count; ++j) {
                 auto j_idx = root_builder.typed_literal(Literal(uint64_t(j)), builder.enclosing_let_rec().prim_type(ast::PrimType::I64));
-                new_values[j] = expr_builder.extract(values[i], j_idx);
+                new_values[j] = expr_builder.extract(old_match->loc, values[i], j_idx);
             }
             remove_col(values, i);
             values.insert(values.end(), new_values.begin(), new_values.end());
         }
     }
 
-    std::tuple<std::unique_ptr<AbstractBuilder>, const Function*> make_fn(Builder& builder) {
+    std::tuple<std::unique_ptr<AbstractBuilder>, const Function*> make_fn(NominalLoc loc, Builder& builder) {
         auto param = builder.value_var(std::nullopt, builder.enclosing_let_rec().unit_type());
         auto fn_builder = std::make_unique<AbstractBuilder>(builder, "lowered_match_fn");
         fn_builder->register_var(param);
-        return { std::move(fn_builder), builder.unsafe().function(param, fn_builder->scope, builder.enclosing_let_rec().no_ret_type(), nullptr) };
+        return { std::move(fn_builder), builder.unsafe().function(loc, param, fn_builder->scope, builder.enclosing_let_rec().no_ret_type(), nullptr) };
     }
 
     ValueExpr compile() {
@@ -210,7 +210,7 @@ private:
             return builder.enclosing_let_rec().error_value(builder.no_ret_type());
         }
 
-        ExprBuilder expr_builder(builder, "lowered_ptrn_expr");
+        ExprBuilder expr_builder(builder, old_match->loc, "lowered_ptrn_expr");
 
         expand(expr_builder);
         if (std::all_of(
@@ -223,7 +223,7 @@ private:
             // If the first row is made of only wildcards, it is a match
             rows.front().second->is_redundant = false;
             auto case_block = rows.front().second->instantiate_branch(*this, r);
-            return expr_builder.finish(expr_builder.call(case_block, expr_builder.enclosing_let_rec().unit()));
+            return expr_builder.finish(old_match->loc, expr_builder.call(old_match->loc, case_block, expr_builder.enclosing_let_rec().unit()));
         }
 
 #ifndef NDEBUG
@@ -282,14 +282,14 @@ private:
             auto cond = values[col];
             remove_col(values, col);
             for (auto& ctor : ctors) {
-                auto [fn_builder, fn] = make_fn(expr_builder);
+                auto [fn_builder, fn] = make_fn(old_match->loc, expr_builder);
                 auto &dst_case = match_value_var<TypedLiteral>(builder.scope, ctor.first)->value.as_bool() ? match_true : match_false;
                 dst_case = fn;
                 dst_case->set_body(*fn_builder, PtrnCompiler(r, root_builder, *fn_builder, log, old_match, std::move(ctor.second), std::vector<const ValueVar*>(values)).compile());
             }
             if (!no_default) {
                 // build the other case
-                auto [fn_builder, fn] = make_fn(expr_builder);
+                auto [fn_builder, fn] = make_fn(old_match->loc,expr_builder);
                 auto &dst_case = !match_true ? match_true : match_false;
                 assert(!dst_case);
                 dst_case = fn;
@@ -301,23 +301,23 @@ private:
                 std::swap(match_true, match_false);
             assert(match_type_var<TupleType>(builder.scope, match_true->param->type()));
 
-            return expr_builder.finish_branch(cond, match_true, match_false);
+            return expr_builder.finish_branch(old_match->loc, cond, match_true, match_false);
         } else {
             assert(enum_type || is_int_type(col_type));
             Array<std::tuple<std::unique_ptr<AbstractBuilder>, const Function*>> targets(ctors.size());
             Array<const ValueVar*> defs(ctors.size());
 
-            auto otherwise = make_fn(expr_builder);
+            auto otherwise = make_fn(old_match->loc, expr_builder);
 
             size_t count = 0;
             for (auto& ctor : ctors) {
                 defs[count] = ctor.first;
-                targets[count] = make_fn(expr_builder); //emitter.basic_block_with_mem(emitter.debug_info(node, "match_case"));
+                targets[count] = make_fn(old_match->loc, expr_builder); //emitter.basic_block_with_mem(emitter.debug_info(node, "match_case"));
                 count++;
             }
 
             const ValueVar* sw;
-            auto match_value = enum_type ? expr_builder.variant_index(values[col]) : values[col];
+            auto match_value = enum_type ? expr_builder.variant_index(old_match->loc, values[col]) : values[col];
 
             auto col_value = values[col];
             remove_col(values, col);
@@ -326,18 +326,18 @@ private:
                 auto& rows = ctors[defs[i]];
                 auto& [case_builder, case_fn] = i == n - 1 && no_default ? otherwise : targets[i];
 
-                ExprBuilder case_expr_builder(*case_builder, "lower_match_case");
+                ExprBuilder case_expr_builder(*case_builder, old_match->loc, "lower_match_case");
 
                 auto new_values = values;
                 if (enum_type) {
                     auto index = match_value_var<TypedLiteral>(builder.scope, defs[i])->value.as_integer();
-                    auto value = case_expr_builder.variant_extract(col_value, index);
+                    auto value = case_expr_builder.variant_extract(old_match->loc, col_value, index);
                     // If the constructor refers to an option that has a parameter,
                     // we need to extract it and add it to the values.
                     new_values.emplace_back(value);
                 }
 
-                auto yielded = case_expr_builder.finish(PtrnCompiler(r, root_builder, case_expr_builder, log, old_match, std::move(rows), std::move(new_values)).compile());
+                auto yielded = case_expr_builder.finish(old_match->loc, PtrnCompiler(r, root_builder, case_expr_builder, log, old_match, std::move(rows), std::move(new_values)).compile());
                 case_fn->set_body(*case_builder, yielded);
             }
             if (!no_default) {
@@ -349,17 +349,17 @@ private:
             Array<Switch::Case> cases(no_default ? defs.size() - 1 : defs.size());
             for (size_t i = 0; i < cases.size(); i++)
                 cases[i] = Switch::Case(defs[i], std::get<1>(targets[i]));
-            sw = expr_builder.bind_value(expr_builder.unsafe().switch_(match_value, std::get<1>(otherwise), std::move(cases)));
-            return expr_builder.finish(sw);
+            sw = expr_builder.bind_value(expr_builder.unsafe().switch_(old_match->loc, match_value, std::get<1>(otherwise), std::move(cases)));
+            return expr_builder.finish(old_match->loc, sw);
         }
     }
 
-    void redundant_case(const Loc& loc) {
-        error(loc, "redundant match case");
+    void redundant_case(const NominalLoc& loc) {
+        error(*loc, "redundant match case");
     }
 
-    void non_exhaustive_match(const Loc& loc) {
-        error(loc, "non exhaustive match expression");
+    void non_exhaustive_match(const NominalLoc& loc) {
+        error(*loc, "non exhaustive match expression");
     }
 #ifndef NDEBUG
     void dump() const;

@@ -385,12 +385,13 @@ private:
 
 /// Base class for user-declared types.
 struct UserType : public TypeDef, NominalDef {
+    UserType(NominalLoc loc) : NominalDef(loc) {}
 };
 
 /// Base class for complex, user-declared types.
 struct ComplexType : public UserType {
-    ComplexType()
-        : UserType()
+    ComplexType(NominalLoc loc)
+        : UserType(loc)
     {}
 
     std::optional<size_t> find_member(const std::string_view&) const;
@@ -424,7 +425,7 @@ struct StructType : public ComplexType {
 
     void validate() const;
 private:
-    StructType(Arena&, const ast::RecordDecl*);
+    StructType(Arena&, NominalLoc, const ast::RecordDecl*);
 
     mutable std::vector<std::string> names;
 
@@ -452,7 +453,7 @@ struct EnumType : public ComplexType {
 
     void validate() const;
 private:
-    EnumType(Arena&, const ast::EnumDecl*);
+    EnumType(Arena&, NominalLoc, const ast::EnumDecl*);
 
     friend class Arena;
 };
@@ -462,7 +463,7 @@ struct ExtType : public UserType {
     mutable std::vector<const Var*> args;
     void print(Printer&) const override;
 
-    ExtType(Builder&, const ast::ExtTypeDecl*);
+    ExtType(Builder&, NominalLoc, const ast::ExtTypeDecl*);
 
     const ExtType* rewrite(Rewriter&, Builder&) const override;
     const thorin::Type* convert_head(Emitter&) const override;
@@ -529,7 +530,7 @@ struct TypeCtor : public Constructor {
     void print(Printer&) const override;
     const Node* rewrite(Rewriter&, Builder&) const override;
 
-    TypeCtor(Builder&, Scope&, bool, const ArrayRef<const Var*>&, TypeExpr);
+    TypeCtor(Builder&, NominalLoc, Scope&, bool, const ArrayRef<const Var*>&, TypeExpr);
 };
 
 struct LetRecType : public Type, public LetRec {

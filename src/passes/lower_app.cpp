@@ -117,7 +117,7 @@ struct LowerApp : public Rewriter {
                 auto nval = instantiate_var(oval);
                 decls.emplace(nkey, nval);
             }
-            return unsafe_builder().module(std::move(decls), instantiate_var(module->signature()), module->decl);
+            return unsafe_builder().module(module->loc, std::move(decls), instantiate_var(module->signature()), module->decl);
         }
 
         // if (auto module = old->isa<ModSignature>()) {

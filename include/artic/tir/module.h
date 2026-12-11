@@ -63,7 +63,7 @@ struct Module : public ModDef, NominalDef {
 
     void emit(Emitter&) const override;
 
-    Module(Builder&, std::unordered_map<const Key*, const Var*>&&, const SigVar*, const ast::ModDecl*);
+    Module(Builder&, NominalLoc, std::unordered_map<const Key*, const Var*>&&, const SigVar*, const ast::ModDecl*);
     Module(const Module&) = delete;
 private:
     const SigVar* signature_ = nullptr;
@@ -106,7 +106,7 @@ struct ModCtor : public Constructor {
         return as_modexpr(body());
     }
 
-    ModCtor(Builder&, Scope&, const ArrayRef<const Var*>&, ModExpr);
+    ModCtor(Builder&, NominalLoc, Scope&, const ArrayRef<const Var*>&, ModExpr);
 };
 
 struct ModApp : public ModDef, public App {

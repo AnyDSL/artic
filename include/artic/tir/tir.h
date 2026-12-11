@@ -142,7 +142,13 @@ struct PrimDef : virtual public Def {
     bool is_nominal() const override { return false; };
 };
 
+using NominalLoc = std::optional<Loc>;
+
 struct NominalDef : virtual public Def {
+    NominalDef(NominalLoc loc) : loc(loc) {}
+
+    NominalLoc loc;
+
     bool is_nominal() const override { return true; };
 };
 

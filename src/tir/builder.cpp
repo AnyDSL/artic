@@ -137,17 +137,17 @@ const ForallType* Builder::forall_type(ArrayRef<const TypeVar*> type_params, con
     return arena.insert<ForallType>(arena, type_params, decl);
 }*/
 
-const StructType* Builder::Unsafe::struct_type(const ast::RecordDecl* decl) {
-    return builder.arena.insert<StructType>(builder.arena, decl);
+const StructType* Builder::Unsafe::struct_type(NominalLoc loc, const ast::RecordDecl* decl) {
+    return builder.arena.insert<StructType>(builder.arena, loc, decl);
 }
 
-const EnumType* Builder::Unsafe::enum_type(const ast::EnumDecl* decl) {
-    return builder.arena.insert<EnumType>(builder.arena, decl);
+const EnumType* Builder::Unsafe::enum_type(NominalLoc loc, const ast::EnumDecl* decl) {
+    return builder.arena.insert<EnumType>(builder.arena, loc, decl);
 }
 
 
-const ExtType* Builder::Unsafe::ext_type(const ast::ExtTypeDecl* decl) {
-    return builder.arena.insert<ExtType>(builder, decl);
+const ExtType* Builder::Unsafe::ext_type(NominalLoc loc, const ast::ExtTypeDecl* decl) {
+    return builder.arena.insert<ExtType>(builder, loc, decl);
 }
 
 const TypeVar* Builder::type_var(std::optional<ast::Identifier> id) {
@@ -166,12 +166,12 @@ const Key* Builder::Unsafe::decl_key(const std::string& name) {
     return builder.arena.insert<Key>(builder.arena, name);
 }
 
-const ConstructorConstructor* Builder::Unsafe::ctor_ctor(Scope& scope, bool transparent, const ArrayRef<const Var*>& params, CtorExpr expr) {
-    return builder.arena.insert<ConstructorConstructor>(builder, scope, transparent, params, expr);
+const ConstructorConstructor* Builder::Unsafe::ctor_ctor(NominalLoc loc, Scope& scope, bool transparent, const ArrayRef<const Var*>& params, CtorExpr expr) {
+    return builder.arena.insert<ConstructorConstructor>(builder, loc, scope, transparent, params, expr);
 }
 
-const CtorVar* Builder::ctor_ctor(Scope& scope, bool transparent, const ArrayRef<const Var*>& params, CtorExpr expr) {
-    return schedule_ctor(unsafe().ctor_ctor(scope, transparent, params, expr));
+const CtorVar* Builder::ctor_ctor(NominalLoc loc, Scope& scope, bool transparent, const ArrayRef<const Var*>& params, CtorExpr expr) {
+    return schedule_ctor(unsafe().ctor_ctor(loc, scope, transparent, params, expr));
 }
 
 const LetRecCtor* Builder::Unsafe::ctor_let_rec(const ArrayRef<std::tuple<const Var*, const Node*>>& contents, CtorExpr expr) {
@@ -198,16 +198,16 @@ const ModVar* Builder::mod_error() {
     return schedule_mod(unsafe().mod_error());
 }
 
-const Module* Builder::Unsafe::module(std::unordered_map<const Key*, const Var*>&& decls, const SigVar* sig, const ast::ModDecl* decl) {
-    return builder.arena.insert<Module>(builder, std::move(decls), sig, decl);
+const Module* Builder::Unsafe::module(NominalLoc loc, std::unordered_map<const Key*, const Var*>&& decls, const SigVar* sig, const ast::ModDecl* decl) {
+    return builder.arena.insert<Module>(builder, loc, std::move(decls), sig, decl);
 }
 
-const SigVar* Builder::module_signature(std::unordered_map<const Key*, const Var*>&& decls, std::unordered_set<const SigVar*>&& implements, const ast::ModDecl* decl) {
+const SigVar* Builder::module_signature(NominalLoc loc, std::unordered_map<const Key*, const Var*>&& decls, std::unordered_set<const SigVar*>&& implements, const ast::ModDecl* decl) {
     std::unordered_map<const Key*, const SigVar*> sig_elems;
     for (auto [key, val] : decls) {
         sig_elems[key] = Sig::from_node(*this, val);
     }
-    return module_signature(true, std::move(sig_elems), std::move(implements));
+    return module_signature(loc, true, std::move(sig_elems), std::move(implements));
 }
 
 const Mod* Builder::Unsafe::mod_mod_access(const ModVar* src, const Key* key) {
@@ -276,28 +276,28 @@ const Var* Builder::mod_access(const ModVar* src, const Key* key) {
     return nullptr;
 }
 
-const ModCtor* Builder::Unsafe::mod_ctor(Scope& scope, const ArrayRef<const Var*>& params, ModExpr body) {
-    return builder.arena.insert<ModCtor>(builder, scope, params, body);
+const ModCtor* Builder::Unsafe::mod_ctor(NominalLoc loc, Scope& scope, const ArrayRef<const Var*>& params, ModExpr body) {
+    return builder.arena.insert<ModCtor>(builder, loc, scope, params, body);
 }
 
-const CtorVar* Builder::mod_ctor(Scope& scope, const ArrayRef<const Var*>& params, ModExpr body) {
-    return schedule_ctor(unsafe().mod_ctor(scope, params, body));
+const CtorVar* Builder::mod_ctor(NominalLoc loc, Scope& scope, const ArrayRef<const Var*>& params, ModExpr body) {
+    return schedule_ctor(unsafe().mod_ctor(loc, scope, params, body));
 }
 
-const TypeCtor* Builder::Unsafe::type_ctor(Scope& scope, bool transparent, const ArrayRef<const Var*>& params, TypeExpr body) {
-    return builder.arena.insert<TypeCtor>(builder, scope, transparent, params, body);
+const TypeCtor* Builder::Unsafe::type_ctor(NominalLoc loc, Scope& scope, bool transparent, const ArrayRef<const Var*>& params, TypeExpr body) {
+    return builder.arena.insert<TypeCtor>(builder, loc, scope, transparent, params, body);
 }
 
-const CtorVar* Builder::type_ctor(Scope& scope, bool transparent, const ArrayRef<const Var*>& params, TypeExpr body) {
-    return schedule_ctor(unsafe().type_ctor(scope, transparent, params, body));
+const CtorVar* Builder::type_ctor(NominalLoc loc, Scope& scope, bool transparent, const ArrayRef<const Var*>& params, TypeExpr body) {
+    return schedule_ctor(unsafe().type_ctor(loc, scope, transparent, params, body));
 }
 
-const ValueCtor* Builder::Unsafe::value_ctor(Scope& scope, const ArrayRef<const Var*>& params, ValueExpr body) {
-    return builder.arena.insert<ValueCtor>(builder, scope, params, body);
+const ValueCtor* Builder::Unsafe::value_ctor(NominalLoc loc, Scope& scope, const ArrayRef<const Var*>& params, ValueExpr body) {
+    return builder.arena.insert<ValueCtor>(builder, loc, scope, params, body);
 }
 
-const CtorVar* Builder::value_ctor(Scope& scope, const ArrayRef<const Var*>& params, ValueExpr body) {
-    return schedule_ctor(unsafe().value_ctor(scope, params, body));
+const CtorVar* Builder::value_ctor(NominalLoc loc, Scope& scope, const ArrayRef<const Var*>& params, ValueExpr body) {
+    return schedule_ctor(unsafe().value_ctor(loc, scope, params, body));
 }
 
 const CtorVar* Builder::ctor_var(std::optional<ast::Identifier> id, const SigVar* sig) {
@@ -341,8 +341,8 @@ const ValueVar* Builder::error_value() {
     return schedule_value(unsafe().error_value());
 }
 
-const GlobalVariable* Builder::Unsafe::global_variable(const TypeVar* value_type, bool is_mut, std::optional<ValueExpr>&& init, const ast::StaticDecl* decl) {
-    return arena.insert<GlobalVariable>(builder, value_type, is_mut, std::move(init), decl);
+const GlobalVariable* Builder::Unsafe::global_variable(NominalLoc loc, const TypeVar* value_type, bool is_mut, std::optional<ValueExpr>&& init, const ast::StaticDecl* decl) {
+    return arena.insert<GlobalVariable>(builder, loc, value_type, is_mut, std::move(init), decl);
 }
 
 const TypedLiteral* Builder::Unsafe::typed_literal(Literal literal, const TypeVar* type) {
@@ -362,40 +362,40 @@ const ValueVar* Builder::undef(const TypeVar* type) {
     return schedule_value(unsafe().undef(type));
 }
 
-const Function* Builder::Unsafe::function(const ValueVar* param, Scope& scope, const TypeVar* codom, const ast::FnDecl* decl) {
-    return builder.arena.insert<Function>(builder, scope, param, codom, decl);
+const Function* Builder::Unsafe::function(NominalLoc loc, const ValueVar* param, Scope& scope, const TypeVar* codom, const ast::FnDecl* decl) {
+    return builder.arena.insert<Function>(builder, loc, scope, param, codom, decl);
 }
 
-const Value* Builder::Unsafe::builtin(Builtin::Tag tag, const ArrayRef<const Var*>& args) {
-    return builder.arena.insert<Builtin>(builder, tag, args);
+const Value* Builder::Unsafe::builtin(NominalLoc loc, Builtin::Tag tag, const ArrayRef<const Var*>& args) {
+    return builder.arena.insert<Builtin>(builder, loc, tag, args);
 }
 
-const Value* Builder::Unsafe::memop(MemOp::Tag tag, const ValueVar* ptr, const ArrayRef<const ValueVar*>& ops) {
-    return builder.arena.insert<MemOp>(builder, tag, ptr, ops);
+const Value* Builder::Unsafe::memop(NominalLoc loc, MemOp::Tag tag, const ValueVar* ptr, const ArrayRef<const ValueVar*>& ops) {
+    return builder.arena.insert<MemOp>(builder, loc, tag, ptr, ops);
 }
 
-const ValueVar* ExprBuilder::memop(MemOp::Tag tag, const ValueVar* ptr, const ArrayRef<const ValueVar*>& ops) {
-    return bind_value(unsafe().memop(tag, ptr, ops));
+const ValueVar* ExprBuilder::memop(NominalLoc loc, MemOp::Tag tag, const ValueVar* ptr, const ArrayRef<const ValueVar*>& ops) {
+    return bind_value(unsafe().memop(loc, tag, ptr, ops));
 }
 
-const ValueVar* ExprBuilder::builtin(Builtin::Tag tag, const ArrayRef<const Var*>& args) {
-    return bind_value(unsafe().builtin(tag, args));
+const ValueVar* ExprBuilder::builtin(NominalLoc loc, Builtin::Tag tag, const ArrayRef<const Var*>& args) {
+    return bind_value(unsafe().builtin(loc, tag, args));
 }
 
-const Value* Builder::Unsafe::mathop(thorin::MathOpTag tag, const ArrayRef<const ValueVar*>& args) {
-    return builder.arena.insert<MathOp>(builder, tag, args);
+const Value* Builder::Unsafe::mathop(NominalLoc loc, thorin::MathOpTag tag, const ArrayRef<const ValueVar*>& args) {
+    return builder.arena.insert<MathOp>(builder, loc, tag, args);
 }
 
-const ValueVar* ExprBuilder::mathop(thorin::MathOpTag tag, const ArrayRef<const ValueVar*>& args) {
-    return bind_value(unsafe().mathop(tag, args));
+const ValueVar* ExprBuilder::mathop(NominalLoc loc, thorin::MathOpTag tag, const ArrayRef<const ValueVar*>& args) {
+    return bind_value(unsafe().mathop(loc, tag, args));
 }
 
-const Asm* Builder::Unsafe::ass(std::string src, const ArrayRef<Asm::Constr>& ins, const ArrayRef<Asm::Constr>& outs, const ArrayRef<std::string>& clobs, const ArrayRef<std::string>& opts) {
-    return arena.insert<Asm>(builder, src, ins, outs, clobs, opts);
+const Asm* Builder::Unsafe::ass(NominalLoc loc, std::string src, const ArrayRef<Asm::Constr>& ins, const ArrayRef<Asm::Constr>& outs, const ArrayRef<std::string>& clobs, const ArrayRef<std::string>& opts) {
+    return arena.insert<Asm>(builder, loc, src, ins, outs, clobs, opts);
 }
 
-const ValueVar* ExprBuilder::ass(std::string src, const ArrayRef<Asm::Constr>& ins, const ArrayRef<Asm::Constr>& outs, const ArrayRef<std::string>& clobs, const ArrayRef<std::string>& opts) {
-    return bind_value(unsafe().ass(src, ins, outs, clobs, opts));
+const ValueVar* ExprBuilder::ass(NominalLoc loc, std::string src, const ArrayRef<Asm::Constr>& ins, const ArrayRef<Asm::Constr>& outs, const ArrayRef<std::string>& clobs, const ArrayRef<std::string>& opts) {
+    return bind_value(unsafe().ass(loc, src, ins, outs, clobs, opts));
 }
 
 const Unit* Builder::Unsafe::unit() {
@@ -410,52 +410,52 @@ const ValueVar* Builder::value_var(std::optional<ast::Identifier> id, const Type
     return arena.insert<ValueVar>(arena, id, type);
 }
 
-const LocalVariable* Builder::Unsafe::local_variable(const TypeVar* value_type) {
-    return builder.arena.insert<LocalVariable>(builder, value_type);
+const LocalVariable* Builder::Unsafe::local_variable(NominalLoc loc, const TypeVar* value_type) {
+    return builder.arena.insert<LocalVariable>(builder, loc, value_type);
 }
 
-const ValueVar* ExprBuilder::local_variable(const TypeVar* value_type) {
-    return bind_value(unsafe().local_variable(value_type));
+const ValueVar* ExprBuilder::local_variable(NominalLoc loc, const TypeVar* value_type) {
+    return bind_value(unsafe().local_variable(loc, value_type));
 }
 
-const Value* Builder::Unsafe::implicit_cast(const ValueVar* src, const TypeVar* dst) {
-    return builder.arena.insert<ImplicitCast>(builder, src, dst);
+const Value* Builder::Unsafe::implicit_cast(NominalLoc loc, const ValueVar* src, const TypeVar* dst) {
+    return builder.arena.insert<ImplicitCast>(builder, loc, src, dst);
 }
 
-const ValueVar* ExprBuilder::implicit_cast(const ValueVar* src, const TypeVar* dst) {
-    return bind_value(unsafe().implicit_cast(src, dst));
+const ValueVar* ExprBuilder::implicit_cast(NominalLoc loc, const ValueVar* src, const TypeVar* dst) {
+    return bind_value(unsafe().implicit_cast(loc, src, dst));
 }
 
-const Value* Builder::Unsafe::cast(const ValueVar* src, const TypeVar* dst) {
-    return builder.arena.insert<tir::Cast>(builder.arena, src, dst);
+const Value* Builder::Unsafe::cast(NominalLoc loc, const ValueVar* src, const TypeVar* dst) {
+    return builder.arena.insert<tir::Cast>(builder.arena, loc, src, dst);
 }
 
-const ValueVar* ExprBuilder::cast(const ValueVar* src, const TypeVar* dst) {
-    return bind_value(unsafe().cast(src, dst));
+const ValueVar* ExprBuilder::cast(NominalLoc loc, const ValueVar* src, const TypeVar* dst) {
+    return bind_value(unsafe().cast(loc, src, dst));
 }
 
-const Value* Builder::Unsafe::call(const ValueVar* callee, const ValueVar* arg) {
-    return builder.arena.insert<Call>(builder, callee, arg);
+const Value* Builder::Unsafe::call(NominalLoc loc, const ValueVar* callee, const ValueVar* arg) {
+    return builder.arena.insert<Call>(builder, loc, callee, arg);
 }
 
-const ValueVar* ExprBuilder::call(const ValueVar* callee, const ValueVar* arg) {
-    return bind_value(unsafe().call(callee, arg));
+const ValueVar* ExprBuilder::call(NominalLoc loc, const ValueVar* callee, const ValueVar* arg) {
+    return bind_value(unsafe().call(loc, callee, arg));
 }
 
-const Agg* Builder::Unsafe::agg(const TypeVar* type, const ArrayRef<const ValueVar*>& args) {
-    return builder.arena.insert<Agg>(builder, type, args);
+const Agg* Builder::Unsafe::agg(NominalLoc loc, const TypeVar* type, const ArrayRef<const ValueVar*>& args) {
+    return builder.arena.insert<Agg>(builder, loc, type, args);
 }
 
-const ValueVar* Builder::agg(const TypeVar* type, const ArrayRef<const ValueVar*>& args) {
-    return schedule_value(unsafe().agg(type, args));
+const ValueVar* Builder::agg(NominalLoc loc, const TypeVar* type, const ArrayRef<const ValueVar*>& args) {
+    return schedule_value(unsafe().agg(loc, type, args));
 }
 
-const Repeat* Builder::Unsafe::repeat(const TypeVar* type, const ValueVar* elem) {
-    return builder.arena.insert<Repeat>(builder, type, elem);
+const Repeat* Builder::Unsafe::repeat(NominalLoc loc, const TypeVar* type, const ValueVar* elem) {
+    return builder.arena.insert<Repeat>(builder, loc, type, elem);
 }
 
-const ValueVar* Builder::repeat(const TypeVar* type, const ValueVar* elem) {
-    return schedule_value(unsafe().repeat(type, elem));
+const ValueVar* Builder::repeat(NominalLoc loc, const TypeVar* type, const ValueVar* elem) {
+    return schedule_value(unsafe().repeat(loc, type, elem));
 }
 
 inline static const TypeVar* tuple_type_from_elems(Builder& builder, const ArrayRef<const ValueVar*>& args) {
@@ -466,84 +466,84 @@ inline static const TypeVar* tuple_type_from_elems(Builder& builder, const Array
     return builder.enclosing_let_rec().tuple_type(types);
 }
 
-const Agg* Builder::Unsafe::tuple(const ArrayRef<const ValueVar*>& args) {
-    return agg(tuple_type_from_elems(builder, args), args);
+const Agg* Builder::Unsafe::tuple(NominalLoc loc, const ArrayRef<const ValueVar*>& args) {
+    return agg(loc, tuple_type_from_elems(builder, args), args);
 }
 
-const ValueVar* Builder::tuple(const ArrayRef<const ValueVar*>& args) {
-    return schedule_value(unsafe().tuple(args));
+const ValueVar* Builder::tuple(NominalLoc loc, const ArrayRef<const ValueVar*>& args) {
+    return schedule_value(unsafe().tuple(loc, args));
 }
 
-const Value* Builder::Unsafe::extract(const ValueVar* src, const ValueVar* idx) {
-    return builder.arena.insert<Extract>(builder, src, idx);
+const Value* Builder::Unsafe::extract(NominalLoc loc, const ValueVar* src, const ValueVar* idx) {
+    return builder.arena.insert<Extract>(builder, loc, src, idx);
 }
 
-const ValueVar* ExprBuilder::extract(const ValueVar* src, const ValueVar* idx) {
-    return bind_value(unsafe().extract(src, idx));
+const ValueVar* ExprBuilder::extract(NominalLoc loc, const ValueVar* src, const ValueVar* idx) {
+    return bind_value(unsafe().extract(loc, src, idx));
 }
 
-const Value* Builder::Unsafe::proj(const ValueVar* src, const ValueVar* idx) {
-    return builder.arena.insert<Proj>(builder, src, idx);
+const Value* Builder::Unsafe::proj(NominalLoc loc, const ValueVar* src, const ValueVar* idx) {
+    return builder.arena.insert<Proj>(builder, loc, src, idx);
 }
 
-const ValueVar* ExprBuilder::proj(const ValueVar* src, const ValueVar* idx) {
-    return bind_value(unsafe().proj(src, idx));
+const ValueVar* ExprBuilder::proj(NominalLoc loc, const ValueVar* src, const ValueVar* idx) {
+    return bind_value(unsafe().proj(loc, src, idx));
 }
 
-const Value* Builder::Unsafe::insert(const ValueVar* src, const ValueVar* idx, const ValueVar* elem) {
-    return builder.arena.insert<Insert>(builder, src, idx, elem);
+const Value* Builder::Unsafe::insert(NominalLoc loc, const ValueVar* src, const ValueVar* idx, const ValueVar* elem) {
+    return builder.arena.insert<Insert>(builder, loc, src, idx, elem);
 }
 
-const ValueVar* ExprBuilder::insert(const ValueVar* src, const ValueVar* idx, const ValueVar* elem) {
-    return bind_value(unsafe().insert(src, idx, elem));
+const ValueVar* ExprBuilder::insert(NominalLoc loc, const ValueVar* src, const ValueVar* idx, const ValueVar* elem) {
+    return bind_value(unsafe().insert(loc, src, idx, elem));
 }
 
-const Variant* Builder::Unsafe::variant(const TypeVar* type, size_t idx, const ValueVar* elem) {
-    return builder.arena.insert<Variant>(builder, type, idx, elem);
+const Variant* Builder::Unsafe::variant(NominalLoc loc, const TypeVar* type, size_t idx, const ValueVar* elem) {
+    return builder.arena.insert<Variant>(builder, loc, type, idx, elem);
 }
 
-const ValueVar* Builder::variant(const TypeVar* type, size_t idx, const ValueVar* elem) {
-    return schedule_value(unsafe().variant(type, idx, elem));
+const ValueVar* Builder::variant(NominalLoc loc, const TypeVar* type, size_t idx, const ValueVar* elem) {
+    return schedule_value(unsafe().variant(loc, type, idx, elem));
 }
 
-const Value* Builder::Unsafe::variant_index(const ValueVar* value) {
-    return builder.arena.insert<VariantIndex>(builder, value);
+const Value* Builder::Unsafe::variant_index(NominalLoc loc, const ValueVar* value) {
+    return builder.arena.insert<VariantIndex>(builder, loc, value);
 }
 
-const ValueVar* ExprBuilder::variant_index(const ValueVar* value) {
-    return bind_value(unsafe().variant_index(value));
+const ValueVar* ExprBuilder::variant_index(NominalLoc loc, const ValueVar* value) {
+    return bind_value(unsafe().variant_index(loc, value));
 }
 
-const Value* Builder::Unsafe::variant_extract(const ValueVar* value, size_t idx) {
-    return builder.arena.insert<VariantExtract>(builder, value, idx);
+const Value* Builder::Unsafe::variant_extract(NominalLoc loc, const ValueVar* value, size_t idx) {
+    return builder.arena.insert<VariantExtract>(builder, loc, value, idx);
 }
 
-const ValueVar* ExprBuilder::variant_extract(const ValueVar* value, size_t idx) {
-    return bind_value(unsafe().variant_extract(value, idx));
+const ValueVar* ExprBuilder::variant_extract(NominalLoc loc, const ValueVar* value, size_t idx) {
+    return bind_value(unsafe().variant_extract(loc, value, idx));
 }
 
-const Value* Builder::Unsafe::unop(ast::UnaryExpr::Tag tag, const ValueVar* arg) {
-    return builder.arena.insert<UnOp>(builder, tag, arg);
+const Value* Builder::Unsafe::unop(NominalLoc loc, ast::UnaryExpr::Tag tag, const ValueVar* arg) {
+    return builder.arena.insert<UnOp>(builder, loc, tag, arg);
 }
 
-const ValueVar* ExprBuilder::unop(ast::UnaryExpr::Tag tag, const ValueVar* arg) {
-    return bind_value(unsafe().unop(tag, arg));
+const ValueVar* ExprBuilder::unop(NominalLoc loc, ast::UnaryExpr::Tag tag, const ValueVar* arg) {
+    return bind_value(unsafe().unop(loc, tag, arg));
 }
 
-const Value* Builder::Unsafe::binop(ast::BinaryExpr::Tag tag, const ValueVar* lhs, const ValueVar* rhs) {
-    return builder.arena.insert<BinOp>(builder, tag, lhs, rhs);
+const Value* Builder::Unsafe::binop(NominalLoc loc, ast::BinaryExpr::Tag tag, const ValueVar* lhs, const ValueVar* rhs) {
+    return builder.arena.insert<BinOp>(builder, loc, tag, lhs, rhs);
 }
 
-const ValueVar* ExprBuilder::binop(ast::BinaryExpr::Tag tag, const ValueVar* lhs, const ValueVar* rhs) {
-    return bind_value(unsafe().binop(tag, lhs, rhs));
+const ValueVar* ExprBuilder::binop(NominalLoc loc, ast::BinaryExpr::Tag tag, const ValueVar* lhs, const ValueVar* rhs) {
+    return bind_value(unsafe().binop(loc, tag, lhs, rhs));
 }
 
-const Block* Builder::Unsafe::block(ValueExpr expr) {
-    return builder.arena.insert<Block>(builder, expr);
+const Block* Builder::Unsafe::block(NominalLoc loc, ValueExpr expr) {
+    return builder.arena.insert<Block>(builder, loc, expr);
 }
 
-const Branch* Builder::Unsafe::branch(const ValueVar* cond, const Function* true_branch, const Function* else_branch) {
-    return builder.arena.insert<Branch>(builder, cond, true_branch, else_branch);
+const Branch* Builder::Unsafe::branch(NominalLoc loc, const ValueVar* cond, const Function* true_branch, const Function* else_branch) {
+    return builder.arena.insert<Branch>(builder, loc, cond, true_branch, else_branch);
 }
 
 const Match::Ptrn* Builder::Unsafe::trivial_match_ptrn(const TypeVar* type) {
@@ -562,36 +562,36 @@ const Match::Ptrn* Builder::Unsafe::literal_match_ptrn(const TypeVar* type, Lite
     return builder.arena.insert<Match::Ptrn>(builder.arena, type, literal, sub_ptrn);
 }
 
-const Match* Builder::Unsafe::match(const Loc& loc, const ValueVar* value, Array<Match::Case>&& cases) {
+const Match* Builder::Unsafe::match(NominalLoc loc, const ValueVar* value, Array<Match::Case>&& cases) {
     return builder.arena.insert<Match>(builder, loc, value, std::move(cases));
 }
 
-const Switch* Builder::Unsafe::switch_(const ValueVar* value, const Function* default_case, Array<Switch::Case>&& cases) {
-    return builder.arena.insert<Switch>(builder, value, default_case, std::move(cases));
+const Switch* Builder::Unsafe::switch_(NominalLoc loc, const ValueVar* value, const Function* default_case, Array<Switch::Case>&& cases) {
+    return builder.arena.insert<Switch>(builder, loc, value, default_case, std::move(cases));
 }
 
-ValueExpr ExprBuilder::finish_match(const Loc& loc, const ValueVar* value, Array<Match::Case>&& cases) {
-    return finish(bind_value(unsafe().match(loc, value, std::move(cases))));
+ValueExpr ExprBuilder::finish_match(NominalLoc tail_loc, const ValueVar* value, Array<Match::Case>&& cases) {
+    return finish(expr_loc, bind_value(unsafe().match(tail_loc, value, std::move(cases))));
 }
 
-ValueExpr ExprBuilder::finish_branch(const ValueVar* cond, const Function* true_branch, const Function* else_branch) {
-    return finish(bind_value(unsafe().branch(cond, true_branch, else_branch)));
+ValueExpr ExprBuilder::finish_branch(NominalLoc tail_loc, const ValueVar* cond, const Function* true_branch, const Function* else_branch) {
+    return finish(expr_loc, bind_value(unsafe().branch(tail_loc, cond, true_branch, else_branch)));
 }
 
-ValueExpr ExprBuilder::finish_tailcall(const ValueVar* callee, const ValueVar* arg) {
-    return finish(bind_value(unsafe().call(callee, arg)));
+ValueExpr ExprBuilder::finish_tailcall(NominalLoc tail_loc, const ValueVar* callee, const ValueVar* arg) {
+    return finish(expr_loc, bind_value(unsafe().call(tail_loc, callee, arg)));
 }
 
-const Control* Builder::Unsafe::control(const Function* fn) {
-    return builder.arena.insert<Control>(builder, fn);
+const Control* Builder::Unsafe::control(NominalLoc loc, const Function* fn) {
+    return builder.arena.insert<Control>(builder, loc, fn);
 }
 
-const ValueVar* ExprBuilder::control(const Function* fn) {
-    return bind_value(unsafe().control(fn));
+const ValueVar* ExprBuilder::control(NominalLoc loc, const Function* fn) {
+    return bind_value(unsafe().control(loc, fn));
 }
 
-const ValueVar* ExprBuilder::block(ValueExpr expr) {
-    return bind_value(unsafe().block(expr));
+const ValueVar* ExprBuilder::block(NominalLoc loc, ValueExpr expr) {
+    return bind_value(unsafe().block(loc, expr));
 }
 
 bool ExprBuilder::may_bind(NodeKind kind) {
@@ -621,8 +621,8 @@ const ValueVar* ExprBuilder::bind_value(const Value* value) {
     return param;
 }
 
-ExprBuilder::ExprBuilder(Builder& parent, std::string name)
-    : Builder(parent.arena, parent.scope.new_child(name), &parent)
+ExprBuilder::ExprBuilder(Builder& parent, NominalLoc expr_loc, std::string name)
+    : Builder(parent.arena, parent.scope.new_child(name), &parent), expr_loc(expr_loc)
 {}
 
 // void ExprBuilder::bind(const ValueVar* param, const Value* value) {
@@ -631,7 +631,7 @@ ExprBuilder::ExprBuilder(Builder& parent, std::string name)
 //     add_instruction(unsafe().bind(param, value));
 // }
 
-ValueExpr ExprBuilder::finish(ValueExpr expr) {
+ValueExpr ExprBuilder::finish(NominalLoc loc, ValueExpr expr) {
     assert(!finished);
     finished = true;
     // std::vector<const ValueDef*> filtered_values;
@@ -646,19 +646,19 @@ ValueExpr ExprBuilder::finish(ValueExpr expr) {
     //     return last;
     if (seq.empty())
         return expr;
-    return arena.insert<Seq>(*this, seq, expr);
+    return arena.insert<Seq>(*this, loc, seq, expr);
 }
 
 /*const Value* ExprBuilder::finish_unit() {
     return finish(enclosing_let_rec().unit());
 }*/
 
-const ModSignature* Builder::Unsafe::module_signature(bool nominal, std::unordered_map<const Key*, const SigVar*>&& elems, std::unordered_set<const SigVar*>&& implements) {
-    return builder.arena.insert<ModSignature>(builder, nominal, std::move(elems), std::move(implements));
+const ModSignature* Builder::Unsafe::module_signature(NominalLoc loc, bool nominal, std::unordered_map<const Key*, const SigVar*>&& elems, std::unordered_set<const SigVar*>&& implements) {
+    return builder.arena.insert<ModSignature>(builder, loc, nominal, std::move(elems), std::move(implements));
 }
 
-const SigVar* Builder::module_signature(bool nominal, std::unordered_map<const Key*, const SigVar*>&& elems, std::unordered_set<const SigVar*>&& implements) {
-    return schedule_sig(unsafe().module_signature(nominal, std::move(elems), std::move(implements)));
+const SigVar* Builder::module_signature(NominalLoc loc, bool nominal, std::unordered_map<const Key*, const SigVar*>&& elems, std::unordered_set<const SigVar*>&& implements) {
+    return schedule_sig(unsafe().module_signature(loc, nominal, std::move(elems), std::move(implements)));
 }
 
 const ValueSignature* Builder::Unsafe::value_signature(const TypeVar* inner) {
@@ -685,20 +685,20 @@ const SigVar* Builder::ctor_signature(const ArrayRef<NodeKind>& dom, std::varian
     return schedule_sig(unsafe().ctor_signature(dom, codom));
 }
 
-const SignatureConstructor* Builder::Unsafe::sig_ctor(Scope& scope, const ArrayRef<const Var*>& params, SigExpr expr) {
-    return builder.arena.insert<SignatureConstructor>(builder, scope, params, expr);
+const SignatureConstructor* Builder::Unsafe::sig_ctor(NominalLoc loc, Scope& scope, const ArrayRef<const Var*>& params, SigExpr expr) {
+    return builder.arena.insert<SignatureConstructor>(builder, loc, scope, params, expr);
 }
 
-const CtorVar* Builder::sig_ctor(Scope& scope, const ArrayRef<const Var*>& params, SigExpr expr) {
-    return schedule_ctor(unsafe().sig_ctor(scope, params, expr));
+const CtorVar* Builder::sig_ctor(NominalLoc loc, Scope& scope, const ArrayRef<const Var*>& params, SigExpr expr) {
+    return schedule_ctor(unsafe().sig_ctor(loc, scope, params, expr));
 }
 
-const IncompleteSignature* Builder::Unsafe::incomplete_sig(const CtorVar* var) {
-    return builder.arena.insert<IncompleteSignature>(builder, var);
+const IncompleteSignature* Builder::Unsafe::incomplete_sig(NominalLoc loc, const CtorVar* var) {
+    return builder.arena.insert<IncompleteSignature>(builder, loc, var);
 }
 
-const SigVar* Builder::incomplete_sig(const CtorVar* var) {
-    return schedule_sig(unsafe().incomplete_sig(var));
+const SigVar* Builder::incomplete_sig(NominalLoc loc, const CtorVar* var) {
+    return schedule_sig(unsafe().incomplete_sig(loc, var));
 }
 
 const SigApp* Builder::Unsafe::sig_app(const CtorVar* applicand, const ArrayRef<const Var*>& args) {

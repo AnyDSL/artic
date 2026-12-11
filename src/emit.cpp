@@ -477,22 +477,24 @@ static inline thorin::Loc location(const Loc& loc) {
     return thorin::Loc(loc.file->c_str(), position(loc.begin), position(loc.end));
 }
 
-thorin::Debug Emitter::debug_info(const ast::NamedDecl& decl) {
-    return thorin::Debug(decl.id.name, location(decl.loc));
-}
-
-thorin::Debug Emitter::debug_info(const ast::Node& node, const std::string_view& name) {
-    if (auto named_decl = node.isa<ast::NamedDecl>(); named_decl && name == "")
-        return debug_info(*named_decl);
-    return thorin::Debug(std::string(name), location(node.loc));
-}
-
 thorin::Debug Emitter::debug_info(const tir::Node* node, const std::string_view&) {
-    if (auto struct_type = artic::isa<const StructType*>(node); struct_type && struct_type->decl)
-        return thorin::Debug(struct_type->decl->id.name, location(struct_type->decl->id.loc), nullptr);
-    if (auto enum_type = artic::isa<const EnumType*>(node); enum_type && enum_type->decl)
-        return thorin::Debug(enum_type->decl->id.name, location(enum_type->decl->id.loc), nullptr);
-    return thorin::Debug();
+    std::string name = "";
+    thorin::Loc loc;
+    if (auto type = artic::isa<const Type*>(node))
+        name = type->stringify(*this);
+    if (auto nominal = artic::isa<const NominalDef*>(node)) {
+        if (nominal->loc)
+            loc = location(*nominal->loc);
+    }
+    if (auto mod_sig = artic::isa<const ModSignature*>(node)) {
+        if (mod_sig->loc)
+            loc = location(*mod_sig->loc);
+    }
+    // if (auto struct_type = artic::isa<const StructType*>(node); struct_type && struct_type->decl)
+    //     return thorin::Debug(struct_type->decl->id.name, location(struct_type->decl->id.loc), nullptr);
+    // if (auto enum_type = artic::isa<const EnumType*>(node); enum_type && enum_type->decl)
+    //     return thorin::Debug(enum_type->decl->id.name, location(enum_type->decl->id.loc), nullptr);
+    return thorin::Debug(name, loc);
 }
 
 template<typename T, typename R>

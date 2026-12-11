@@ -67,7 +67,7 @@ void Ctor::free_variables(FVSet& vars, Seen& seen) const {
     ctor_sig->free_variables(vars, seen);
 }
 
-Constructor::Constructor(LetRecBuilder& builder, Scope& scope, bool transparent, const ArrayRef<const Var*>& params, const Node* body)
+Constructor::Constructor(LetRecBuilder& builder, NominalLoc loc, Scope& scope, bool transparent, const ArrayRef<const Var*>& params, const Node* body)
 : CtorDef([&]() -> const SigVar* {
     Array<NodeKind> dom(params.size());
     for (size_t i = 0; i < params.size(); i++) {
@@ -79,7 +79,7 @@ Constructor::Constructor(LetRecBuilder& builder, Scope& scope, bool transparent,
     }
     assert(body->kind() != NodeKind::Ctor);
     return builder.ctor_signature(dom, body->kind());
-}()), scope(scope), params(params), body_(body), transparent(transparent) {
+}()), NominalDef(loc), scope(scope), params(params), body_(body), transparent(transparent) {
     for (size_t i = 0; i < params.size(); i++) {
         assert(scope.is_in_scope(params[i]));
     }
@@ -110,8 +110,8 @@ void Constructor::free_variables(FVSet& vars, Seen& seen) const {
     }
 }
 
-ConstructorConstructor::ConstructorConstructor(Builder& builder, Scope& scope, bool transparent, const ArrayRef<const Var*>& params, CtorExpr expr)
-    : Constructor(builder.enclosing_let_rec(), scope, transparent, params, as_ctor(expr)), Node(builder.arena) {}
+ConstructorConstructor::ConstructorConstructor(Builder& builder, NominalLoc loc, Scope& scope, bool transparent, const ArrayRef<const Var*>& params, CtorExpr expr)
+    : Constructor(builder.enclosing_let_rec(), loc, scope, transparent, params, as_ctor(expr)), Node(builder.arena) {}
 
 LetRecCtor::LetRecCtor(Builder& builder, Scope& scope, const ArrayRef<std::tuple<const Var*, const Node*>>& contents, CtorExpr expr)
     : Node(builder.arena), Ctor(as_ctor(expr)->ctor_sig), LetRec(builder, scope, contents, as_ctor(expr)) {}

@@ -78,28 +78,28 @@ bool TypeVar::can_bind(UnifyState&, const Node* other) const {
     return false;
 }
 
-StructType::StructType(Arena& arena, const ast::RecordDecl* decl)
-    : ComplexType(), Node(arena), decl(decl)
+StructType::StructType(Arena& arena, NominalLoc loc, const ast::RecordDecl* decl)
+    : ComplexType(loc), Node(arena), decl(decl)
 {}
 
 void StructType::validate() const {}
 
-EnumType::EnumType(Arena& arena, const ast::EnumDecl* decl)
-    : ComplexType(), Node(arena), decl(decl)
+EnumType::EnumType(Arena& arena, NominalLoc loc, const ast::EnumDecl* decl)
+    : ComplexType(loc), Node(arena), decl(decl)
 {}
 
 void EnumType::validate() const {}
 
-ExtType::ExtType(Builder& builder, const ast::ExtTypeDecl* decl)
-        : UserType(), Node(builder.arena), decl(decl)
+ExtType::ExtType(Builder& builder, NominalLoc loc, const ast::ExtTypeDecl* decl)
+        : UserType(loc), Node(builder.arena), decl(decl)
 {}
 
 TypeApp::TypeApp(Builder& builder, const CtorVar* applicand, const ArrayRef<const Var*>& args)
     : TypeDef(), Node(builder.arena), App(builder, applicand, args)
 {}
 
-TypeCtor::TypeCtor(Builder& builder, Scope& scope, bool transparent, const ArrayRef<const Var*>& params, TypeExpr body)
-    : Node(builder.arena), Constructor(builder.enclosing_let_rec(), scope, transparent, params, as_type(body)) {
+TypeCtor::TypeCtor(Builder& builder, NominalLoc loc, Scope& scope, bool transparent, const ArrayRef<const Var*>& params, TypeExpr body)
+    : Node(builder.arena), Constructor(builder.enclosing_let_rec(), loc, scope, transparent, params, as_type(body)) {
     // assert(signature_->elem_kind == NodeKind::Ctor);
     // assert(signature->dom.size() == params.size());
     for (size_t i = 0; i < params.size(); i++) {

@@ -62,8 +62,8 @@ bool TypeSignature::equals(const Def* other) const {
     return false;
 }
 
-ModSignature::ModSignature(Builder& builder, bool nominal, std::unordered_map<const Key*, const SigVar*>&& elems, std::unordered_set<const SigVar*>&& implements)
-    : Node(builder.arena), SigDef(), PrimDef(), nominal(nominal), elems(std::move(elems)), implements(std::move(implements))
+ModSignature::ModSignature(Builder& builder, NominalLoc loc, bool nominal, std::unordered_map<const Key*, const SigVar*>&& elems, std::unordered_set<const SigVar*>&& implements)
+    : Node(builder.arena), SigDef(), PrimDef(), loc(loc), nominal(nominal), elems(std::move(elems)), implements(std::move(implements))
 {}
 
 size_t ModSignature::hash() const {
@@ -146,7 +146,7 @@ bool SigVar::can_bind(UnifyState& us, const Node* other) const {
     return false;
 }
 
-IncompleteSignature::IncompleteSignature(Builder& builder, const CtorVar* var) : SigDef(), Node(builder.arena), ctor(var) {}
+IncompleteSignature::IncompleteSignature(Builder& builder, NominalLoc loc, const CtorVar* var) : SigDef(), Node(builder.arena), NominalDef(loc), ctor(var) {}
 
 void IncompleteSignature::free_variables(FVSet& vars, Seen& seen) const {
     ctor->free_variables(vars, seen);
@@ -167,7 +167,7 @@ void LetRecSig::free_variables(FVSet& vars, Seen& seen) const {
     LetRec::free_variables(vars, seen);
 }
 
-SignatureConstructor::SignatureConstructor(Builder& builder, Scope& scope, const ArrayRef<const Var*>& params, SigExpr expr) : Constructor(builder.enclosing_let_rec(), scope, true, params, as_sig(expr)), Node(builder.arena) {}
+SignatureConstructor::SignatureConstructor(Builder& builder, NominalLoc loc, Scope& scope, const ArrayRef<const Var*>& params, SigExpr expr) : Constructor(builder.enclosing_let_rec(), loc, scope, true, params, as_sig(expr)), Node(builder.arena) {}
 
 void SignatureConstructor::free_variables(FVSet& vars, Seen& seen) const {
     Constructor::free_variables(vars, seen);

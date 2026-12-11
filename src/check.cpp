@@ -124,26 +124,26 @@ void TypeChecker::bind_ptrn_params(Builder& b, ExprBuilder& eb, ast::Ptrn& ptrn,
     if (auto tuple_ptrn = ptrn.isa<ast::TuplePtrn>()) {
         for (int i = 0; i < tuple_ptrn->args.size(); ++i) {
             auto idx = b.typed_literal(Literal(uint64_t(i)), b.prim_type(ast::PrimType::U64));
-            bind_ptrn_params(b, eb, *tuple_ptrn->args[i], eb.extract(value, idx), alloc_mut);
+            bind_ptrn_params(b, eb, *tuple_ptrn->args[i], eb.extract(ptrn.loc, value, idx), alloc_mut);
         }
     } else if (auto array_ptrn = ptrn.isa<ast::ArrayPtrn>()) {
         for (size_t i = 0; i < array_ptrn->elems.size(); ++i) {
             auto idx = b.typed_literal(Literal(uint64_t(i)), b.prim_type(ast::PrimType::U64));
-            bind_ptrn_params(b, eb, *array_ptrn->elems[i], eb.extract(value, idx), alloc_mut);
+            bind_ptrn_params(b, eb, *array_ptrn->elems[i], eb.extract(ptrn.loc, value, idx), alloc_mut);
         }
     } else if (auto record_ptrn = ptrn.isa<ast::RecordPtrn>()) {
         if (record_ptrn->variant_index) {
-            value = eb.variant_extract(value, *record_ptrn->variant_index);
+            value = eb.variant_extract(ptrn.loc, value, *record_ptrn->variant_index);
         }
         for (size_t i = 0; i < record_ptrn->fields.size(); ++i) {
             if (record_ptrn->fields[i]->is_etc())
                 continue;
             auto idx = b.typed_literal(Literal(uint64_t(record_ptrn->fields[i]->index)), b.prim_type(ast::PrimType::U64));
-            bind_ptrn_params(b, eb, *record_ptrn->fields[i], eb.extract(value, idx), alloc_mut);
+            bind_ptrn_params(b, eb, *record_ptrn->fields[i], eb.extract(ptrn.loc, value, idx), alloc_mut);
         }
     } else if (auto ctor_ptrn = ptrn.isa<ast::CtorPtrn>()) {
         if (ctor_ptrn->variant_index) {
-            value = eb.variant_extract(value, *ctor_ptrn->variant_index);
+            value = eb.variant_extract(ptrn.loc, value, *ctor_ptrn->variant_index);
         }
         if (ctor_ptrn->arg) bind_ptrn_params(b, eb, *ctor_ptrn->arg, value, alloc_mut);
     } else if (auto field_ptrn = ptrn.isa<ast::FieldPtrn>()) {
@@ -151,8 +151,8 @@ void TypeChecker::bind_ptrn_params(Builder& b, ExprBuilder& eb, ast::Ptrn& ptrn,
     } else if (auto id_ptrn = ptrn.isa<ast::IdPtrn>()) {
         auto orignal_value = value;
         if (id_ptrn->decl->is_mut && alloc_mut) {
-            auto alloc = eb.local_variable(value->type());
-            eb.binop(ast::BinaryExpr::Tag::Eq, alloc, value);
+            auto alloc = eb.local_variable(ptrn.loc, value->type());
+            eb.binop(ptrn.loc, ast::BinaryExpr::Tag::Eq, alloc, value);
             value = alloc;
         }
         // bodies and filters need the param deconstructed twice, in different places
@@ -181,21 +181,21 @@ ValueExpr TypeChecker::build_fn_body(Builder& fn_builder, const ValueVar* param,
     };
 
     if (codom) {
-        return yield_expr_scope(fn_builder, [&](auto& eb) -> ValueExpr {
+        return yield_expr_scope(fn_builder, fn.loc, [&](auto& eb) -> ValueExpr {
             bind_ptrn_params(fn_builder, eb, *fn.param, param);
             auto yield_fn_type = fn_builder.fn_type(codom, fn_builder.no_ret_type());
             auto yield_param = fn_builder.value_var(ast::Identifier { fn.loc, "ret" }, yield_fn_type);
             fn.return_ = yield_param;
-            auto control_fn = build_fn(eb, yield_param, [&](auto& ctrl_builder) -> ValueExpr {
-                return yield_expr_scope(ctrl_builder, [&](auto& eb2) -> ValueExpr {
+            auto control_fn = build_fn(eb, fn.body->loc, yield_param, [&](auto& ctrl_builder) -> ValueExpr {
+                return yield_expr_scope(ctrl_builder, fn.body->loc, [&](auto& eb2) -> ValueExpr {
                     auto ret_value = build_body(eb2);
-                    return eb2.call(yield_param, ret_value);
+                    return eb2.call(fn.body->loc, yield_param, ret_value);
                 });
             });
-            return eb.control(control_fn);
+            return eb.control(fn.body->loc, control_fn);
         });
     } else
-        return yield_expr_scope(fn_builder, [&](auto& eb) -> ValueExpr {
+        return yield_expr_scope(fn_builder, fn.loc, [&](auto& eb) -> ValueExpr {
             bind_ptrn_params(fn_builder, eb, *fn.param, param);
             return build_body(eb);
         });
@@ -208,16 +208,16 @@ const ValueVar* TypeChecker::build_if(ExprBuilder& expr_builder, const ast::IfEx
     b.reserve_bind(yield_fn_type);
 
     auto yield_param = b.value_var(ast::Identifier { expr.loc, "if_yield" }, yield_fn_type);
-    auto control_fn = build_fn(expr_builder, yield_param, [&](auto& ctrl_fn_builder) -> ValueExpr {
+    auto control_fn = build_fn(expr_builder, expr.loc, yield_param, [&](auto& ctrl_fn_builder) -> ValueExpr {
         AbstractBuilder true_fn_builder(ctrl_fn_builder, "if_true_abs");
         auto true_param = ctrl_fn_builder.value_var(std::nullopt, b.unit_type());
         true_fn_builder.register_var(true_param);
-        ExprBuilder true_builder = ExprBuilder(true_fn_builder, "if_true_expr");
+        ExprBuilder true_builder = ExprBuilder(true_fn_builder, expr.if_true->loc, "if_true_expr");
 
         AbstractBuilder else_fn_builder(ctrl_fn_builder, "if_else_abs");
         auto else_param = ctrl_fn_builder.value_var(std::nullopt, b.unit_type());
         else_fn_builder.register_var(else_param);
-        ExprBuilder else_builder = ExprBuilder(else_fn_builder, "if_else_expr");
+        ExprBuilder else_builder = ExprBuilder(else_fn_builder, expr.if_false ? expr.if_false->loc : expr.loc,"if_else_expr");
 
         SetTypeFn set_type = [&](const TypeVar* yield_type) -> void {
             b.bind(yield_fn_type, b.fn_type(yield_type, b.no_ret_type()));
@@ -225,17 +225,17 @@ const ValueVar* TypeChecker::build_if(ExprBuilder& expr_builder, const ast::IfEx
 
         f(set_type, true_builder, else_builder);
 
-        return with_expr_scope(ctrl_fn_builder, [&](ExprBuilder& ctrl_expr_builder) -> ValueExpr {
-            ValueExpr true_body = true_builder.finish(true_builder.call(yield_param, expr.if_true->value));
-            const Function* true_fn = b.unsafe().function(true_param, true_fn_builder.scope, as_value(true_body)->type(), nullptr);
+        return with_expr_scope(ctrl_fn_builder, expr.loc, [&](ExprBuilder& ctrl_expr_builder) -> ValueExpr {
+            ValueExpr true_body = true_builder.finish(expr.if_true->loc, true_builder.call(expr.if_true->loc, yield_param, expr.if_true->value));
+            const Function* true_fn = b.unsafe().function(expr.if_true->loc, true_param, true_fn_builder.scope, as_value(true_body)->type(), nullptr);
             true_fn->set_body(true_fn_builder, true_body);
 
             ValueExpr else_body;
             if (expr.if_false)
-                else_body = else_builder.finish(else_builder.call(yield_param, expr.if_false->value));
+                else_body = else_builder.finish(expr.if_false->loc, else_builder.call(expr.if_false->loc, yield_param, expr.if_false->value));
             else
-                else_body = else_builder.finish(else_builder.call(yield_param, b.unit()));
-            const Function* else_fn = b.unsafe().function(else_param, else_fn_builder.scope, as_value(else_body)->type(), nullptr);
+                else_body = else_builder.finish(expr.loc, else_builder.call(expr.loc, yield_param, b.unit()));
+            const Function* else_fn = b.unsafe().function(else_builder.expr_loc, else_param, else_fn_builder.scope, as_value(else_body)->type(), nullptr);
             else_fn->set_body(else_fn_builder, else_body);
 
             if (expr.ptrn) {
@@ -251,16 +251,16 @@ const ValueVar* TypeChecker::build_if(ExprBuilder& expr_builder, const ast::IfEx
                 return ctrl_expr_builder.finish_match(expr.loc, expr.expr->value, std::move(cases));
             }
 
-            return ctrl_expr_builder.finish_branch(expr.cond->value, true_fn, else_fn);
+            return ctrl_expr_builder.finish_branch(expr.loc, expr.cond->value, true_fn, else_fn);
         });
     });
-    return expr_builder.control(control_fn);
+    return expr_builder.control(expr.loc, control_fn);
 }
 
 const ValueVar* TypeChecker::build_loop(ExprBuilder& expr_builder, ast::LoopExpr& loop, const std::string& loop_name, const LoopBuilderFn& loop_builder) {
     auto& b = expr_builder.enclosing_let_rec();
 
-    auto outer_control_fn = build_fn(expr_builder, [&](auto& outer_ctrl_builder, auto& send_param) -> ValueExpr {
+    auto outer_control_fn = build_fn(expr_builder, loop.loc, [&](auto& outer_ctrl_builder, auto& send_param) -> ValueExpr {
         auto body_type_var = b.type_var(ast::Identifier { loop.loc, loop_name + "_body_t" });
         b.reserve_bind(body_type_var);
 
@@ -274,8 +274,8 @@ const ValueVar* TypeChecker::build_loop(ExprBuilder& expr_builder, ast::LoopExpr
             // auto head_fn_type = b.fn_type(loop_param_t, builder().no_ret_type());
             // auto head_fn_var = b.value_var(ast::Identifier { loop.loc, loop_name + "_head" }, head_fn_type);
             auto loop_param = inner_builder.value_var(ast::Identifier { loop.loc, loop_name + "_iter_param" }, loop_param_t);
-            return build_fn(inner_builder, loop_param, [&](auto& inner_loop_fn_builder) -> ValueExpr {
-                auto inner_control_fn = build_fn(inner_loop_fn_builder, [&](auto& inner_ctrl_builder, auto& send_param) -> ValueExpr {
+            return build_fn(inner_builder, loop.loc, loop_param, [&](auto& inner_loop_fn_builder) -> ValueExpr {
+                auto inner_control_fn = build_fn(inner_loop_fn_builder, loop.loc, [&](auto& inner_ctrl_builder, auto& send_param) -> ValueExpr {
                     auto body_codom_type_var = b.type_var(ast::Identifier { loop.loc, loop_name + "_body_codom_t" });
                     b.reserve_bind(body_codom_type_var);
                     auto inner_yield_type = b.fn_type(body_codom_type_var,  b.no_ret_type());
@@ -295,8 +295,8 @@ const ValueVar* TypeChecker::build_loop(ExprBuilder& expr_builder, ast::LoopExpr
                     //return expr_builder().call(inner_yield_param, inner_body);
                 });
 
-                return yield_expr_scope(inner_loop_fn_builder, [&](ExprBuilder& expr_builder) -> ValueExpr {
-                    auto inner_control = expr_builder.control(inner_control_fn);
+                return yield_expr_scope(inner_loop_fn_builder, loop.loc, [&](ExprBuilder& expr_builder) -> ValueExpr {
+                    auto inner_control = expr_builder.control(loop.loc, inner_control_fn);
                     return inner_control;
                     //return builder().unsafe().call(head_fn_var, builder().unit());
                 });
@@ -318,7 +318,7 @@ const ValueVar* TypeChecker::build_loop(ExprBuilder& expr_builder, ast::LoopExpr
         return outer_body;
     });
 
-    return expr_builder.control(outer_control_fn);
+    return expr_builder.control(loop.loc, outer_control_fn);
 }
 
 void TypeChecker::infer_fn_attrs(const ast::FnDecl* fn_decl, const Function* fn, Builder& fn_builder) {
@@ -400,24 +400,24 @@ void TypeChecker::infer_fn_attrs(const ast::FnDecl* fn_decl, const Function* fn,
                         auto found_mathop = math_ops.find(builtin_name);
                         if (found_mathop != math_ops.end()) {
                             auto [count, op] = found_mathop->second;
-                            fn->set_body(fn_builder, yield_expr_scope(fn_builder, [&](ExprBuilder& expr_builder) {
+                            fn->set_body(fn_builder, yield_expr_scope(fn_builder, fn->loc, [&](ExprBuilder& expr_builder) {
                                 Array<const ValueVar*> args(count);
                                 if (count == 1)
                                     args[0] = fn->param;
                                 else {
                                     for (size_t i = 0; i < count; i++) {
                                         auto idx = expr_builder.typed_literal(artic::Literal(uint64_t(i)), expr_builder.prim_type(ast::PrimType::Tag::I32));
-                                        args[i] = expr_builder.extract(fn->param, idx);
+                                        args[i] = expr_builder.extract(fn->loc, fn->param, idx);
                                     }
                                 }
-                                return expr_builder.mathop(op, args);
+                                return expr_builder.mathop(fn->loc, op, args);
                             }));
                             return;
                         }
                         for (int t = 0; t <= int(Builtin::Tag::Max); t++) {
                             auto tag = Builtin::Tag(t);
                             if (Builtin::tag_name(tag) == builtin_name) {
-                                fn->set_body(fn_builder, yield_expr_scope(fn_builder, [&](ExprBuilder& expr_builder) {
+                                fn->set_body(fn_builder, yield_expr_scope(fn_builder, fn->loc, [&](ExprBuilder& expr_builder) {
                                     Array<const Var*> args = { fn->param };
                                     if (tag == Builtin::Tag::SizeOf || tag == Builtin::Tag::AlignOf)
                                         args = { fn_decl->poly_params->params[0]->var };
@@ -425,9 +425,9 @@ void TypeChecker::infer_fn_attrs(const ast::FnDecl* fn_decl, const Function* fn,
                                         args = { fn_decl->poly_params->params[0]->var, fn->param };
                                     if (tag == Builtin::Tag::Select || tag == Builtin::Tag::Insert) {
                                         args = {
-                                            expr_builder.extract(fn->param, expr_builder.typed_literal(Literal(uint64_t(0)), expr_builder.prim_type(ast::PrimType::I32)) ),
-                                            expr_builder.extract(fn->param, expr_builder.typed_literal(Literal(uint64_t(1)), expr_builder.prim_type(ast::PrimType::I32)) ),
-                                            expr_builder.extract(fn->param, expr_builder.typed_literal(Literal(uint64_t(2)), expr_builder.prim_type(ast::PrimType::I32)) ),
+                                            expr_builder.extract(fn_decl->loc, fn->param, expr_builder.typed_literal(Literal(uint64_t(0)), expr_builder.prim_type(ast::PrimType::I32)) ),
+                                            expr_builder.extract(fn_decl->loc, fn->param, expr_builder.typed_literal(Literal(uint64_t(1)), expr_builder.prim_type(ast::PrimType::I32)) ),
+                                            expr_builder.extract(fn_decl->loc, fn->param, expr_builder.typed_literal(Literal(uint64_t(2)), expr_builder.prim_type(ast::PrimType::I32)) ),
                                         };
                                     }
                                     if (tag == Builtin::Tag::Compare) {
@@ -435,10 +435,10 @@ void TypeChecker::infer_fn_attrs(const ast::FnDecl* fn_decl, const Function* fn,
                                         assert(tt && tt->args.size() == 2 && tt->args[0] == tt->args[1]);
                                         auto ptr_t = match_type_var<PtrType>(expr_builder.scope, tt->args[0]);
                                         args = { ptr_t->pointee };
-                                        auto f = expr_builder.builtin(tag, args);
-                                        return expr_builder.call(f, fn->param);
+                                        auto f = expr_builder.builtin(fn_decl->loc, tag, args);
+                                        return expr_builder.call(fn_decl->loc, f, fn->param);
                                     }
-                                    return expr_builder.builtin(tag, args);
+                                    return expr_builder.builtin(fn_decl->loc, tag, args);
                                 }));
                                 return;
                             }
@@ -506,7 +506,7 @@ void TypeChecker::infer_global_attrs(const ast::StaticDecl* decl, const GlobalVa
 }
 
 ValueExpr TypeChecker::build_fn_filter(Builder& builder, const ValueVar* param, ast::FnExpr& fn) {
-    return yield_expr_scope(builder, [&](auto& expr_builder) {
+    return yield_expr_scope(builder, fn.filter->loc, [&](auto& expr_builder) {
         bind_ptrn_params(builder, expr_builder, *fn.param, param, false);
         return check_filter(expr_builder, *fn.filter);
     });
@@ -514,7 +514,7 @@ ValueExpr TypeChecker::build_fn_filter(Builder& builder, const ValueVar* param, 
 
 const ValueVar* TypeChecker::build_block(ExprBuilder& expr_builder, ast::BlockExpr& expr, const TypeVar* expected, size_t start) {
     auto& b = expr_builder.enclosing_let_rec();
-    return expr_builder.block(yield_expr_scope(expr_builder, [&](auto& expr_b) -> ValueExpr {
+    return expr_builder.block(expr.loc, yield_expr_scope(expr_builder, expr.loc, [&](auto& expr_b) -> ValueExpr {
             for (size_t i = start; i < expr.stmts.size(); i++) {
                 bool last_expected = false;
                 if (i == expr.stmts.size() - 1 && expected && !expr.last_semi)
@@ -524,7 +524,7 @@ const ValueVar* TypeChecker::build_block(ExprBuilder& expr_builder, ast::BlockEx
                     LetRecBuilder let_rec_builder(expr_b, "block_inline_mod");
                     rec_stmt->builder = &let_rec_builder;
                     // switch back to expression mode
-                    ValueExpr tail = yield_expr_scope(let_rec_builder, [&](auto& internal_expr_builder) -> ValueExpr {
+                    ValueExpr tail = yield_expr_scope(let_rec_builder, expr.loc, [&](auto& internal_expr_builder) -> ValueExpr {
                         return build_block(internal_expr_builder, expr, expected, i + 1);
                     });
                     // Wrap the let rec in the expr
@@ -553,17 +553,17 @@ const ValueVar* TypeChecker::build_block(ExprBuilder& expr_builder, ast::BlockEx
     );
 }
 
-ValueExpr TypeChecker::with_expr_scope(Builder& b, const std::function<ValueExpr(ExprBuilder&)>& f) {
-    ExprBuilder builder(b, "expr_scope");
+ValueExpr TypeChecker::with_expr_scope(Builder& b, NominalLoc loc, const std::function<ValueExpr(ExprBuilder&)>& f) {
+    ExprBuilder builder(b, loc, "expr_scope");
     return f(builder);
 }
 
-ValueExpr TypeChecker::yield_expr_scope(Builder& b, const std::function<ValueExpr (ExprBuilder&)>& f) {
-    ExprBuilder builder(b, "expr_scope");
-    return builder.finish(f(builder));
+ValueExpr TypeChecker::yield_expr_scope(Builder& b, NominalLoc loc, const std::function<ValueExpr (ExprBuilder&)>& f) {
+    ExprBuilder builder(b, loc, "expr_scope");
+    return builder.finish(loc, f(builder));
 }
 
-const Function* TypeChecker::build_fn(Builder& b, const std::function<ValueExpr(AbstractBuilder&, const std::function<void(const ValueVar*)>&)>& f) {
+const Function* TypeChecker::build_fn(Builder& b, NominalLoc loc, const std::function<ValueExpr(AbstractBuilder&, const std::function<void(const ValueVar*)>&)>& f) {
     AbstractBuilder fn_builder(b, "fn_abs");
     const ValueVar* received_param = nullptr;
     auto receive_param = [&](const ValueVar* param) {
@@ -573,16 +573,16 @@ const Function* TypeChecker::build_fn(Builder& b, const std::function<ValueExpr(
     };
     auto body = f(fn_builder, receive_param);
     assert(received_param);
-    auto fn = b.unsafe().function(received_param, fn_builder.scope, as_value(body)->type(), nullptr);
+    auto fn = b.unsafe().function(loc, received_param, fn_builder.scope, as_value(body)->type(), nullptr);
     fn->set_body(fn_builder, body);
     return fn;
 }
 
-const Function* TypeChecker::build_fn(Builder& b, const ValueVar* param, const std::function<ValueExpr(AbstractBuilder&)>& f) {
+const Function* TypeChecker::build_fn(Builder& b, NominalLoc loc, const ValueVar* param, const std::function<ValueExpr(AbstractBuilder&)>& f) {
     AbstractBuilder fn_builder(b, "fn_abs");
     fn_builder.register_var(param);
     auto body = f(fn_builder);
-    auto fn = b.unsafe().function(param, fn_builder.scope, as_value(body)->type(), nullptr);
+    auto fn = b.unsafe().function(loc, param, fn_builder.scope, as_value(body)->type(), nullptr);
     fn->set_body(fn_builder, body);
     return fn;
 }
@@ -623,7 +623,7 @@ const SigVar* PolyParamsInfer::build_ctor_signature(int start, NodeKind end) {
     // auto ctor_sig = parent_builder.ctor_signature(ctor_dom, is_sig ? NodeKind::Signature : NodeKind::Module);
 }
 
-const CtorVar* PolyParamsInfer::build_ctor_chain(int idx, const CtorVar* ctor) {
+const CtorVar* PolyParamsInfer::build_ctor_chain(NominalLoc loc, int idx, const CtorVar* ctor) {
     if (idx < 0) {
         assert(idx == -1);
         return ctor;
@@ -631,40 +631,40 @@ const CtorVar* PolyParamsInfer::build_ctor_chain(int idx, const CtorVar* ctor) {
     LetRecBuilder* prev = get_builder(idx - 1);
     Frame& frame = *frames[idx];
     CtorExpr expr = frame.letrec.finish_ctor(ctor);
-    const CtorVar* ctor_ctor = prev->ctor_ctor(frame.abstract.scope, false, frame.params, expr);
-    return build_ctor_chain(idx - 1, ctor_ctor);
+    const CtorVar* ctor_ctor = prev->ctor_ctor(loc, frame.abstract.scope, false, frame.params, expr);
+    return build_ctor_chain(loc, idx - 1, ctor_ctor);
 }
 
-const CtorVar* PolyParamsInfer::build_ctor(const ModVar* mod) {
+const CtorVar* PolyParamsInfer::build_ctor(NominalLoc loc, const ModVar* mod) {
     LetRecBuilder* prev = get_builder(frames.size() - 2);
     Frame& frame = *frames.back();
     ModExpr expr = frames.back()->letrec.finish_module(mod);
-    const CtorVar* mod_ctor = prev->mod_ctor(frame.abstract.scope, frame.params, expr);
-    return build_ctor_chain(frames.size() - 2, mod_ctor);
+    const CtorVar* mod_ctor = prev->mod_ctor(loc, frame.abstract.scope, frame.params, expr);
+    return build_ctor_chain(loc, frames.size() - 2, mod_ctor);
 }
 
-const CtorVar* PolyParamsInfer::build_ctor(const TypeVar* type, bool transparent) {
+const CtorVar* PolyParamsInfer::build_ctor(NominalLoc loc, const TypeVar* type, bool transparent) {
     LetRecBuilder* prev = get_builder(frames.size() - 2);
     Frame& frame = *frames.back();
     TypeExpr expr = frames.back()->letrec.finish_type(type);
-    const CtorVar* mod_ctor = prev->type_ctor(frame.abstract.scope, transparent, frame.params, expr);
-    return build_ctor_chain(frames.size() - 2, mod_ctor);
+    const CtorVar* mod_ctor = prev->type_ctor(loc, frame.abstract.scope, transparent, frame.params, expr);
+    return build_ctor_chain(loc, frames.size() - 2, mod_ctor);
 }
 
-const CtorVar* PolyParamsInfer::build_ctor(const SigVar* sig) {
+const CtorVar* PolyParamsInfer::build_ctor(NominalLoc loc, const SigVar* sig) {
     LetRecBuilder* prev = get_builder(frames.size() - 2);
     Frame& frame = *frames.back();
     SigExpr expr = frames.back()->letrec.finish_signature(sig);
-    const CtorVar* mod_ctor = prev->sig_ctor(frame.abstract.scope, frame.params, expr);
-    return build_ctor_chain(frames.size() - 2, mod_ctor);
+    const CtorVar* mod_ctor = prev->sig_ctor(loc, frame.abstract.scope, frame.params, expr);
+    return build_ctor_chain(loc, frames.size() - 2, mod_ctor);
 }
 
-const CtorVar* PolyParamsInfer::build_ctor(const ValueVar* value) {
+const CtorVar* PolyParamsInfer::build_ctor(NominalLoc loc, const ValueVar* value) {
     LetRecBuilder* prev = get_builder(frames.size() - 2);
     Frame& frame = *frames.back();
     ValueExpr expr = frames.back()->letrec.finish_value(value);
-    const CtorVar* mod_ctor = prev->value_ctor(frame.abstract.scope, frame.params, expr);
-    return build_ctor_chain(frames.size() - 2, mod_ctor);
+    const CtorVar* mod_ctor = prev->value_ctor(loc, frame.abstract.scope, frame.params, expr);
+    return build_ctor_chain(loc, frames.size() - 2, mod_ctor);
 }
 
 // Error messages ------------------------------------------------------------------
@@ -799,7 +799,7 @@ const ValueVar* TypeChecker::deref(ExprBuilder& expr_builder, Ptr<ast::Expr>& ex
     auto val = infer_expr(expr_builder, *expr);
     auto [ref_type, type] = remove_ref(expr_builder.scope, val->type());
     if (ref_type)
-        expr->value = expr_builder.implicit_cast(val, type);
+        expr->value = expr_builder.implicit_cast(expr->loc, val, type);
     return expr->value;
 }
 
@@ -815,7 +815,7 @@ const ValueVar* TypeChecker::coerce(ExprBuilder& expr_builder, ast::Expr* expr, 
     const ValueVar*& tir = expr->value;
     if (tir->type() != expected) {
         if (is_subtype(tir->type(), expected)) {
-            tir = expr_builder.implicit_cast(tir, expected);
+            tir = expr_builder.implicit_cast(expr->loc, tir, expected);
         } else {
             incompatible_types(expr->loc, tir->type(), expected);
             return expr_builder.error_value(expected);
@@ -865,7 +865,7 @@ const TypeVar* TypeChecker::join(Builder& b, Ptr<ast::Expr>& left, Ptr<ast::Expr
     return type_var;
 }
 
-const Var* TypeChecker::maybe_polymorphic(LetRecBuilder& mod_builder, bool transparent, const ast::Identifier& id, std::unique_ptr<PolyParamsInfer>& poly_params, NodeKind kind, const std::function<const Var*(LetRecBuilder&, const Var*&, const std::function<void(const Var*)>&)>& f) {
+const Var* TypeChecker::maybe_polymorphic(LetRecBuilder& mod_builder, NominalLoc loc, bool transparent, const ast::Identifier& id, std::unique_ptr<PolyParamsInfer>& poly_params, NodeKind kind, const std::function<const Var*(LetRecBuilder&, const Var*&, const std::function<void(const Var*)>&)>& f) {
     LetRecBuilder* mb = &mod_builder;
 
     const Var* self = nullptr;
@@ -895,11 +895,11 @@ const Var* TypeChecker::maybe_polymorphic(LetRecBuilder& mod_builder, bool trans
 
         inner_var = f(*mb, self, set_head);
         if (auto type_var = inner_var->isa<TypeVar>()) {
-            mod_builder.bind(self, poly_params->build_ctor(type_var, transparent));
+            mod_builder.bind(self, poly_params->build_ctor(loc, type_var, transparent));
             //mod_builder.bind(self, mod_builder.type_ctor(ctor_builder.scope, transparent, *type_params, mb->finish_type(type_var)));
         } else if (auto value_var = inner_var->isa<ValueVar>()) {
             assert(!transparent);
-            mod_builder.bind(self, poly_params->build_ctor(value_var));
+            mod_builder.bind(self, poly_params->build_ctor(loc, value_var));
             // mod_builder.bind(self, mod_builder.value_ctor(ctor_builder.scope, *type_params, mb->finish_value(value_var)));
         } else if (auto mod_var = inner_var->isa<ModVar>())
             assert(false && "TODO");
@@ -1038,7 +1038,7 @@ const Var* TypeChecker::infer_constant(LetRecBuilder& b, ast::Expr& node) {
     if (node.value)
         return node.value;
 
-    ExprBuilder expr_b(b, "expr_builder");
+    ExprBuilder expr_b(b, node.loc, "expr_builder");
     node.value = node.infer(*this, expr_b)->as<ValueVar>();
 
     return node.value;
@@ -2235,7 +2235,7 @@ const tir::Var* RecordExpr::infer(TypeChecker& checker, ExprBuilder& expr_builde
         for (auto& field : fields) {
             assert(field->value);
             auto idx = b.typed_literal(artic::Literal(uint64_t(field->index)), b.prim_type(ast::PrimType::U64));
-            agg = expr_builder.insert(agg, idx, field->value);
+            agg = expr_builder.insert(loc, agg, idx, field->value);
         }
         return agg;
     } else {
@@ -2246,11 +2246,11 @@ const tir::Var* RecordExpr::infer(TypeChecker& checker, ExprBuilder& expr_builde
         }
         for (size_t i = 0, n = ops.size(); i < n; ++i) {
             if (!ops[i]) // check_fields already validated this is safe.
-                ops[i] = expr_builder.call(struct_type->decl->fields[i]->default_value_fn, expr_builder.unit());
+                ops[i] = expr_builder.call(loc, struct_type->decl->fields[i]->default_value_fn, expr_builder.unit());
         }
-        auto agg = expr_builder.agg(record_type, ops);
+        auto agg = expr_builder.agg(loc, record_type, ops);
         if (variant_index) {
-            agg = expr_builder.variant(type, *variant_index, agg);
+            agg = expr_builder.variant(loc, type, *variant_index, agg);
         }
         return agg;
     }
@@ -2260,7 +2260,7 @@ const tir::Var* TupleExpr::infer(TypeChecker& checker, ExprBuilder& expr_builder
     SmallArray<const artic::ValueVar*> tir_args(args.size());
     for (size_t i = 0, n = args.size(); i < n; ++i)
         tir_args[i] = checker.deref(expr_builder, args[i]);
-    return expr_builder.tuple(tir_args);
+    return expr_builder.tuple(loc, tir_args);
 }
 
 const tir::Var* TupleExpr::check(TypeChecker& checker, ExprBuilder& expr_builder, const artic::TypeVar* expected) {
@@ -2273,7 +2273,7 @@ const tir::Var* TupleExpr::check(TypeChecker& checker, ExprBuilder& expr_builder
         SmallArray<const artic::ValueVar*> tir_args(args.size());
         for (size_t i = 0, n = args.size(); i < n; ++i)
             tir_args[i] = checker.coerce(expr_builder, &*args[i], tuple_type->args[i]);
-        return expr_builder.tuple(tir_args);
+        return expr_builder.tuple(loc, tir_args);
     }
     checker.incompatible_type(loc, "tuple expression", expected);
     return b.error_value(expected);
@@ -2292,7 +2292,7 @@ const tir::Var* ArrayExpr::infer(TypeChecker& checker, ExprBuilder& expr_builder
     Array<const ValueVar*> ops(elems.size());
     for (size_t i = 0, n = elems.size(); i < n; ++i)
         ops[i] = elems[i]->value;
-    return expr_builder.agg(agg_t, ops);
+    return expr_builder.agg(loc, agg_t, ops);
 }
 
 const tir::Var* ArrayExpr::check(TypeChecker& checker, ExprBuilder& expr_builder, const artic::TypeVar* expected) {
@@ -2307,7 +2307,7 @@ const tir::Var* ArrayExpr::check(TypeChecker& checker, ExprBuilder& expr_builder
     Array<const ValueVar*> ops(elems.size());
     for (size_t i = 0, n = elems.size(); i < n; ++i)
         ops[i] = elems[i]->value;
-    return expr_builder.agg(agg_t, ops);
+    return expr_builder.agg(loc, agg_t, ops);
 }
 
 const tir::Var* RepeatArrayExpr::infer(TypeChecker& checker, ExprBuilder& expr_builder) {
@@ -2326,7 +2326,7 @@ const tir::Var* RepeatArrayExpr::infer(TypeChecker& checker, ExprBuilder& expr_b
         size = checker.resolve_integer_constant(expr_builder.scope, path.loc, value, &path, "repeat array expression size");
     }
 
-    return expr_builder.repeat(b.sized_array_type(elem->type(), std::get<size_t>(size), is_simd), elem);
+    return expr_builder.repeat(loc, b.sized_array_type(elem->type(), std::get<size_t>(size), is_simd), elem);
 }
 
 const tir::Var* RepeatArrayExpr::check(TypeChecker& checker, ExprBuilder& expr_builder, const artic::TypeVar* expected) {
@@ -2344,7 +2344,7 @@ const tir::Var* RepeatArrayExpr::check(TypeChecker& checker, ExprBuilder& expr_b
     if (match_type_var<TypeError>(expr_builder.scope, type))
         return b.error_value(expected);
     assert(elem->value);
-    return expr_builder.repeat(type, elem->value);
+    return expr_builder.repeat(loc, type, elem->value);
 }
 
 const tir::Var* FnExpr::infer(TypeChecker& checker, ExprBuilder& expr_builder) {
@@ -2376,7 +2376,7 @@ const tir::Function* FnExpr::infer_function(TypeChecker& checker, Builder& b) {
         checker.cannot_infer(loc, "function");
         return nullptr;
     }
-    auto fn = b.unsafe().function(param, fn_builder.scope, codom, decl);
+    auto fn = b.unsafe().function(loc, param, fn_builder.scope, codom, decl);
     if (body)
         fn->set_body(fn_builder, *body);
     if (filter)
@@ -2418,7 +2418,7 @@ const tir::Function* FnExpr::check_function(TypeChecker& checker, Builder& b, co
     AbstractBuilder fn_builder(b, "fnexpr_abs");
     fn_builder.register_var(param);
 
-    auto fn = b.unsafe().function(param, fn_builder.scope, codom, nullptr);
+    auto fn = b.unsafe().function(loc, param, fn_builder.scope, codom, nullptr);
     if (this->body)
         fn->set_body(fn_builder, checker.build_fn_body(fn_builder, param, *this, codom));
     if (filter)
@@ -2464,7 +2464,7 @@ const tir::Var* CallExpr::check(TypeChecker& checker, ExprBuilder& expr_builder,
 
     auto [ref_type, callee_type] = remove_ref(expr_builder.scope, checker.infer_expr(expr_builder, *callee)->type());
     if (auto fn_type = match_type_var<artic::FnType>(expr_builder.scope, callee_type)) {
-        return expr_builder.call(checker.coerce(expr_builder, &*callee, callee_type), checker.coerce(expr_builder, &*arg, fn_type->dom));
+        return expr_builder.call(loc, checker.coerce(expr_builder, &*callee, callee_type), checker.coerce(expr_builder, &*arg, fn_type->dom));
     } else {
         // Accept pointers to arrays
         auto ptr_type = match_type_var<artic::PtrType>(expr_builder.scope, callee_type);
@@ -2483,8 +2483,8 @@ const tir::Var* CallExpr::check(TypeChecker& checker, ExprBuilder& expr_builder,
                 return expr_builder.error_value();
             }
             return ref_type || ptr_type
-                ? expr_builder.proj(callee->value, idx)
-                : expr_builder.extract(callee->value, idx);
+                ? expr_builder.proj(loc, callee->value, idx)
+                : expr_builder.extract(loc, callee->value, idx);
         } else {
             checker.type_expected(callee->loc, callee_type, "function, array or constructor");
             return expr_builder.error_value();
@@ -2544,8 +2544,8 @@ const tir::Var* ProjExpr::infer(TypeChecker& checker, ExprBuilder& expr_builder)
     auto idx = b.typed_literal(artic::Literal(uint64_t(index)), b.prim_type(ast::PrimType::U64));
 
     return ref_type || ptr_type
-        ? expr_builder.proj(expr->value, idx)
-        : expr_builder.extract(expr->value, idx);
+        ? expr_builder.proj(loc, expr->value, idx)
+        : expr_builder.extract(loc, expr->value, idx);
 }
 
 inline const LiteralExpr* is_untyped_int_or_float_literal(const Expr* expr) {
@@ -2666,13 +2666,13 @@ const tir::Var* MatchExpr::check(TypeChecker& checker, ExprBuilder& expr_builder
         b.bind(yield_fn_type, b.fn_type(type, b.no_ret_type()));
     // auto yield_fn_type = checker.builder().fn_type(yield_type, checker.builder().no_ret_type());
     auto yield_param = b.value_var(Identifier { loc, "match_yield" }, yield_fn_type);
-    auto control_fn = checker.build_fn(expr_builder, yield_param, [&](auto& ctrl_builder) -> ValueExpr {
+    auto control_fn = checker.build_fn(expr_builder, loc, yield_param, [&](auto& ctrl_builder) -> ValueExpr {
         std::vector<Match::Case> cases;
         for (auto& case_ : this->cases) {
             checker.check_ptrn(b, *case_->ptrn, arg->type());
             const Match::Ptrn* match_ptrn = nullptr;
-            auto fn = checker.build_fn(ctrl_builder, ctrl_builder.value_var(std::nullopt, b.unit_type()), [&](auto& case_builder) {
-                ExprBuilder case_expr_builder(case_builder, "case_expr");
+            auto fn = checker.build_fn(ctrl_builder, case_->loc, ctrl_builder.value_var(std::nullopt, b.unit_type()), [&](auto& case_builder) {
+                ExprBuilder case_expr_builder(case_builder, loc, "case_expr");
                 match_ptrn = checker.convert_ptrn(b, *case_->ptrn);
                 checker.bind_ptrn_params(b, expr_builder, *case_->ptrn, arg);
                 auto body = type ? checker.coerce(case_expr_builder, &*case_->expr, type) : checker.deref(case_expr_builder, case_->expr);
@@ -2680,22 +2680,22 @@ const tir::Var* MatchExpr::check(TypeChecker& checker, ExprBuilder& expr_builder
                     type = body->type();
                     b.bind(yield_fn_type, b.fn_type(type, b.no_ret_type()));
                 }
-                return case_expr_builder.finish(case_expr_builder.call(yield_param, body));
+                return case_expr_builder.finish(case_->loc, case_expr_builder.call(case_->loc, yield_param, body));
             });
             cases.emplace_back(&case_->loc, match_ptrn, fn);
         }
 
-        ExprBuilder tmp_builder(ctrl_builder, "match_expr");
+        ExprBuilder tmp_builder(ctrl_builder, loc, "match_expr");
         return tmp_builder.finish_match(loc, arg, std::move(cases));
     });
-    return expr_builder.control(control_fn);
+    return expr_builder.control(loc, control_fn);
 }
 
 const tir::Var* WhileExpr::infer(TypeChecker& checker, ExprBuilder& expr_builder) {
     auto& b = expr_builder.enclosing_let_rec();
     TypeChecker::InnerLoopBuilderFn make_inner = [&](Builder& inner_builder, const TypeChecker::SetTypeFn& set_continue_type, const ValueVar* continue_param, const ValueVar* _) -> ValueExpr {
         set_continue_type(b.unit_type());
-        return checker.yield_expr_scope(inner_builder, [&](ExprBuilder& loop_expr_builder) -> ValueExpr {
+        return checker.yield_expr_scope(inner_builder, loc, [&](ExprBuilder& loop_expr_builder) -> ValueExpr {
             const ValueVar* cond = nullptr;
             const ValueVar* arg = nullptr;
             if (this->cond)
@@ -2707,20 +2707,20 @@ const tir::Var* WhileExpr::infer(TypeChecker& checker, ExprBuilder& expr_builder
                 arg = checker.deref(loop_expr_builder, expr);
             }
 
-            const Function* if_loop = checker.build_fn(loop_expr_builder, b.value_var(Identifier { loc, "_" }, b.unit_type()), [&](auto& if_loop_builder) -> ValueExpr {
-                return checker.with_expr_scope(if_loop_builder, [&](auto& if_loop_expr_builder) -> ValueExpr {
+            const Function* if_loop = checker.build_fn(loop_expr_builder,  loc, b.value_var(Identifier { loc, "_" }, b.unit_type()), [&](auto& if_loop_builder) -> ValueExpr {
+                return checker.with_expr_scope(if_loop_builder, loc, [&](auto& if_loop_expr_builder) -> ValueExpr {
                     if (arg)
                         checker.bind_ptrn_params(b, if_loop_expr_builder, *ptrn, arg);
                     // Using infer mode here would cause the type system to allow code such as: while true { break }
                     checker.coerce(if_loop_expr_builder, &*body, b.unit_type());
                     // After the body, default to calling the head
-                    return if_loop_expr_builder.finish_tailcall(continue_, b.unit());
+                    return if_loop_expr_builder.finish_tailcall(body->loc, continue_, b.unit());
                 });
             });
-            const Function* if_dont_loop = checker.build_fn(loop_expr_builder, b.value_var(Identifier { loc, "_" }, b.unit_type()), [&](auto& if_dont_loop_builder) -> ValueExpr {
+            const Function* if_dont_loop = checker.build_fn(loop_expr_builder, loc, b.value_var(Identifier { loc, "_" }, b.unit_type()), [&](auto& if_dont_loop_builder) -> ValueExpr {
                 // just get outta there
-                ExprBuilder tmp_builder(if_dont_loop_builder, "while_else_expr");
-                return tmp_builder.finish_tailcall(break_, b.unit());
+                ExprBuilder tmp_builder(if_dont_loop_builder, loc, "while_else_expr");
+                return tmp_builder.finish_tailcall(loc, break_, b.unit());
             });
 
             if (ptrn) {
@@ -2733,12 +2733,12 @@ const tir::Var* WhileExpr::infer(TypeChecker& checker, ExprBuilder& expr_builder
                     .ptrn = b.unsafe().trivial_match_ptrn(arg->type()),
                     .branch = if_dont_loop,
                 });
-                ExprBuilder tmp_builder(loop_expr_builder, "tmp_match_while_inner");
+                ExprBuilder tmp_builder(loop_expr_builder, loc, "tmp_match_while_inner");
                 return tmp_builder.finish_match(loc, arg, std::move(cases));
             }
 
-            ExprBuilder tmp_builder(loop_expr_builder, "tmp_branch_while_inner");
-            return tmp_builder.finish_branch(cond, if_loop, if_dont_loop);
+            ExprBuilder tmp_builder(loop_expr_builder, loc, "tmp_branch_while_inner");
+            return tmp_builder.finish_branch(loc, cond, if_loop, if_dont_loop);
         });
     };
     TypeChecker::LoopBuilderFn make_loop = [&](auto& loop_builder, const auto& set_break_type, const auto& inner_maker) -> ValueExpr {
@@ -2750,17 +2750,17 @@ const tir::Var* WhileExpr::infer(TypeChecker& checker, ExprBuilder& expr_builder
         rec_builder.reserve_bind(head_fn_var);
 
         auto wrapped_body = rec_builder.maybe_schedule_value(inner_maker(rec_builder, b.unit_type(), make_inner));
-        auto head_fn = checker.build_fn(rec_builder, b.value_var(ast::Identifier { loc, "_" }, b.unit_type()), [&](auto& head_fn_builder) -> ValueExpr {
-            return checker.with_expr_scope(head_fn_builder, [&](auto& head_fn_expr_builder) -> ValueExpr {
-                head_fn_expr_builder.call(wrapped_body, b.unit());
-                return head_fn_expr_builder.finish_tailcall(head_fn_var, b.unit());
+        auto head_fn = checker.build_fn(rec_builder, loc, b.value_var(ast::Identifier { loc, "_" }, b.unit_type()), [&](auto& head_fn_builder) -> ValueExpr {
+            return checker.with_expr_scope(head_fn_builder, loc, [&](auto& head_fn_expr_builder) -> ValueExpr {
+                head_fn_expr_builder.call(loc, wrapped_body, b.unit());
+                return head_fn_expr_builder.finish_tailcall(loc, head_fn_var, b.unit());
             });
         });
 
         rec_builder.bind(head_fn_var, head_fn);
 
-        ExprBuilder tmp_builder(rec_builder, "tmp_branch_while_outer");
-        return rec_builder.finish_value(tmp_builder.finish_tailcall(head_fn_var, b.unit()));
+        ExprBuilder tmp_builder(rec_builder, loc, "tmp_branch_while_outer");
+        return rec_builder.finish_value(tmp_builder.finish_tailcall(loc, head_fn_var, b.unit()));
     };
     return checker.build_loop(expr_builder, *this, "while", make_loop);
 }
@@ -2782,19 +2782,19 @@ const tir::Var* ForExpr::infer(TypeChecker& checker, ExprBuilder& expr_builder) 
         if (body_type && generator_loop_type) {
             return checker.build_loop(expr_builder, *this, "for", [&](Builder& outer_loop_builder, const TypeChecker::SetTypeFn& set_break_type, const TypeChecker::BuildInnerLoopFn& make_body) -> ValueExpr {
                 set_break_type(generator_loop_type->codom);
-                return checker.with_expr_scope(outer_loop_builder, [&](auto& outer_expr_builder) -> ValueExpr {
+                return checker.with_expr_scope(outer_loop_builder, loc, [&](auto& outer_expr_builder) -> ValueExpr {
                     // body + 'continue' escape hatch
                     auto wrapped_body = outer_expr_builder.bind_value(make_body(outer_expr_builder, body_type->dom, [&](Builder& inner_builder, const auto& set_continue_type, const ValueVar* continue_param, auto loop_param) -> ValueExpr {
                         set_continue_type(body_type->codom);
-                        return checker.yield_expr_scope(inner_builder, [&](auto& inner_expr_builder) -> const ValueVar* {
-                            auto generated = inner_expr_builder.call(checker.coerce(inner_expr_builder, &*this->body, generator_type->dom), loop_param);
-                            return inner_expr_builder.call(continue_param, generated);
+                        return checker.yield_expr_scope(inner_builder, loc, [&](auto& inner_expr_builder) -> const ValueVar* {
+                            auto generated = inner_expr_builder.call(loc, checker.coerce(inner_expr_builder, &*this->body, generator_type->dom), loop_param);
+                            return inner_expr_builder.call(loc, continue_param, generated);
                         });
                     }));
 
-                    auto generator_loop = outer_expr_builder.call(checker.coerce(outer_expr_builder, &*generator, callee_type), wrapped_body);
-                    auto result = outer_expr_builder.call(generator_loop, checker.infer_expr(outer_expr_builder, *generator_args));
-                    return outer_expr_builder.finish_tailcall(break_, result);
+                    auto generator_loop = outer_expr_builder.call(loc, checker.coerce(outer_expr_builder, &*generator, callee_type), wrapped_body);
+                    auto result = outer_expr_builder.call(loc, generator_loop, checker.infer_expr(outer_expr_builder, *generator_args));
+                    return outer_expr_builder.finish_tailcall(loc, break_, result);
                 });
             });
         } else {
@@ -2837,19 +2837,19 @@ const tir::Var* UnaryExpr::infer(TypeChecker& checker, ExprBuilder& expr_builder
         checker.coerce(expr_builder, &*arg, arg_type);
     }
     if (tag == Known)
-        return expr_builder.unop(tag, arg->value);
+        return expr_builder.unop(loc, tag, arg->value);
     if (tag == Forget) {
-        return expr_builder.unop(tag, arg->value);
+        return expr_builder.unop(loc, tag, arg->value);
     }
     if (tag == AddrOf)
-        return expr_builder.unop(tag, arg->value);
+        return expr_builder.unop(loc, tag, arg->value);
     if (tag == AddrOfMut) {
         arg->write_to();
-        return expr_builder.unop(tag, arg->value);
+        return expr_builder.unop(loc, tag, arg->value);
     }
     if (tag == Deref) {
         if (auto ptr_type = match_type_var<artic::PtrType>(*arg_type->binder, arg_type))
-            return expr_builder.unop(tag, arg->value);
+            return expr_builder.unop(loc, tag, arg->value);
         if (checker.should_report_error(arg_type))
             checker.error(loc, "cannot dereference non-pointer type '{}'", *arg_type);
         return b.error_value();
@@ -2875,7 +2875,7 @@ const tir::Var* UnaryExpr::infer(TypeChecker& checker, ExprBuilder& expr_builder
                     checker.note(loc, "the '{}' operator can be overloaded through an implementation of core::ops::" #op_tag ", but none was available here.", tag_to_string(tag)); \
                 } else { \
                     auto fn = expr_builder.mod_value_access(impl, checker.infer_key(#op)); \
-                    return expr_builder.call(fn, arg->value ); \
+                    return expr_builder.call(loc, fn, arg->value ); \
                 } \
             } else { \
                 checker.note(loc, "the '{}' operator can be overloaded through an implementation of core::ops::" #op_tag ", but that signature was missing from sources.", tag_to_string(tag)); \
@@ -2917,7 +2917,7 @@ const tir::Var* UnaryExpr::infer(TypeChecker& checker, ExprBuilder& expr_builder
             assert(false);
             break;
     }
-    return expr_builder.unop(tag, arg->value);
+    return expr_builder.unop(loc, tag, arg->value);
 }
 
 const tir::Var* UnaryExpr::check(TypeChecker& checker, ExprBuilder& expr_builder, const artic::TypeVar* expected) {
@@ -2955,23 +2955,23 @@ const tir::Var* BinaryExpr::infer(TypeChecker& checker, ExprBuilder& expr_builde
     if (is_logic()) {
         auto lhs  = checker.coerce(expr_builder, &*left, b.bool_type());
         auto yield_param = b.value_var(ast::Identifier { loc, tag_to_string(tag) + "_join" }, b.fn_type(b.bool_type(), b.no_ret_type()));
-        auto control_fn = checker.build_fn(expr_builder, yield_param, [&](auto& ctrl_fn_builder) -> ValueExpr {
-            ExprBuilder ctrl_fn_expr_builder(ctrl_fn_builder, tag_to_string(tag) + "_builder");
-            const Function* if_true = checker.build_fn(ctrl_fn_expr_builder, b.value_var(std::nullopt, b.unit_type()), [&](auto& if_true_builder) -> ValueExpr {
-                ExprBuilder if_true_expr_builder(if_true_builder, tag_to_string(tag) + "_if_true_builder");
+        auto control_fn = checker.build_fn(expr_builder, loc, yield_param, [&](auto& ctrl_fn_builder) -> ValueExpr {
+            ExprBuilder ctrl_fn_expr_builder(ctrl_fn_builder, loc, tag_to_string(tag) + "_builder");
+            const Function* if_true = checker.build_fn(ctrl_fn_expr_builder, loc, b.value_var(std::nullopt, b.unit_type()), [&](auto& if_true_builder) -> ValueExpr {
+                ExprBuilder if_true_expr_builder(if_true_builder, loc, tag_to_string(tag) + "_if_true_builder");
                 auto rhs = checker.coerce(if_true_expr_builder, &*right, b.bool_type());
-                return if_true_expr_builder.finish_tailcall(yield_param, rhs);
+                return if_true_expr_builder.finish_tailcall(loc, yield_param, rhs);
             });
-            const Function* if_else = checker.build_fn(ctrl_fn_expr_builder, b.value_var(std::nullopt, b.unit_type()), [&](auto& if_else_builder) -> ValueExpr {
-                ExprBuilder if_else_expr_builder(if_else_builder, tag_to_string(tag) + "_if_else_builder");
-                return if_else_expr_builder.finish_tailcall(yield_param, b.typed_literal(Literal(tag == LogicOr), b.bool_type()));
+            const Function* if_else = checker.build_fn(ctrl_fn_expr_builder, loc, b.value_var(std::nullopt, b.unit_type()), [&](auto& if_else_builder) -> ValueExpr {
+                ExprBuilder if_else_expr_builder(if_else_builder, loc, tag_to_string(tag) + "_if_else_builder");
+                return if_else_expr_builder.finish_tailcall(loc, yield_param, b.typed_literal(Literal(tag == LogicOr), b.bool_type()));
             });
             if (tag == LogicOr)
                 std::swap(if_true, if_else);
-            return ctrl_fn_expr_builder.finish_branch(lhs, if_true, if_else);
+            return ctrl_fn_expr_builder.finish_branch(loc, lhs, if_true, if_else);
         });
 
-        return expr_builder.control(control_fn);
+        return expr_builder.control(loc, control_fn);
     } else if (!has_eq() && is_untyped_literal(*left)) {
         // Expressions like `1 + x` should be handled by inferring the right-hand side first
         right_type = checker.deref(expr_builder, right)->type();
@@ -3015,7 +3015,7 @@ const tir::Var* BinaryExpr::infer(TypeChecker& checker, ExprBuilder& expr_builde
                         checker.note(loc, "the '{}' operator can be overloaded through an implementation of core::ops::" #op_tag ", but none was available here.", tag_to_string(tag)); \
                     } else { \
                         auto fn = expr_builder.mod_value_access(impl, checker.infer_key(#op)); \
-                        return expr_builder.call(fn, expr_builder.tuple( Array<const ValueVar*> { left->value, right->value })); \
+                        return expr_builder.call(loc, fn, expr_builder.tuple(loc, Array<const ValueVar*> { left->value, right->value })); \
                     } \
                 } else { \
                     checker.note(loc, "the '{}' operator can be overloaded through an implementation of core::ops::" #op_tag ", but that signature was missing from sources.", tag_to_string(tag)); \
@@ -3076,10 +3076,10 @@ const tir::Var* BinaryExpr::infer(TypeChecker& checker, ExprBuilder& expr_builde
             checker.mutable_expected(left->loc);
             return b.error_value();
         }
-        return expr_builder.binop(tag, left->value, right->value);
+        return expr_builder.binop(loc, tag, left->value, right->value);
     }
     checker.coerce(expr_builder, &*left, left_type);
-    return expr_builder.binop(tag, left->value, right->value);
+    return expr_builder.binop(loc, tag, left->value, right->value);
 }
 
 const tir::Var* BinaryExpr::check(TypeChecker& checker, ExprBuilder& expr_builder, const artic::TypeVar* expected) {
@@ -3144,11 +3144,11 @@ const tir::Var* CastExpr::infer(TypeChecker& checker, ExprBuilder& expr_builder)
         allow_float = true;
     }
     if (allow_ptr && match_type_var<artic::PtrType>(expr_builder.scope, type))
-        return expr_builder.cast(value, expected);
+        return expr_builder.cast(loc, value, expected);
     if (allow_int && is_int_type(type))
-        return expr_builder.cast(value, expected);
+        return expr_builder.cast(loc, value, expected);
     if (allow_float && is_float_type(type))
-        return expr_builder.cast(value, expected);
+        return expr_builder.cast(loc, value, expected);
     checker.invalid_cast(loc, type, expected);
     return b.error_value();
 }
@@ -3200,7 +3200,7 @@ const tir::Var* AsmExpr::infer(TypeChecker& checker, ExprBuilder& expr_builder) 
             expr_builder.type_error();
         }
     }
-    return expr_builder.ass(src, nins, nouts, clobs, opts);
+    return expr_builder.ass(loc, src, nins, nouts, clobs, opts);
 }
 
 // Declarations --------------------------------------------------------------------
@@ -3234,9 +3234,9 @@ const tir::Var* StaticDecl::infer(TypeChecker& checker, LetRecBuilder& builder) 
     if (type) {
         value_type = checker.infer_type(b, *type);
         if (init)
-            init_expr = checker.yield_expr_scope(builder, [&](auto& expr_builder) { return checker.coerce(expr_builder, &*init, value_type); });
+            init_expr = checker.yield_expr_scope(builder, loc, [&](auto& expr_builder) { return checker.coerce(expr_builder, &*init, value_type); });
     } else if (init) {
-        init_expr = checker.yield_expr_scope(builder, [&](auto& expr_builder) { return checker.deref(expr_builder, init); });
+        init_expr = checker.yield_expr_scope(builder, loc, [&](auto& expr_builder) { return checker.deref(expr_builder, init); });
         value_type = as_value(*init_expr)->type();
     } else {
         checker.cannot_infer(loc, "static variable");
@@ -3252,7 +3252,7 @@ const tir::Var* StaticDecl::infer(TypeChecker& checker, LetRecBuilder& builder) 
         }
     }
     checker.exit_decl(this);
-    auto global = builder.unsafe().global_variable(value_type, is_mut, std::move(init_expr), this);
+    auto global = builder.unsafe().global_variable(loc, value_type, is_mut, std::move(init_expr), this);
     checker.infer_global_attrs(this, global);
     var = b.schedule_value(global);
     return var;
@@ -3263,7 +3263,7 @@ const tir::Var* FnDecl::infer(TypeChecker& checker, LetRecBuilder& builder) {
         return builder.type_error();
 
     auto infer_poly_params = checker.infer_poly_params(builder, this->poly_params);
-    return checker.maybe_polymorphic(builder, false, id, infer_poly_params, NodeKind::Value, [&](auto& builder, auto& self, auto& set_head) -> const Var* {
+    return checker.maybe_polymorphic(builder, loc, false, id, infer_poly_params, NodeKind::Value, [&](auto& builder, auto& self, auto& set_head) -> const Var* {
         const Function* tir_fn = nullptr;
         if (fn->ret_type) {
             auto param_type = checker.infer_ptrn(builder, *fn->param);
@@ -3279,7 +3279,7 @@ const tir::Var* FnDecl::infer(TypeChecker& checker, LetRecBuilder& builder) {
 
             AbstractBuilder fn_builder(builder, "fndecl_abs");
             fn_builder.register_var(param);
-            tir_fn = builder.unsafe().function(param, fn_builder.scope, fn->codom, this);
+            tir_fn = builder.unsafe().function(loc, param, fn_builder.scope, fn->codom, this);
 
             if (fn->ret_type && fn->body) {
                 tir_fn->set_body(builder, checker.build_fn_body(fn_builder, param, *fn, fn->codom));
@@ -3321,8 +3321,8 @@ const tir::Var* FnDecl::check(TypeChecker& checker, LetRecBuilder& builder, [[ma
 const tir::Var* FieldDecl::infer(TypeChecker& checker, LetRecBuilder& builder) {
     auto field_type = checker.infer_type(builder, *type);
     if (init) {
-        auto fn = checker.build_fn(builder, builder.value_var(std::nullopt, builder.unit_type()), [&](AbstractBuilder& fn_builder) -> ValueExpr {
-            return checker.yield_expr_scope(fn_builder, [&](ExprBuilder& eb) { return checker.coerce(eb, &*init, field_type); });
+        auto fn = checker.build_fn(builder, loc, builder.value_var(std::nullopt, builder.unit_type()), [&](AbstractBuilder& fn_builder) -> ValueExpr {
+            return checker.yield_expr_scope(fn_builder, loc, [&](ExprBuilder& eb) { return checker.coerce(eb, &*init, field_type); });
         });
         default_value_fn = builder.value_var(id, fn->type());
         builder.bind(default_value_fn, fn);
@@ -3337,8 +3337,8 @@ const tir::Var* StructDecl::infer(TypeChecker& checker, LetRecBuilder& builder) 
         return builder.type_error();
 
     auto poly_params_infer = checker.infer_poly_params(builder, this->poly_params);
-    return checker.maybe_polymorphic(builder, false, id, poly_params_infer, NodeKind::Type, [&](auto& builder, auto& self, auto& set_head) -> const Var* {
-        auto struct_type = builder.unsafe().struct_type(this);
+    return checker.maybe_polymorphic(builder, loc, false, id, poly_params_infer, NodeKind::Type, [&](auto& builder, auto& self, auto& set_head) -> const Var* {
+        auto struct_type = builder.unsafe().struct_type(loc, this);
         auto var = builder.type_var(id);
         builder.tie_var(var);
         set_head(var);
@@ -3396,7 +3396,7 @@ const Var* StructDecl::ctor_or_default_value(TypeChecker& checker) const {
 
     ShadowPolyParamsHelper poly_shadow_helper(checker, builder, poly_params);
     auto& poly_params_infer = poly_shadow_helper.new_stuff;
-    ctor_or_default_value_ = checker.maybe_polymorphic(builder, false, id, poly_params_infer, NodeKind::Value, [&](auto& builder, auto& selff, auto& set_head) -> const Var* {
+    ctor_or_default_value_ = checker.maybe_polymorphic(builder, loc, false, id, poly_params_infer, NodeKind::Value, [&](auto& builder, auto& selff, auto& set_head) -> const Var* {
         const TypeVar* self_type;
         if (poly_params_infer) {
             self_type = builder.type_app(var->as<CtorVar>(), poly_params_infer->as_args());
@@ -3417,22 +3417,22 @@ const Var* StructDecl::ctor_or_default_value(TypeChecker& checker) const {
             AbstractBuilder fn_builder(builder, "generated_struct_ctor_abs");
             fn_builder.register_var(param);
 
-            auto fn = builder.unsafe().function(param, fn_builder.scope, self_type, nullptr);
-            fn->set_body(fn_builder, checker.yield_expr_scope(fn_builder, [&](ExprBuilder& expr_builder) -> ValueExpr {
+            auto fn = builder.unsafe().function(loc, param, fn_builder.scope, self_type, nullptr);
+            fn->set_body(fn_builder, checker.yield_expr_scope(fn_builder, loc, [&](ExprBuilder& expr_builder) -> ValueExpr {
                 if (member_count == 1) {
                     Array<const ValueVar*> args = { param };
-                    return expr_builder.agg(self_type, args);
+                    return expr_builder.agg(loc, self_type, args);
                 }
                 Array<const ValueVar*> args(member_count);
                 for (size_t i = 0, n = member_count; i < n; ++i) {
                     auto idx = expr_builder.enclosing_let_rec().typed_literal(Literal(uint64_t(i)), expr_builder.enclosing_let_rec().prim_type( ast::PrimType::U64));
-                    args[i] = expr_builder.extract(param, idx);
+                    args[i] = expr_builder.extract(loc, param, idx);
                 }
-                return expr_builder.agg(self_type, args);
+                return expr_builder.agg(loc, self_type, args);
             }));
             return builder.schedule_value(fn);
         } else {
-            return builder.agg(self_type, {});
+            return builder.agg(loc, self_type, {});
         }
     });
     return ctor_or_default_value_;
@@ -3453,8 +3453,8 @@ const tir::Var* OptionDecl::infer(TypeChecker& checker, LetRecBuilder& parent_bu
         auto& parent_sibling_builder = *parent->enclosing_module->infer_decls_in_this_builder;
 
         ShadowPolyParamsHelper poly_shadow_helper(checker, parent_sibling_builder, parent->poly_params);
-        struct_type = checker.maybe_polymorphic(parent_sibling_builder, true, id, poly_shadow_helper.new_stuff, NodeKind::Type, [&](auto& builder, auto& self, auto& set_head) -> const Var* {
-            auto struct_type = builder.unsafe().struct_type(this);
+        struct_type = checker.maybe_polymorphic(parent_sibling_builder, loc, true, id, poly_shadow_helper.new_stuff, NodeKind::Type, [&](auto& builder, auto& self, auto& set_head) -> const Var* {
+            auto struct_type = builder.unsafe().struct_type(loc, this);
             auto var = builder.type_var(id);
             builder.tie_var(var);
             set_head(var);
@@ -3478,8 +3478,8 @@ const tir::Var* EnumDecl::infer(TypeChecker& checker, LetRecBuilder& builder) {
         return builder.type_error();
 
     auto poly_params_infer = checker.infer_poly_params(builder, this->poly_params);
-    auto var = checker.maybe_polymorphic(builder, false, id, poly_params_infer, NodeKind::Type, [&](auto& builder, auto& self, auto& set_head) -> const Var* {
-        auto enum_type = builder.unsafe().enum_type(this);
+    auto var = checker.maybe_polymorphic(builder, loc, false, id, poly_params_infer, NodeKind::Type, [&](auto& builder, auto& self, auto& set_head) -> const Var* {
+        auto enum_type = builder.unsafe().enum_type(loc, this);
         auto var = builder.type_var(id);
         builder.tie_var(var);
         set_head(var);
@@ -3512,7 +3512,7 @@ const Var* OptionDecl::ctor_or_default_value(TypeChecker& checker) const {
 
     ShadowPolyParamsHelper poly_shadow_helper(checker, builder, parent->poly_params);
     auto& poly_params_infer = poly_shadow_helper.new_stuff;
-    return ctor_or_default_value_ = checker.maybe_polymorphic(builder, false, id, poly_params_infer, NodeKind::Value, [&](auto& builder, auto& selff, auto& set_head) -> const Var* {
+    return ctor_or_default_value_ = checker.maybe_polymorphic(builder, loc, false, id, poly_params_infer, NodeKind::Value, [&](auto& builder, auto& selff, auto& set_head) -> const Var* {
         const TypeVar* self_type;
         if (poly_params_infer) {
             // Array<const tir::Var*> args(params->size());
@@ -3531,13 +3531,13 @@ const Var* OptionDecl::ctor_or_default_value(TypeChecker& checker) const {
             AbstractBuilder fn_builder(builder, "generated_enum_ctor_abs");
             fn_builder.register_var(param);
 
-            auto fn = builder.unsafe().function(param, fn_builder.scope, self_type, nullptr);
-            fn->set_body(fn_builder, checker.yield_expr_scope(fn_builder, [&](ExprBuilder& expr_builder) -> ValueExpr {
-                return expr_builder.variant(self_type, index, param);
+            auto fn = builder.unsafe().function(loc, param, fn_builder.scope, self_type, nullptr);
+            fn->set_body(fn_builder, checker.yield_expr_scope(fn_builder, loc, [&](ExprBuilder& expr_builder) -> ValueExpr {
+                return expr_builder.variant(loc, self_type, index, param);
             }));
             return builder.schedule_value(fn);
         } else {
-            return builder.variant(self_type, index, builder.unit());
+            return builder.variant(loc, self_type, index, builder.unit());
         }
     });
 }
@@ -3547,7 +3547,7 @@ const tir::Var* TypeDecl::infer(TypeChecker& checker, LetRecBuilder& builder) {
         return builder.type_error();
 
     auto poly_params_infer = checker.infer_poly_params(builder, this->poly_params);
-    auto outer_var = checker.maybe_polymorphic(builder, true, id, poly_params_infer, NodeKind::Type, [&](auto& builder, auto& self, auto& set_head) -> const Var* {
+    auto outer_var = checker.maybe_polymorphic(builder, loc, true, id, poly_params_infer, NodeKind::Type, [&](auto& builder, auto& self, auto& set_head) -> const Var* {
         // auto var = builder.type_var(id);
         // set_head(var);
         // this->var = self;
@@ -3627,7 +3627,7 @@ const tir::Var* ModDecl::infer_head(TypeChecker& checker, LetRecBuilder& parent_
 const tir::Var* ExtTypeDecl::infer(TypeChecker& checker, LetRecBuilder& builder) {
     if (!checker.enter_decl(this))
         return builder.type_error();
-    const ExtType* ext_type = builder.unsafe().ext_type(this);
+    const ExtType* ext_type = builder.unsafe().ext_type(loc, this);
     // Set the type before entering the args
     var = builder.type_var(id);
     builder.tie_var(var);
@@ -3675,14 +3675,14 @@ const tir::Var* ModDecl::infer(TypeChecker& checker, LetRecBuilder& builder) {
 
     if (is_sig) {
         std::unordered_set<const SigVar*> empty_impls;
-        auto module_signature = infer_decls_in_this_builder->module_signature(std::move(decls), std::move(empty_impls), this);
+        auto module_signature = infer_decls_in_this_builder->module_signature(loc, std::move(decls), std::move(empty_impls), this);
         // infer_decls_in_this_builder->bind(sig_var, module_signature);
 
         //ModExpr mod_expr = infer_decls_in_this_builder->finish_module(unbound_mod);
         SigExpr sig_expr = infer_decls_in_this_builder->finish_signature(module_signature);
 
         //auto incomplete_mod_ctor = infer_decls_in_this_builder->unsafe().mod_ctor(signature_incomplete_module_abs->scope, ctor_vars, mod_expr);
-        auto sig_ctor = build_body_there->sig_ctor(signature_incomplete_module_abs->scope, ctor_vars, sig_expr);
+        auto sig_ctor = build_body_there->sig_ctor(loc, signature_incomplete_module_abs->scope, ctor_vars, sig_expr);
 
         //infer_decls_in_this_builder->bind(sig_var, )
 
@@ -3691,7 +3691,7 @@ const tir::Var* ModDecl::infer(TypeChecker& checker, LetRecBuilder& builder) {
 
         // auto imported_sig = Sig::import_sig(*infer_decls_in_this_builder, incomplete_mod_ctor);
         // infer_decls_in_this_builder->bind(sig_var, imported_sig);
-        build_body_there->bind(sig_var, build_body_there->incomplete_sig(sig_ctor));
+        build_body_there->bind(sig_var, build_body_there->incomplete_sig(loc, sig_ctor));
     } else {
         std::unordered_set<const SigVar*> implements_set;
         for (size_t i = 0; i < implemented_signatures.size(); i++) {
@@ -3701,9 +3701,9 @@ const tir::Var* ModDecl::infer(TypeChecker& checker, LetRecBuilder& builder) {
             implements_set.emplace(must_implement_sig);
         }
 
-        auto mod_sig = infer_decls_in_this_builder->module_signature(false, std::move(decl_sigs), std::move(implements_set));
+        auto mod_sig = infer_decls_in_this_builder->module_signature(loc, false, std::move(decl_sigs), std::move(implements_set));
         infer_decls_in_this_builder->bind(sig_var, mod_sig);
-        auto unbound_mod = infer_decls_in_this_builder->unsafe().module(std::move(decls), mod_sig, this);
+        auto unbound_mod = infer_decls_in_this_builder->unsafe().module(loc, std::move(decls), mod_sig, this);
         infer_decls_in_this_builder->bind(mod_var, unbound_mod);
     }
 
@@ -3711,9 +3711,9 @@ const tir::Var* ModDecl::infer(TypeChecker& checker, LetRecBuilder& builder) {
     if (poly_params) {
         // auto type_params = checker.infer_poly_params(builder, &*this->poly_params);
         if (is_sig) {
-            builder.bind(var, poly_params_infer->build_ctor(sig_var));
+            builder.bind(var, poly_params_infer->build_ctor(loc, sig_var));
         } else {
-            builder.bind(var, poly_params_infer->build_ctor(mod_var));
+            builder.bind(var, poly_params_infer->build_ctor(loc, mod_var));
         }
 
         // delete poly_letrec;

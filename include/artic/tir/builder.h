@@ -85,24 +85,23 @@ public:
     LetRecBuilder& enclosing_let_rec();
     ExprBuilder& enclosing_expr();
 
-
-    const CtorVar* ctor_ctor(Scope&, bool, const ArrayRef<const Var*>&, CtorExpr);
+    const CtorVar* ctor_ctor(NominalLoc, Scope&, bool, const ArrayRef<const Var*>&, CtorExpr);
 
     // Signatures
     const SigVar* sig_var(std::optional<ast::Identifier> id);
-    const SigVar* module_signature(bool, std::unordered_map<const Key*, const SigVar*>&&, std::unordered_set<const SigVar*>&&);
-    const SigVar* module_signature(std::unordered_map<const Key*, const Var*>&& decls, std::unordered_set<const SigVar*>&&, const ast::ModDecl* decl);
+    const SigVar* module_signature(NominalLoc loc, bool, std::unordered_map<const Key*, const SigVar*>&&, std::unordered_set<const SigVar*>&&);
+    const SigVar* module_signature(NominalLoc loc, std::unordered_map<const Key*, const Var*>&& decls, std::unordered_set<const SigVar*>&&, const ast::ModDecl* decl);
     const SigVar* value_signature(const TypeVar*);
     const SigVar* type_signature(const TypeVar*);
     const SigVar* ctor_signature(const ArrayRef<NodeKind>&, std::variant<const SigVar*, NodeKind>);
-    const CtorVar* sig_ctor(Scope&, const ArrayRef<const Var*>&, SigExpr);
-    const SigVar* incomplete_sig(const CtorVar*);
+    const CtorVar* sig_ctor(NominalLoc, Scope&, const ArrayRef<const Var*>&, SigExpr);
+    const SigVar* incomplete_sig(NominalLoc, const CtorVar*);
     const SigVar* sig_app(const CtorVar*, const ArrayRef<const Var*>&);
     const SigVar* sig_error();
 
     // Modules
     const ModVar* mod_var(std::optional<ast::Identifier> id, const SigVar*, bool);
-    const CtorVar* mod_ctor(Scope&, const ArrayRef<const Var*>&, ModExpr);
+    const CtorVar* mod_ctor(NominalLoc, Scope&, const ArrayRef<const Var*>&, ModExpr);
     const ModVar* mod_app(const CtorVar*, const ArrayRef<const Var*>&);
     const ModVar* mod_mod_access(const ModVar*, const Key*);
     const ModVar* mod_error();
@@ -127,22 +126,22 @@ public:
     const TypeVar* top_type();
     const TypeVar* no_ret_type();
     const TypeVar* type_error();
-    const CtorVar* type_ctor(Scope&, bool, const ArrayRef<const Var*>&, TypeExpr);
+    const CtorVar* type_ctor(NominalLoc, Scope&, bool, const ArrayRef<const Var*>&, TypeExpr);
 
     // Values
     const ValueVar* value_var(std::optional<ast::Identifier> id, const TypeVar*);
     const ValueVar* value_app(const CtorVar*, const ArrayRef<const Var*>&);
     const ValueVar* mod_value_access(const ModVar*, const Key*);
     const ValueVar* unit();
-    const ValueVar* agg(const TypeVar*, const ArrayRef<const ValueVar*>&);
-    const ValueVar* tuple(const ArrayRef<const ValueVar*>&);
-    const ValueVar* repeat(const TypeVar*, const ValueVar*);
-    const ValueVar* variant(const TypeVar*, size_t, const ValueVar*);
+    const ValueVar* agg(NominalLoc, const TypeVar*, const ArrayRef<const ValueVar*>&);
+    const ValueVar* tuple(NominalLoc, const ArrayRef<const ValueVar*>&);
+    const ValueVar* repeat(NominalLoc, const TypeVar*, const ValueVar*);
+    const ValueVar* variant(NominalLoc, const TypeVar*, size_t, const ValueVar*);
     const ValueVar* typed_literal(Literal, const TypeVar*);
     const ValueVar* undef(const TypeVar*);
     const ValueVar* error_value(const TypeVar*);
     const ValueVar* error_value();
-    const CtorVar* value_ctor(Scope&, const ArrayRef<const Var*>&, ValueExpr);
+    const CtorVar* value_ctor(NominalLoc, Scope&, const ArrayRef<const Var*>&, ValueExpr);
 
     // Misc
     const CtorVar* ctor_var(std::optional<ast::Identifier> id, const SigVar*);
@@ -200,85 +199,85 @@ public:
         const TopType*           top_type();
         const NoRetType*         no_ret_type();
         const TypeError*         type_error();
-        const StructType*        struct_type(const ast::RecordDecl*);
-        const EnumType*          enum_type(const ast::EnumDecl*);
-        const ExtType*           ext_type(const ast::ExtTypeDecl*);
+        const StructType*        struct_type(NominalLoc, const ast::RecordDecl*);
+        const EnumType*          enum_type(NominalLoc, const ast::EnumDecl*);
+        const ExtType*           ext_type(NominalLoc, const ast::ExtTypeDecl*);
 
         const SigError* sig_error();
         const ModError* mod_error();
 
-        const ConstructorConstructor* ctor_ctor(Scope&, bool, const ArrayRef<const Var*>&, CtorExpr);
+        const ConstructorConstructor* ctor_ctor(NominalLoc, Scope&, bool, const ArrayRef<const Var*>&, CtorExpr);
         const LetRecCtor* ctor_let_rec(const ArrayRef<std::tuple<const Var*, const Node*>>&, CtorExpr);
         // const CtorApp* ctor_app(const CtorVar*, const ArrayRef<const Var*>&);
 
-        const Module* module(std::unordered_map<const Key*, const Var*>&&, const SigVar*, const ast::ModDecl* = nullptr);
-        const ModCtor* mod_ctor(Scope&, const ArrayRef<const Var*>&, ModExpr);
+        const Module* module(NominalLoc, std::unordered_map<const Key*, const Var*>&&, const SigVar*, const ast::ModDecl* = nullptr);
+        const ModCtor* mod_ctor(NominalLoc, Scope&, const ArrayRef<const Var*>&, ModExpr);
         const ModApp* mod_app(const CtorVar*, const ArrayRef<const Var*>&);
         const Mod* mod_mod_access(const ModVar*, const Key*);
         const LetRecMod* mod_let_rec(const ArrayRef<std::tuple<const Var*, const Node*>>&, ModExpr);
 
         const ModTypeAccess* mod_type_access(const ModVar*, const Key*);
         const LetRecType* type_let_rec(const ArrayRef<std::tuple<const Var*, const Node*>>&, TypeExpr);
-        const TypeCtor* type_ctor(Scope&, bool, const ArrayRef<const Var*>&, TypeExpr);
+        const TypeCtor* type_ctor(NominalLoc, Scope&, bool, const ArrayRef<const Var*>&, TypeExpr);
         const TypeApp* type_app(const CtorVar*, const ArrayRef<const Var*>&);
 
-        const ModSignature* module_signature(bool, std::unordered_map<const Key*, const SigVar*>&&, std::unordered_set<const SigVar*>&&);
+        const ModSignature* module_signature(NominalLoc, bool, std::unordered_map<const Key*, const SigVar*>&&, std::unordered_set<const SigVar*>&&);
         const ValueSignature* value_signature(const TypeVar*);
         const TypeSignature* type_signature(const TypeVar*);
         const CtorSignature* ctor_signature(const ArrayRef<NodeKind>&, std::variant<const SigVar*, NodeKind>);
-        const SignatureConstructor* sig_ctor(Scope&, const ArrayRef<const Var*>&, SigExpr);
-        const IncompleteSignature* incomplete_sig(const CtorVar*);
+        const SignatureConstructor* sig_ctor(NominalLoc loc, Scope&, const ArrayRef<const Var*>&, SigExpr);
+        const IncompleteSignature* incomplete_sig(NominalLoc, const CtorVar*);
         const SigApp* sig_app(const CtorVar*, const ArrayRef<const Var*>&);
         const LetRecSig* sig_let_rec(const ArrayRef<std::tuple<const Var*, const Node*>>&, SigExpr);
 
         const Value* mod_value_access(const ModVar*, const Key*);
         const LetRecValue* value_let_rec(const ArrayRef<std::tuple<const Var*, const Node*>>&, ValueExpr);
-        const ValueCtor* value_ctor(Scope&, const ArrayRef<const Var*>&, ValueExpr);
+        const ValueCtor* value_ctor(NominalLoc, Scope&, const ArrayRef<const Var*>&, ValueExpr);
 
-        const LocalVariable* local_variable(const TypeVar*);
-        const Function* function(const ValueVar*, Scope&, const TypeVar* codom, const ast::FnDecl*);
+        const LocalVariable* local_variable(NominalLoc, const TypeVar*);
+        const Function* function(NominalLoc, const ValueVar*, Scope&, const TypeVar* codom, const ast::FnDecl*);
 
-        const GlobalVariable* global_variable(const TypeVar*, bool is_mut, std::optional<ValueExpr>&&, const ast::StaticDecl*);
+        const GlobalVariable* global_variable(NominalLoc, const TypeVar*, bool is_mut, std::optional<ValueExpr>&&, const ast::StaticDecl*);
         const TypedLiteral* typed_literal(Literal, const TypeVar*);
         const Undef* undef(const TypeVar*);
         const ErrorValue* error_value(const TypeVar*);
         const ErrorValue* error_value();
         const ValueApp* value_app(const CtorVar*, const ArrayRef<const Var*>&);
 
-        const Value* call(const ValueVar* callee, const ValueVar* arg);
-        const Agg* agg(const TypeVar*, const ArrayRef<const ValueVar*>&);
+        const Value* call(NominalLoc, const ValueVar* callee, const ValueVar* arg);
+        const Agg* agg(NominalLoc, const TypeVar*, const ArrayRef<const ValueVar*>&);
         const Unit* unit();
-        const Agg* tuple(const ArrayRef<const ValueVar*>&);
-        const Repeat* repeat(const TypeVar*, const ValueVar*);
-        const Value* extract(const ValueVar*, const ValueVar*);
-        const Value* insert(const ValueVar*, const ValueVar*, const ValueVar*);
-        const Value* proj(const ValueVar*, const ValueVar*);
+        const Agg* tuple(NominalLoc, const ArrayRef<const ValueVar*>&);
+        const Repeat* repeat(NominalLoc, const TypeVar*, const ValueVar*);
+        const Value* extract(NominalLoc, const ValueVar*, const ValueVar*);
+        const Value* insert(NominalLoc, const ValueVar*, const ValueVar*, const ValueVar*);
+        const Value* proj(NominalLoc, const ValueVar*, const ValueVar*);
 
-        const Variant* variant(const TypeVar*, size_t, const ValueVar*);
-        const Value* variant_index(const ValueVar*);
-        const Value* variant_extract(const ValueVar*, size_t);
+        const Variant* variant(NominalLoc, const TypeVar*, size_t, const ValueVar*);
+        const Value* variant_index(NominalLoc, const ValueVar*);
+        const Value* variant_extract(NominalLoc, const ValueVar*, size_t);
 
-        const Value* implicit_cast(const ValueVar*, const TypeVar*);
-        const Value* cast(const ValueVar*, const TypeVar*);
+        const Value* implicit_cast(NominalLoc, const ValueVar*, const TypeVar*);
+        const Value* cast(NominalLoc, const ValueVar*, const TypeVar*);
 
-        const Value* unop(ast::UnaryExpr::Tag, const ValueVar*);
-        const Value* binop(ast::BinaryExpr::Tag, const ValueVar*, const ValueVar*);
+        const Value* unop(NominalLoc, ast::UnaryExpr::Tag, const ValueVar*);
+        const Value* binop(NominalLoc, ast::BinaryExpr::Tag, const ValueVar*, const ValueVar*);
 
-        const Value* memop(MemOp::Tag, const ValueVar*, const ArrayRef<const ValueVar*>&);
-        const Value* builtin(Builtin::Tag, const ArrayRef<const Var*>&);
-        const Value* mathop(thorin::MathOpTag, const ArrayRef<const ValueVar*>&);
+        const Value* memop(NominalLoc, MemOp::Tag, const ValueVar*, const ArrayRef<const ValueVar*>&);
+        const Value* builtin(NominalLoc, Builtin::Tag, const ArrayRef<const Var*>&);
+        const Value* mathop(NominalLoc, thorin::MathOpTag, const ArrayRef<const ValueVar*>&);
         /// The name fits.
-        const Asm* ass(std::string src, const ArrayRef<Asm::Constr>&, const ArrayRef<Asm::Constr>&, const ArrayRef<std::string>&, const ArrayRef<std::string>&);
+        const Asm* ass(NominalLoc, std::string src, const ArrayRef<Asm::Constr>&, const ArrayRef<Asm::Constr>&, const ArrayRef<std::string>&, const ArrayRef<std::string>&);
 
-        const Block* block(ValueExpr);
-        const Control* control(const Function*);
-        const Branch* branch(const ValueVar*, const Function*, const Function*);
+        const Block* block(NominalLoc, ValueExpr);
+        const Control* control(NominalLoc, const Function*);
+        const Branch* branch(NominalLoc, const ValueVar*, const Function*, const Function*);
         const Match::Ptrn* trivial_match_ptrn(const TypeVar*);
         const Match::Ptrn* variant_match_ptrn(const TypeVar*, size_t, const Match::Ptrn*);
         const Match::Ptrn* compound_match_ptrn(const TypeVar*, const ArrayRef<std::tuple<size_t, const Match::Ptrn*>>&, const Match::Ptrn*);
         const Match::Ptrn* literal_match_ptrn(const TypeVar*, Literal, const Match::Ptrn*);
-        const Match* match(const Loc&, const ValueVar*, Array<Match::Case>&&);
-        const Switch* switch_(const ValueVar*, const Function*, Array<Switch::Case>&&);
+        const Match* match(NominalLoc, const ValueVar*, Array<Match::Case>&&);
+        const Switch* switch_(NominalLoc, const ValueVar*, const Function*, Array<Switch::Case>&&);
 
     private:
         Builder& builder;
@@ -316,7 +315,7 @@ private:
 };
 
 struct ExprBuilder : public Builder {
-    ExprBuilder(Builder&, std::string);
+    ExprBuilder(Builder&, NominalLoc, std::string);
 
     bool may_bind(NodeKind) override;
     void bind(const Var*, const Node*) override;
@@ -326,44 +325,45 @@ struct ExprBuilder : public Builder {
     /// Accepts either a ValueVar or a ValueDef
     const ValueVar* bind_value(const Value*);
 
-    const ValueVar* local_variable(const TypeVar*);
+    const ValueVar* local_variable(NominalLoc, const TypeVar*);
 
-    const ValueVar* extract(const ValueVar*, const ValueVar*);
-    const ValueVar* proj(const ValueVar*, const ValueVar*);
-    const ValueVar* insert(const ValueVar*, const ValueVar*, const ValueVar*);
+    const ValueVar* extract(NominalLoc, const ValueVar*, const ValueVar*);
+    const ValueVar* proj(NominalLoc, const ValueVar*, const ValueVar*);
+    const ValueVar* insert(NominalLoc, const ValueVar*, const ValueVar*, const ValueVar*);
 
-    const ValueVar* call(const ValueVar* callee, const ValueVar* arg);
+    const ValueVar* call(NominalLoc, const ValueVar* callee, const ValueVar* arg);
 
-    const ValueVar* variant_index(const ValueVar*);
-    const ValueVar* variant_extract(const ValueVar*, size_t);
+    const ValueVar* variant_index(NominalLoc, const ValueVar*);
+    const ValueVar* variant_extract(NominalLoc, const ValueVar*, size_t);
 
-    const ValueVar* implicit_cast(const ValueVar*, const TypeVar*);
-    const ValueVar* cast(const ValueVar*, const TypeVar*);
+    const ValueVar* implicit_cast(NominalLoc, const ValueVar*, const TypeVar*);
+    const ValueVar* cast(NominalLoc, const ValueVar*, const TypeVar*);
 
-    const ValueVar* unop(ast::UnaryExpr::Tag, const ValueVar*);
-    const ValueVar* binop(ast::BinaryExpr::Tag, const ValueVar*, const ValueVar*);
+    const ValueVar* unop(NominalLoc, ast::UnaryExpr::Tag, const ValueVar*);
+    const ValueVar* binop(NominalLoc, ast::BinaryExpr::Tag, const ValueVar*, const ValueVar*);
 
-    const ValueVar* memop(MemOp::Tag, const ValueVar*, const ArrayRef<const ValueVar*>&);
-    const ValueVar* builtin(Builtin::Tag, const ArrayRef<const Var*>&);
-    const ValueVar* mathop(thorin::MathOpTag, const ArrayRef<const ValueVar*>&);
-    const ValueVar* ass(std::string src, const ArrayRef<Asm::Constr>&, const ArrayRef<Asm::Constr>&, const ArrayRef<std::string>&, const ArrayRef<std::string>&);
+    const ValueVar* memop(NominalLoc, MemOp::Tag, const ValueVar*, const ArrayRef<const ValueVar*>&);
+    const ValueVar* builtin(NominalLoc, Builtin::Tag, const ArrayRef<const Var*>&);
+    const ValueVar* mathop(NominalLoc, thorin::MathOpTag, const ArrayRef<const ValueVar*>&);
+    const ValueVar* ass(NominalLoc, std::string src, const ArrayRef<Asm::Constr>&, const ArrayRef<Asm::Constr>&, const ArrayRef<std::string>&, const ArrayRef<std::string>&);
 
-    const ValueVar* block(ValueExpr);
-    const ValueVar* control(const Function*);
+    const ValueVar* block(NominalLoc, ValueExpr);
+    const ValueVar* control(NominalLoc, const Function*);
 
     /// Finish the expression and make it yield this value
-    ValueExpr finish(ValueExpr);
+    ValueExpr finish(NominalLoc loc, ValueExpr);
 
     /// Finish the expression and make it yield unit
     ValueExpr finish_unit();
 
-    ValueExpr finish_tailcall(const ValueVar*, const ValueVar*);
-    ValueExpr finish_match(const Loc&, const ValueVar*, Array<Match::Case>&&);
+    ValueExpr finish_tailcall(NominalLoc, const ValueVar*, const ValueVar*);
+    ValueExpr finish_match(NominalLoc, const ValueVar*, Array<Match::Case>&&);
     /// Finish the expression and make it do a branch last, yielding NoRet
-    ValueExpr finish_branch(const ValueVar*, const Function*, const Function*);
+    ValueExpr finish_branch(NominalLoc, const ValueVar*, const Function*, const Function*);
 private:
 
     bool finished = false;
+    NominalLoc expr_loc;
     std::vector<Seq::Bind> seq;
     friend Seq;
     friend TypeChecker;

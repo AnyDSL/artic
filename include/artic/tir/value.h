@@ -118,7 +118,7 @@ struct ValueCtor : public Constructor {
     void print(Printer&) const override;
     const Node* rewrite(Rewriter&, Builder&) const override;
 
-    ValueCtor(Builder&, Scope&, const ArrayRef<const Var*>&, ValueExpr);
+    ValueCtor(Builder&, NominalLoc, Scope&, const ArrayRef<const Var*>&, ValueExpr);
 };
 
 struct ModValueAccess : public ModAccess, public ValueDef {
@@ -198,7 +198,7 @@ struct Function : public ValueDef, NominalDef {
     const std::optional<ValueExpr>& body() const { return body_; }
     const std::optional<ValueExpr>& filter() const { return filter_; }
 
-    Function(Builder&, Scope&, const ValueVar*, const TypeVar* codom, const ast::FnDecl*);
+    Function(Builder&, NominalLoc, Scope&, const ValueVar*, const TypeVar* codom, const ast::FnDecl*);
 private:
     mutable std::optional<ValueExpr> body_ = std::nullopt;
     mutable std::optional<ValueExpr> filter_ = std::nullopt;
@@ -217,7 +217,7 @@ struct Call : public ValueDef, NominalDef {
 
     const thorin::Def* emit(Emitter&) const override;
 
-    Call(Builder&, const ValueVar* callee, const ValueVar* arg);
+    Call(Builder&, NominalLoc, const ValueVar* callee, const ValueVar* arg);
 };
 
 struct GlobalVarLinkage {
@@ -242,7 +242,7 @@ struct GlobalVariable : public ValueDef, NominalDef {
 
     const thorin::Def* emit(Emitter&) const override;
 
-    GlobalVariable(Builder& arena, const TypeVar*, bool is_mut, std::optional<ValueExpr>&& init, const ast::StaticDecl* decl);
+    GlobalVariable(Builder& arena, NominalLoc, const TypeVar*, bool is_mut, std::optional<ValueExpr>&& init, const ast::StaticDecl* decl);
 };
 
 struct LocalVariable : public ValueDef, NominalDef {
@@ -255,7 +255,7 @@ struct LocalVariable : public ValueDef, NominalDef {
     const RefType* resolve_type(const Scope& s) const override { return Value::resolve_type(s)->as<RefType>(); }
     const thorin::Def* emit(Emitter&) const override;
 
-    LocalVariable(Builder&, const TypeVar*);
+    LocalVariable(Builder&, NominalLoc, const TypeVar*);
 };
 
 struct ImplicitCast : public ValueDef, NominalDef {
@@ -271,7 +271,7 @@ struct ImplicitCast : public ValueDef, NominalDef {
 
     const thorin::Def* emit(Emitter&) const override;
 
-    ImplicitCast(Builder&, const ValueVar*, const TypeVar*);
+    ImplicitCast(Builder&, NominalLoc, const ValueVar*, const TypeVar*);
 };
 
 struct Cast : public ValueDef, NominalDef {
@@ -287,7 +287,7 @@ struct Cast : public ValueDef, NominalDef {
 
     const thorin::Def* emit(Emitter&) const override;
 
-    Cast(Arena&, const ValueVar*, const TypeVar*);
+    Cast(Arena&, NominalLoc, const ValueVar*, const TypeVar*);
 };
 
 struct TypedLiteral : public ValueDef, PrimDef {
@@ -334,7 +334,7 @@ struct Agg : public ValueDef, NominalDef {
     bool is_computation() const override { return false; }
     const thorin::Def* emit(Emitter&) const override;
 
-    Agg(Builder&, const TypeVar*, const ArrayRef<const ValueVar*>&);
+    Agg(Builder&, NominalLoc, const TypeVar*, const ArrayRef<const ValueVar*>&);
 };
 
 struct Extract : public ValueDef, NominalDef {
@@ -350,7 +350,7 @@ struct Extract : public ValueDef, NominalDef {
 
     const thorin::Def* emit(Emitter&) const override;
 
-    Extract(Builder&, const ValueVar*, const ValueVar*);
+    Extract(Builder&, NominalLoc, const ValueVar*, const ValueVar*);
 };
 
 struct Insert : public ValueDef, NominalDef {
@@ -364,15 +364,15 @@ struct Insert : public ValueDef, NominalDef {
 
     const thorin::Def* emit(Emitter&) const override;
 
-    Insert(Builder&, const ValueVar*, const ValueVar*, const ValueVar*);
+    Insert(Builder&, NominalLoc, const ValueVar*, const ValueVar*, const ValueVar*);
 };
 
 struct Variant : public ValueDef, NominalDef {
     size_t index;
     const ValueVar* elem;
 
-    bool equals(const Def*) const override;
-    size_t hash() const override;
+    // bool equals(const Def*) const override;
+    // size_t hash() const override;
 
     void print(Printer&) const override;
     const Node* rewrite(Rewriter&, Builder&) const override;
@@ -380,7 +380,7 @@ struct Variant : public ValueDef, NominalDef {
 
     const thorin::Def* emit(Emitter&) const override;
 
-    Variant(Builder&, const TypeVar*, size_t, const ValueVar*);
+    Variant(Builder&, NominalLoc, const TypeVar*, size_t, const ValueVar*);
 };
 
 struct VariantIndex : public ValueDef, NominalDef {
@@ -395,7 +395,7 @@ struct VariantIndex : public ValueDef, NominalDef {
 
     const thorin::Def* emit(Emitter&) const override;
 
-    VariantIndex(Builder&, const ValueVar*);
+    VariantIndex(Builder&, NominalLoc, const ValueVar*);
 };
 
 struct VariantExtract : public ValueDef, NominalDef {
@@ -411,14 +411,14 @@ struct VariantExtract : public ValueDef, NominalDef {
 
     const thorin::Def* emit(Emitter&) const override;
 
-    VariantExtract(Builder&, const ValueVar*, size_t);
+    VariantExtract(Builder&, NominalLoc, const ValueVar*, size_t);
 };
 
 struct Repeat : public ValueDef, NominalDef {
     const ValueVar* elem;
 
-    bool equals(const Def*) const override;
-    size_t hash() const override;
+    // bool equals(const Def*) const override;
+    // size_t hash() const override;
 
     void print(Printer&) const override;
     const Node* rewrite(Rewriter&, Builder&) const override;
@@ -427,7 +427,7 @@ struct Repeat : public ValueDef, NominalDef {
     bool is_computation() const override { return false; }
     const thorin::Def* emit(Emitter&) const override;
 
-    Repeat(Builder&, const TypeVar*, const ValueVar*);
+    Repeat(Builder&, NominalLoc, const TypeVar*, const ValueVar*);
 };
 
 struct Proj : public ValueDef, NominalDef {
@@ -443,7 +443,7 @@ struct Proj : public ValueDef, NominalDef {
 
     const thorin::Def* emit(Emitter&) const override;
 
-    Proj(Builder&, const ValueVar*, const ValueVar*);
+    Proj(Builder&, NominalLoc, const ValueVar*, const ValueVar*);
 };
 
 struct Seq : public ValueDef, NominalDef {
@@ -464,7 +464,7 @@ struct Seq : public ValueDef, NominalDef {
 
     const thorin::Def* emit(Emitter&) const override;
 
-    Seq(Builder&, const ArrayRef<Bind>&, ValueExpr);
+    Seq(Builder&, NominalLoc, const ArrayRef<Bind>&, ValueExpr);
 };
 
 struct UnOp : public ValueDef, NominalDef {
@@ -480,7 +480,7 @@ struct UnOp : public ValueDef, NominalDef {
 
     const thorin::Def* emit(Emitter&) const override;
 
-    UnOp(Builder&, const ast::UnaryExpr::Tag, const ValueVar*);
+    UnOp(Builder&, NominalLoc, const ast::UnaryExpr::Tag, const ValueVar*);
 };
 
 struct BinOp : public ValueDef, NominalDef {
@@ -498,7 +498,7 @@ struct BinOp : public ValueDef, NominalDef {
 
     const thorin::Def* emit(Emitter&) const override;
 
-    BinOp(Builder&, const ast::BinaryExpr::Tag, const ValueVar*, const ValueVar*);
+    BinOp(Builder&, NominalLoc, const ast::BinaryExpr::Tag, const ValueVar*, const ValueVar*);
 };
 
 static const Array<std::string> memop_tag_names = {
@@ -523,7 +523,7 @@ struct MemOp : public ValueDef, NominalDef {
 
     const thorin::Def* emit(Emitter&) const override;
 
-    MemOp(Builder&, Tag, const ValueVar*, const ArrayRef<const ValueVar*>&);
+    MemOp(Builder&, NominalLoc, Tag, const ValueVar*, const ArrayRef<const ValueVar*>&);
 };
 
 static const Array<std::string> builtin_tag_names = {
@@ -568,7 +568,7 @@ struct Builtin : public ValueDef, NominalDef {
 
     const thorin::Def* emit(Emitter&) const override;
 
-    Builtin(Builder&, Tag, const ArrayRef<const Var*>&);
+    Builtin(Builder&, NominalLoc, Tag, const ArrayRef<const Var*>&);
 };
 
 struct MathOp : public ValueDef, NominalDef {
@@ -585,7 +585,7 @@ struct MathOp : public ValueDef, NominalDef {
 
     const thorin::Def* emit(Emitter&) const override;
 
-    MathOp(Builder&, thorin::MathOpTag, const ArrayRef<const ValueVar*>&);
+    MathOp(Builder&, NominalLoc, thorin::MathOpTag, const ArrayRef<const ValueVar*>&);
 };
 
 struct Asm : public ValueDef, NominalDef {
@@ -609,7 +609,7 @@ struct Asm : public ValueDef, NominalDef {
     const Node* rewrite(Rewriter&, Builder&) const override;
 
     const thorin::Def* emit(Emitter&) const override;
-    Asm(Builder&, std::string src, const ArrayRef<Constr>&, const ArrayRef<Constr>&, const ArrayRef<std::string>&, const ArrayRef<std::string>&);
+    Asm(Builder&, NominalLoc, std::string src, const ArrayRef<Constr>&, const ArrayRef<Constr>&, const ArrayRef<std::string>&, const ArrayRef<std::string>&);
 };
 
 struct Block : public ValueDef, NominalDef {
@@ -622,7 +622,7 @@ struct Block : public ValueDef, NominalDef {
 
     const thorin::Def* emit(Emitter&) const override;
 
-    Block(Builder&, ValueExpr);
+    Block(Builder&, NominalLoc, ValueExpr);
 };
 
 struct Branch : public ValueDef, NominalDef {
@@ -640,7 +640,7 @@ struct Branch : public ValueDef, NominalDef {
 
     const thorin::Def* emit(Emitter&) const override;
 
-    Branch(Builder&, const ValueVar* cond, const Function* true_branch, const Function* false_branch);
+    Branch(Builder&, NominalLoc, const ValueVar* cond, const Function* true_branch, const Function* false_branch);
 };
 
 struct Match : public ValueDef, NominalDef {
@@ -697,7 +697,6 @@ struct Match : public ValueDef, NominalDef {
         const Function* branch;
     };
 
-    const Loc& loc;
     const ValueVar* value;
     Array<Case> cases;
 
@@ -708,7 +707,7 @@ struct Match : public ValueDef, NominalDef {
     const Node* rewrite(Rewriter&, Builder&) const override;
     void free_variables(FVSet&, Seen&) const override;
 
-    Match(Builder&, const Loc&, const ValueVar*, Array<Case>&&);
+    Match(Builder&, NominalLoc, const ValueVar*, Array<Case>&&);
 };
 
 struct Switch : public ValueDef, NominalDef {
@@ -730,7 +729,7 @@ struct Switch : public ValueDef, NominalDef {
 
     const thorin::Def* emit(Emitter&) const override;
 
-    Switch(Builder&, const ValueVar*, const Function*, Array<Case>&&);
+    Switch(Builder&, NominalLoc, const ValueVar*, const Function*, Array<Case>&&);
 };
 
 struct Control : public ValueDef, NominalDef {
@@ -746,7 +745,7 @@ struct Control : public ValueDef, NominalDef {
 
     const thorin::Def* emit(Emitter&) const override;
 
-    Control(Builder&, const Function*);
+    Control(Builder&, NominalLoc, const Function*);
 };
 
 }

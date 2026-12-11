@@ -86,6 +86,7 @@ struct TypeSignature : public SigDef, PrimDef {
 
 struct ModSignature : public SigDef, PrimDef {
     bool nominal;
+    NominalLoc loc;
     std::unordered_map<const Key*, const SigVar*> elems;
     std::unordered_set<const SigVar*> implements;
 
@@ -100,7 +101,7 @@ struct ModSignature : public SigDef, PrimDef {
     const SigVar* lookup(const Key*) const;
     const Key* lookup_key(const ast::Identifier&) const;
 
-    ModSignature(Builder&, bool, std::unordered_map<const Key*, const SigVar*>&&, std::unordered_set<const SigVar*>&&);
+    ModSignature(Builder&, NominalLoc, bool, std::unordered_map<const Key*, const SigVar*>&&, std::unordered_set<const SigVar*>&&);
 };
 
 struct CtorSignature : public SigDef, PrimDef {
@@ -131,7 +132,7 @@ struct SignatureConstructor : public Constructor {
         return as_sigexpr(body());
     }
 
-    SignatureConstructor(Builder&, Scope&, const ArrayRef<const Var*>&, SigExpr);
+    SignatureConstructor(Builder&, NominalLoc, Scope&, const ArrayRef<const Var*>&, SigExpr);
 };
 
 struct LetRecSig : public Sig, public LetRec {
@@ -160,7 +161,7 @@ struct IncompleteSignature : public SigDef, NominalDef {
     const IncompleteSignature* rewrite(Rewriter&, Builder&) const override;
     void free_variables(FVSet&, Seen&) const override;
 
-    IncompleteSignature(Builder&, const CtorVar*);
+    IncompleteSignature(Builder&, NominalLoc, const CtorVar*);
 };
 
 struct SigApp : public SigDef, App {

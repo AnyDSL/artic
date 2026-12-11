@@ -125,13 +125,13 @@ public:
     void infer_fn_attrs(const ast::FnDecl* fn_decl, const Function* fn, Builder& fn_builder);
     void infer_global_attrs(const ast::StaticDecl* decl, const GlobalVariable* fn);
 
-    ValueExpr with_expr_scope (Builder&, const std::function<ValueExpr(ExprBuilder&)>& f);
-    ValueExpr yield_expr_scope(Builder&, const std::function<ValueExpr(ExprBuilder&)>& f);
+    ValueExpr with_expr_scope (Builder&, NominalLoc, const std::function<ValueExpr(ExprBuilder&)>& f);
+    ValueExpr yield_expr_scope(Builder&, NominalLoc, const std::function<ValueExpr(ExprBuilder&)>& f);
 
-    const Function* build_fn(Builder&, const ValueVar* param, const std::function<ValueExpr(AbstractBuilder&)>&);
-    const Function* build_fn(Builder&, const std::function<ValueExpr(AbstractBuilder&, const std::function<void(const ValueVar*)>&)>&);
+    const Function* build_fn(Builder&, NominalLoc, const ValueVar* param, const std::function<ValueExpr(AbstractBuilder&)>&);
+    const Function* build_fn(Builder&, NominalLoc, const std::function<ValueExpr(AbstractBuilder&, const std::function<void(const ValueVar*)>&)>&);
 
-    const Var* maybe_polymorphic(LetRecBuilder&, bool, const ast::Identifier&, std::unique_ptr<PolyParamsInfer>&, NodeKind, const std::function<const Var*(LetRecBuilder&, const Var*&, const std::function<void(const Var*)>&)>&);
+    const Var* maybe_polymorphic(LetRecBuilder&, NominalLoc loc, bool, const ast::Identifier&, std::unique_ptr<PolyParamsInfer>&, NodeKind, const std::function<const Var*(LetRecBuilder&, const Var*&, const std::function<void(const Var*)>&)>&);
     //Array<const Var*> duplicate_params(Builder&, const ArrayRef<const Var*>&);
 
     const ModVar* find_valid_impl(const Loc& loc, const SigVar*, UnifyState&, std::shared_ptr<SymbolTable>);
@@ -215,11 +215,11 @@ struct PolyParamsInfer {
     std::vector<const Var*> as_args() const;
 
     const SigVar* build_ctor_signature(int start, NodeKind);
-    const CtorVar* build_ctor_chain(int, const CtorVar* expr);
-    const CtorVar* build_ctor(const ModVar*);
-    const CtorVar* build_ctor(const SigVar*);
-    const CtorVar* build_ctor(const TypeVar*, bool);
-    const CtorVar* build_ctor(const ValueVar*);
+    const CtorVar* build_ctor_chain(NominalLoc, int, const CtorVar* expr);
+    const CtorVar* build_ctor(NominalLoc, const ModVar*);
+    const CtorVar* build_ctor(NominalLoc, const SigVar*);
+    const CtorVar* build_ctor(NominalLoc, const TypeVar*, bool);
+    const CtorVar* build_ctor(NominalLoc, const ValueVar*);
 };
 
 } // namespace artic
