@@ -19,12 +19,13 @@ using namespace tir;
 /// Utility class to perform bidirectional type checking.
 class TypeChecker : public Logger {
 public:
-    TypeChecker(Log& log, CoreDeclarations& core_declarations)
-        : Logger(log), core_declarations(core_declarations)
+    TypeChecker(Log& log, ::Arena& ast_arena, CoreDeclarations& core_declarations)
+        : Logger(log), ast_arena(ast_arena), core_declarations(core_declarations)
     {}
 
     CoreDeclarations& core_declarations;
     std::unique_ptr<Root> root;
+    ::Arena& ast_arena;
     Arena& arena() { return *root->arena; }
 
     /// Performs type checking on a whole program.
@@ -62,7 +63,7 @@ public:
     const TypeVar* expect(const Loc&, const TypeVar*, const TypeVar*);
 
     const ValueVar* deref(ExprBuilder&, Ptr<ast::Expr>&);
-    const ValueVar* coerce(ExprBuilder&, ast::Expr*, const TypeVar*);
+    const ValueVar* coerce(ExprBuilder&, Ptr<ast::Expr>& expr, const TypeVar*);
     const TypeVar* try_coerce(ExprBuilder&, const Scope&, Ptr<ast::Expr>&, const TypeVar*);
     const TypeVar* join(Builder&, Ptr<ast::Expr>&, Ptr<ast::Expr>&, ExprBuilder&, ExprBuilder&);
 

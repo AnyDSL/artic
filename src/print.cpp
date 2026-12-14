@@ -25,6 +25,14 @@ void print_parens(Printer& p, const E& e) {
     }
 }
 
+namespace tir {
+
+log::Output& operator << (log::Output& out, const tir::Node& node);
+
+const tir::Node* as_node(const tir::TypeVar*);
+
+}
+
 // AST nodes -----------------------------------------------------------------------
 
 namespace ast {
@@ -349,6 +357,15 @@ void CastExpr::print(Printer& p) const {
         expr->print(p);
     p << ' ' << log::keyword_style("as") << ' ';
     type->print(p);
+}
+
+void ImplicitCastExpr::print(Printer& p) const {
+    if (p.show_implicit_casts)
+        p << "/* implicit cast to something ( */";
+    // p << "/* implicit cast to '" << *as_node(type) << "' ( */";
+    expr->print(p);
+    if (p.show_implicit_casts)
+        p << "/* ) */";
 }
 
 void AsmExpr::print(Printer& p) const {

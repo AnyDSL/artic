@@ -597,6 +597,23 @@ bool CastExpr::is_constant() const {
     return expr->is_constant();
 }
 
+bool ImplicitCastExpr::is_jumping() const {
+    return expr->is_jumping();
+}
+
+bool ImplicitCastExpr::has_side_effect() const {
+    return expr->has_side_effect();
+}
+
+bool ImplicitCastExpr::is_constant() const {
+    assert(expr->value);
+    if (auto ref_type = tir::match_type_var<tir::RefType>(*expr->value->type()->binder, expr->value->type())) {
+        if (!ref_type->is_mut)
+            return true;
+    }
+    return expr->is_constant();
+}
+
 bool AsmExpr::has_side_effect() const {
     return !outs.empty() || std::find(opts.begin(), opts.end(), "volatile") != opts.end();
 }

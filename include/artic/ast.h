@@ -1175,6 +1175,26 @@ struct CastExpr : public Expr {
     void print(Printer&) const override;
 };
 
+/// Implicit cast expression, inserted during type-checking.
+struct ImplicitCastExpr : public Expr {
+    const tir::TypeVar* type;
+    Ptr<Expr> expr;
+
+    ImplicitCastExpr(
+        const Loc& loc,
+        Ptr<Expr>&& expr,
+        const tir::TypeVar* type)
+        : Expr(loc), expr(std::move(expr)), type(type)
+    {}
+
+    bool is_jumping() const override;
+    bool has_side_effect() const override;
+    bool is_constant() const override;
+
+    void bind(NameBinder&) override;
+    void print(Printer&) const override;
+};
+
 /// Inline assembly expression.
 struct AsmExpr : public Expr {
     struct Constr {

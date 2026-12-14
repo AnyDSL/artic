@@ -94,11 +94,11 @@ std::tuple<Ptr<ast::ModDecl>, std::unique_ptr<Root>, bool> compile(
     bool warns_as_errors,
     bool enable_all_warns,
     bool print_unspecialized,
-    ::Arena& arena,
+    ::Arena& ast_arena,
     thorin::World& world,
     Log& log)
 {
-    auto program = arena.make_ptr<ast::ModDecl>();
+    auto program = ast_arena.make_ptr<ast::ModDecl>();
     ParserOptions parser_options = {
         .tab_width = tab_width,
         .warns_as_errors = warns_as_errors,
@@ -107,7 +107,7 @@ std::tuple<Ptr<ast::ModDecl>, std::unique_ptr<Root>, bool> compile(
     if (core_library_path) {
         Loc loc;
         ast::Identifier id(loc, "core");
-        auto [core_mod, ok] = include_module(log, arena, loc, parser_options, seen, *core_library_path, std::move(id));
+        auto [core_mod, ok] = include_module(log, ast_arena, loc, parser_options, seen, *core_library_path, std::move(id));
         if (ok) {
             core_mod->hidden = true;
             program->decls.emplace_back(std::move(core_mod));
@@ -120,19 +120,19 @@ std::tuple<Ptr<ast::ModDecl>, std::unique_ptr<Root>, bool> compile(
             .file_path = file_names[i],
         };
         file.module_path = file.file_path.parent_path();
-        if (!parse_file(log, arena, *program, parser_options, seen, file))
+        if (!parse_file(log, ast_arena, *program, parser_options, seen, file))
             return std::make_tuple(std::move(program), nullptr, false);
     }
 
     program->set_super();
 
     CoreDeclarations core_declarations;
-    NameBinder name_binder(log, arena, core_declarations);
+    NameBinder name_binder(log, ast_arena, core_declarations);
     name_binder.warns_as_errors = warns_as_errors;
     if (enable_all_warns)
         name_binder.warn_on_shadowing = true;
 
-    TypeChecker type_checker(log, core_declarations);
+    TypeChecker type_checker(log, ast_arena, core_declarations);
     type_checker.warns_as_errors = warns_as_errors;
 
     if (!name_binder.run(*program))
@@ -162,7 +162,7 @@ std::tuple<Ptr<ast::ModDecl>, std::unique_ptr<Root>, bool> compile(
     if (!lower_reflection(root_module))
         return std::make_tuple(std::move(program), nullptr, false);
 
-    Emitter emitter(log, world, arena);
+    Emitter emitter(log, world, ast_arena);
     emitter.warns_as_errors = warns_as_errors;
     if (!emitter.run(*root_module))
         return std::make_tuple(std::move(program), std::move(root_module), false);

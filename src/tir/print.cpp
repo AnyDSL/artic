@@ -866,6 +866,10 @@ void dump_type_bounds(TypeVarMap<TypeBounds>& bounds) {
     }
 }
 
+const tir::Node* as_node(const tir::TypeVar* type) {
+    return dynamic_cast<const tir::Node*>(type);
+}
+
 }
 
 }
