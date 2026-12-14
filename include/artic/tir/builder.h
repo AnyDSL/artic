@@ -360,6 +360,22 @@ struct ExprBuilder : public Builder {
     ValueExpr finish_match(NominalLoc, const ValueVar*, Array<Match::Case>&&);
     /// Finish the expression and make it do a branch last, yielding NoRet
     ValueExpr finish_branch(NominalLoc, const ValueVar*, const Function*, const Function*);
+
+public: // helpers
+    const ValueVar* load(NominalLoc loc, const ValueVar* src) {
+        return memop(loc, MemOp::Tag::Load, src, Array<const ValueVar*> {});
+    }
+    void store(NominalLoc loc, const ValueVar* src, const ValueVar* value) {
+        memop(loc, MemOp::Tag::Store, src, Array<const ValueVar*> { value });
+    }
+
+    const ValueVar* bitcast(NominalLoc loc, const TypeVar* dst, const ValueVar* src) {
+        return builtin(loc, Builtin::Tag::BitCast, Array<const Var*> { dst, src });
+    }
+    const ValueVar* extract(NominalLoc loc, const ValueVar* src, size_t i) {
+        auto idx = enclosing_let_rec().typed_literal(Literal(uint64_t(i)), enclosing_let_rec().prim_type( ast::PrimType::U64));
+        return extract(loc, src, idx);
+    }
 private:
 
     bool finished = false;

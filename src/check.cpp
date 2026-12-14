@@ -799,7 +799,7 @@ const ValueVar* TypeChecker::deref(ExprBuilder& expr_builder, Ptr<ast::Expr>& ex
     auto val = infer_expr(expr_builder, *expr);
     auto [ref_type, type] = remove_ref(expr_builder.scope, val->type());
     if (ref_type)
-        expr->value = expr_builder.implicit_cast(expr->loc, val, type);
+        expr->value = implicit_cast(expr_builder, expr->loc, val, type);
     return expr->value;
 }
 
@@ -815,7 +815,7 @@ const ValueVar* TypeChecker::coerce(ExprBuilder& expr_builder, ast::Expr* expr, 
     const ValueVar*& tir = expr->value;
     if (tir->type() != expected) {
         if (is_subtype(tir->type(), expected)) {
-            tir = expr_builder.implicit_cast(expr->loc, tir, expected);
+            tir = implicit_cast(expr_builder, expr->loc, tir, expected);
         } else {
             incompatible_types(expr->loc, tir->type(), expected);
             return expr_builder.error_value(expected);
@@ -1249,6 +1249,121 @@ void TypeChecker::check_block(const Loc& loc, const PtrVector<ast::Stmt>& stmts,
     }
     if (last_semi && stmts.back()->is_jumping())
         unreachable_code(stmts.back()->loc, stmts.back()->loc.at_end(), loc.at_end());
+}
+
+const ValueVar* TypeChecker::addr_of(ExprBuilder& expr_builder, const Loc& loc, const ValueVar* def) {
+    //if (!def->has_dep(thorin::Dep::Param)) {
+    if (false) {
+        assert(false);
+        //return world.global(def, false, debug);
+    } else {
+        auto ptr = expr_builder.local_variable(loc, def->type());
+        expr_builder.store(loc, ptr, def);
+        return ptr;
+    }
+}
+
+static inline bool is_compatible(const TypeVar* from, const TypeVar* to) {
+    // This function allows casting &[&[i32 * 4] * 5] directly to `&[&[i32]]`,
+    // without loading the pointer and extracting each individual elements.
+    if (from == to)
+        return true;
+    auto from_addr_type = match_type_var<AddrType>(*from->binder, from);
+    auto to_addr_type   = match_type_var<AddrType>(*to->binder, to);
+    if (from_addr_type && to_addr_type && from_addr_type->addr_space == to_addr_type->addr_space) {
+        auto from_array_type = match_type_var<ArrayType>(*from_addr_type->pointee->binder, from_addr_type->pointee);
+        auto to_array_type   = match_type_var<ArrayType>(*to_addr_type->pointee->binder, to_addr_type->pointee);
+        if (from_array_type && to_array_type)
+            return is_compatible(from_array_type->elem, to_array_type->elem);
+        return is_compatible(from_addr_type->pointee, to_addr_type->pointee);
+    }
+    return false;
+}
+
+const ValueVar* TypeChecker::cast_pointers(ExprBuilder& expr_builder, const Loc& loc, const ValueVar* src, const TypeVar* from_type, const AddrType* from_addr_type, const TypeVar* to_type, const AddrType* to_addr_type) {
+    const ValueVar* addr = src;
+    if (!is_compatible(from_type, to_type)) {
+        // We have to downcast the value pointed at
+        assert(is_subtype(from_addr_type->pointee, to_addr_type->pointee));
+        auto casted_val = implicit_cast(expr_builder, loc, expr_builder.load(loc, src), to_addr_type->pointee);
+        addr = addr_of(expr_builder, loc, casted_val);
+    }
+    return expr_builder.bitcast(loc, to_type, addr);
+    //return world.bitcast(to_addr_type->convert(*this), addr, debug);
+}
+
+const tir::ValueVar* TypeChecker::implicit_cast(ExprBuilder& expr_builder, const Loc& loc, const ValueVar* src, const TypeVar* to) {
+    auto from = src->type();
+    // This function mirrors the subtyping relation and thus should be kept in sync
+    assert(is_subtype(from, to));
+
+    auto [from_var, from_def] = lookup_type_var(*from->binder, from);
+    auto [to_var, to_def] = lookup_type_var(*to->binder, to);
+
+    if (is_subtype(to, from) || match_type_var<TopType>(*to->binder, to))
+        return src;
+
+    if (match_type_var<BottomType>(*from->binder, from))
+        return expr_builder.undef(to);
+
+    auto to_ptr_type = match_type_var<PtrType>(*to->binder, to);
+    // Casting a value to a pointer to the type of the value effectively creates an allocation
+    if (to_ptr_type &&
+        !to_ptr_type->is_mut &&
+        to_ptr_type->addr_space == 0 &&
+        is_subtype(from, to_ptr_type->pointee))
+        return expr_builder.bitcast(loc, to, addr_of(expr_builder, loc, implicit_cast(expr_builder, loc, src, to_ptr_type->pointee)));
+
+    if (auto from_ref_type = match_type_var<RefType>(*from->binder, from)) {
+        if (to_ptr_type && from_ref_type->is_compatible_with(to_ptr_type) && is_subtype(from_ref_type->pointee, to_ptr_type->pointee))
+            return cast_pointers(expr_builder, loc, src, from, from_ref_type, to, to_ptr_type);
+        return implicit_cast(expr_builder, loc, expr_builder.load(loc, src), to);
+    } else if (auto from_ptr_type = match_type_var<PtrType>(*from->binder, from); from_ptr_type && to_ptr_type) {
+        assert(from_ptr_type->is_compatible_with(to_ptr_type));
+        return cast_pointers(expr_builder, loc, src, from, from_ptr_type, to, to_ptr_type);
+    } else if (auto from_sized_array_type = match_type_var<SizedArrayType>(*from->binder, from)) {
+        // Here, the returned value does not have the target type (it is a definite array instead
+        // of an indefinite one). This is because Thorin does not have indefinite array values.
+        // However, this is not important since indefinite arrays can only be used with pointers,
+        // and we always emit bitcasts when down-casting those.
+        auto to_elem = to_def->as<ArrayType>()->elem;
+        Array<const ValueVar*> elems(from_sized_array_type->size);
+        for (size_t i = 0, n = from_sized_array_type->size; i < n; ++i)
+            elems[i] = implicit_cast(expr_builder, loc, expr_builder.extract(loc, src, i), to_elem);
+        return expr_builder.agg(loc, to, elems);
+    } else if (auto from_tuple_type = match_type_var<TupleType>(*from->binder, from)) {
+        Array<const ValueVar*> elems(from_tuple_type->args.size());
+        for (size_t i = 0, n = from_tuple_type->args.size(); i < n; ++i)
+            elems[i] = implicit_cast(expr_builder, loc, expr_builder.extract(loc, src, i), from_tuple_type->args[i]);
+        return expr_builder.tuple(loc, elems);
+    } else if (auto from_fn_type = match_type_var<FnType>(*from->binder, from)) {
+        auto to_fn_type = match_type_var<FnType>(*to->binder, to);
+        assert(to_fn_type);
+        auto param = expr_builder.value_var(std::nullopt, to_fn_type->dom);
+        auto fn = build_fn(expr_builder, loc, param, [&](AbstractBuilder& fn_builder) -> ValueExpr {
+            ExprBuilder fn_expr_builder(fn_builder, loc, "downcast_fn");
+            auto args = implicit_cast(fn_expr_builder, loc, param, from_fn_type->dom);
+            // No-ret functions downcast to returning ones, but call() can't work with those (see also CallExpr, IfExpr)
+            if (match_type_var<NoRetType>(*from_fn_type->codom->binder, from_fn_type->codom)) {
+                auto yield_fn_type = fn_builder.fn_type(to_fn_type->codom, fn_builder.no_ret_type());
+                auto yield_param = fn_builder.value_var(ast::Identifier { loc, "ret" }, yield_fn_type);
+                auto control_fn = build_fn(fn_expr_builder, loc, yield_param, [&](auto& ctrl_builder) -> ValueExpr {
+                    return yield_expr_scope(ctrl_builder, loc, [&](auto& eb2) -> ValueExpr {
+                        fn_expr_builder.call(loc, src, args);
+                        auto ret_value = fn_expr_builder.undef(to_fn_type->codom);
+                        return eb2.call(loc, yield_param, ret_value);
+                    });
+                });
+                return fn_expr_builder.finish(loc, fn_expr_builder.control(loc, control_fn));
+            } else {
+                // auto value = down_cast(call(def, param, debug), from_fn_type->codom, to_def->as<FnType>()->codom, debug);
+                auto value = implicit_cast(fn_expr_builder, loc, fn_expr_builder.call(loc, src, args), to_fn_type->codom);
+                return fn_expr_builder.finish(loc, value);
+            }
+        });
+        return expr_builder.schedule_value(fn);
+    }
+    assert(false);
 }
 
 bool TypeChecker::check_filter(const Scope& scope, const ast::Expr& expr) {
@@ -3293,7 +3408,7 @@ const tir::Var* FnDecl::infer(TypeChecker& checker, LetRecBuilder& builder) {
             checker.exit_decl(this);
             return var;
         } else {
-            auto fn_type_var = builder.type_var(std::nullopt);
+            auto fn_type_var = builder.type_var(ast::Identifier { Loc(), id.name + "_return_t" });
             builder.tie_var(fn_type_var);
             auto var = builder.value_var(id, fn_type_var);
             builder.tie_var(var);

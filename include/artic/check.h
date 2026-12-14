@@ -144,6 +144,10 @@ public:
 
     void check_block(const Loc&, const PtrVector<ast::Stmt>&, bool);
 
+    const ValueVar* addr_of(ExprBuilder& , const Loc&, const ValueVar*);
+    const ValueVar* cast_pointers(ExprBuilder&, const Loc&, const ValueVar*, const TypeVar* from_type, const AddrType* from_addr_type, const TypeVar* to_type, const AddrType* to_addr_type);
+    const tir::ValueVar* implicit_cast(ExprBuilder&, const Loc&, const ValueVar*, const TypeVar*);
+
     /// The type of an attribute.
     struct AttrCase {
         std::string name;
