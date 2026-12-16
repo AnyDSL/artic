@@ -185,7 +185,7 @@ struct Path : public Node {
     // Set during name-binding, corresponds to the declaration that
     // is associated with the _first_ element of the path.
     // The rest of the path is resolved during type-checking.
-    ast::NamedDecl* start_decl;
+    ast::NamedDecl* start_decl = nullptr;
 
     // Set during type-checking
     bool is_value = false;
@@ -434,6 +434,7 @@ struct ErrorType : public Type {
     {}
 
     void bind(NameBinder&) override;
+    const artic::Type* infer(TypeChecker&) override;
     void print(Printer&) const override;
 };
 
@@ -1203,6 +1204,7 @@ struct ErrorExpr : public Expr {
     {}
 
     void bind(NameBinder&) override;
+    const artic::Type* infer(TypeChecker&) override;
     void resolve_summons(Summoner&) override {};
     void print(Printer&) const override;
 };
@@ -1581,6 +1583,7 @@ struct ErrorDecl : public Decl {
     ErrorDecl(const Loc& loc) : Decl(loc) {}
 
     void bind(NameBinder&) override;
+    const artic::Type* infer(TypeChecker&) override;
     void resolve_summons(Summoner&) override {};
     void print(Printer&) const override;
 };
@@ -1778,6 +1781,7 @@ struct ErrorPtrn : public Ptrn {
     bool is_trivial() const override;
 
     void bind(NameBinder&) override;
+    const artic::Type* infer(TypeChecker&) override;
     void resolve_summons(Summoner&) override {};
     void print(Printer&) const override;
 };
