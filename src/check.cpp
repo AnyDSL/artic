@@ -88,7 +88,7 @@ const Type* TypeChecker::invalid_simd(const Loc& loc, const Type* elem_type) {
 }
 
 const Type* TypeChecker::invalid_array_size(const Loc& loc) {
-    error(loc, "expected an immutable {} declaration with an initializer as array size",
+    error(loc, "expected an immutable {} declaration with an integer literal initializer as array size",
         log::keyword_style("static"));
     return type_table.type_error();
 }
@@ -888,10 +888,11 @@ const artic::Type* SizedArrayType::infer(TypeChecker& checker) {
         auto static_decl = decl->as<StaticDecl>();
         if (static_decl->is_mut || !static_decl->init)
             return checker.invalid_array_size(path.loc);
-        auto& value = static_decl->init;
-        auto lit_value = value->as<LiteralExpr>()->lit;
+        auto lit = static_decl->init->isa<LiteralExpr>();
+        if (!lit || !lit->lit.is_integer())
+            return checker.invalid_array_size(path.loc);
 
-        size = lit_value.as_integer();
+        size = lit->lit.as_integer();
     }
 
     return checker.type_table.sized_array_type(elem_type, std::get<size_t>(size), is_simd);
@@ -1064,10 +1065,11 @@ const artic::Type* RepeatArrayExpr::infer(TypeChecker& checker) {
         auto static_decl = decl->as<StaticDecl>();
         if (static_decl->is_mut || !static_decl->init)
             return checker.invalid_array_size(path.loc);
-        auto& value = static_decl->init;
-        auto lit_value = value->as<LiteralExpr>()->lit;
+        auto lit = static_decl->init->isa<LiteralExpr>();
+        if (!lit || !lit->lit.is_integer())
+            return checker.invalid_array_size(path.loc);
 
-        size = lit_value.as_integer();
+        size = lit->lit.as_integer();
     }
 
     return checker.type_table.sized_array_type(elem_type, std::get<size_t>(size), is_simd);
@@ -1098,10 +1100,11 @@ const artic::Type* RepeatArrayExpr::check(TypeChecker& checker, const artic::Typ
         auto static_decl = decl->as<StaticDecl>();
         if (static_decl->is_mut || !static_decl->init)
             return checker.invalid_array_size(path.loc);
-        auto& value = static_decl->init;
-        auto lit_value = value->as<LiteralExpr>()->lit;
+        auto lit = static_decl->init->isa<LiteralExpr>();
+        if (!lit || !lit->lit.is_integer())
+            return checker.invalid_array_size(path.loc);
 
-        size = lit_value.as_integer();
+        size = lit->lit.as_integer();
     }
 
     return checker.check_array(loc, "array expression",
