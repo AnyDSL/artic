@@ -467,8 +467,17 @@ bool CallExpr::is_jumping() const {
     return tir::match_type_var<tir::NoRetType>(*value->type()->binder, value->type());
 }
 
-bool CallExpr::has_side_effect() const {
+bool has_side_effects_when_called(const tir::FnType* fn_type) {
+    // TODO: for pure functions, check the array and argument are pure instead
     return true;
+}
+
+bool CallExpr::has_side_effect() const {
+    if (callee_type)
+        if (has_side_effects_when_called(callee_type))
+            return true;
+    // if this is an array indexing op, go recursive
+    return callee->has_side_effect() || arg->has_side_effect();
 }
 
 void CallExpr::write_to() const {
@@ -542,7 +551,10 @@ bool ForExpr::is_jumping() const {
 }
 
 bool ForExpr::has_side_effect() const {
-    return body->has_side_effect() || generator->has_side_effect() || generator_args->has_side_effect();
+    assert(generator_type);
+    if (has_side_effects_when_called(generator_type))
+        return true;
+    return body->body->has_side_effect() || generator->has_side_effect() || generator_args->has_side_effect();
 }
 
 bool UnaryExpr::is_jumping() const {

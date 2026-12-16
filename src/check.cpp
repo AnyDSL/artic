@@ -2464,6 +2464,7 @@ const tir::Var* CallExpr::check(TypeChecker& checker, ExprBuilder& expr_builder,
 
     auto [ref_type, callee_type] = remove_ref(expr_builder.scope, checker.infer_expr(expr_builder, *callee)->type());
     if (auto fn_type = match_type_var<artic::FnType>(expr_builder.scope, callee_type)) {
+        this->callee_type = fn_type;
         return expr_builder.call(loc, checker.coerce(expr_builder, &*callee, callee_type), checker.coerce(expr_builder, &*arg, fn_type->dom));
     } else {
         // Accept pointers to arrays
@@ -2776,7 +2777,7 @@ const tir::Var* ForExpr::infer(TypeChecker& checker, ExprBuilder& expr_builder) 
     }
 
     auto [ref_type, callee_type] = remove_ref(expr_builder.scope, checker.infer_expr(expr_builder, *generator)->type());
-    if (auto generator_type = match_type_var<tir::FnType>(expr_builder.scope, callee_type)) {
+    if ((generator_type = match_type_var<tir::FnType>(expr_builder.scope, callee_type))) {
         auto body_type = match_type_var<tir::FnType>(expr_builder.scope, generator_type->dom);
         auto generator_loop_type = match_type_var<tir::FnType>(expr_builder.scope, generator_type->codom);
         if (body_type && generator_loop_type) {

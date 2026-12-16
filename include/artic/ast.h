@@ -26,6 +26,7 @@ namespace tir {
     struct Type;
     struct Value;
     struct StructType;
+    struct FnType;
     struct Module;
     struct Key;
     struct Var;
@@ -811,6 +812,9 @@ struct CallExpr : public Expr {
     Ptr<Expr> callee;
     Ptr<Expr> arg;
 
+    // Set in type inference, allows differentiating between array accesses and actual calls
+    mutable const tir::FnType* callee_type = nullptr;
+
     CallExpr(const Loc& loc, Ptr<Expr>&& callee, Ptr<Expr>&& arg)
         : Expr(loc)
         , callee(std::move(callee))
@@ -981,6 +985,8 @@ struct ForExpr : public LoopExpr {
     Ptr<FnExpr> body;
     Ptr<Expr> generator;
     Ptr<Expr> generator_args;
+
+    mutable const tir::FnType* generator_type = nullptr;
 
     ForExpr(const Loc& loc, Ptr<FnExpr>&& body, Ptr<Expr>&& generator, Ptr<Expr>&& generator_args)
         : LoopExpr(loc), body(std::move(body)), generator(std::move(generator)), generator_args(std::move(generator_args))
