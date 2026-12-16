@@ -885,8 +885,8 @@ const artic::Type* SizedArrayType::infer(TypeChecker& checker) {
             }
         }
 
-        auto static_decl = decl->isa<StaticDecl>();
-        if (!static_decl || static_decl->is_mut || !static_decl->init)
+        auto static_decl = decl->as<StaticDecl>();
+        if (static_decl->is_mut || !static_decl->init)
             return checker.invalid_array_size(path.loc);
         auto& value = static_decl->init;
         auto lit_value = value->as<LiteralExpr>()->lit;
@@ -1061,8 +1061,8 @@ const artic::Type* RepeatArrayExpr::infer(TypeChecker& checker) {
             }
         }
 
-        auto static_decl = decl->isa<StaticDecl>();
-        if (!static_decl || static_decl->is_mut || !static_decl->init)
+        auto static_decl = decl->as<StaticDecl>();
+        if (static_decl->is_mut || !static_decl->init)
             return checker.invalid_array_size(path.loc);
         auto& value = static_decl->init;
         auto lit_value = value->as<LiteralExpr>()->lit;
@@ -1095,8 +1095,8 @@ const artic::Type* RepeatArrayExpr::check(TypeChecker& checker, const artic::Typ
             }
         }
 
-        auto static_decl = decl->isa<StaticDecl>();
-        if (!static_decl || static_decl->is_mut || !static_decl->init)
+        auto static_decl = decl->as<StaticDecl>();
+        if (static_decl->is_mut || !static_decl->init)
             return checker.invalid_array_size(path.loc);
         auto& value = static_decl->init;
         auto lit_value = value->as<LiteralExpr>()->lit;
@@ -1370,7 +1370,9 @@ const artic::Type* ForExpr::infer(TypeChecker& checker) {
 
 const artic::Type* BreakExpr::infer(TypeChecker& checker) {
     const artic::Type* domain = nullptr;
-    if (loop->isa<WhileExpr>())
+    if (!loop)
+        return checker.type_table.type_error();
+    else if (loop->isa<WhileExpr>())
         domain = checker.type_table.unit_type();
     else if (auto for_ = loop->isa<ForExpr>()) {
         auto type = for_->call->callee->as<CallExpr>()->callee->type;
@@ -1384,13 +1386,15 @@ const artic::Type* BreakExpr::infer(TypeChecker& checker) {
         if (!domain)
             return checker.cannot_infer(loc, "break expression");
     } else
-        return checker.cannot_infer(loc, "break expression");
+        assert(false);
     return checker.type_table.cn_type(domain);
 }
 
 const artic::Type* ContinueExpr::infer(TypeChecker& checker) {
     const artic::Type* domain = nullptr;
-    if (loop->isa<WhileExpr>())
+    if (!loop)
+        return checker.type_table.type_error();
+    else if (loop->isa<WhileExpr>())
         domain = checker.type_table.unit_type();
     else if (auto for_ = loop->isa<ForExpr>()) {
         auto type = for_->call->callee->as<CallExpr>()->callee->type;
@@ -1404,7 +1408,7 @@ const artic::Type* ContinueExpr::infer(TypeChecker& checker) {
         if (!domain)
             return checker.cannot_infer(loc, "continue expression");
     } else
-        return checker.cannot_infer(loc, "continue expression");
+        assert(false);
     return checker.type_table.cn_type(domain);
 }
 
