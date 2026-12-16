@@ -1,0 +1,19 @@
+sig S[U] {
+    type T;
+    fn get() -> T;
+}
+
+mod M : impl S[i32] {
+    type T = f32;
+    fn get() -> f32 = 67.0;
+}
+
+mod Moo[T, impl mod M: S[T]] {
+    type TT = (M::T, M::T);
+
+    fn getget() -> TT = (M::get(), M::get());
+}
+
+#[export]
+// same as impl_mod4 but now we're constraining on the return type...
+fn bar() -> (f32, f32) = Moo[i32]::getget();

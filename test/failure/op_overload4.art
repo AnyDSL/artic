@@ -1,0 +1,32 @@
+mod core {
+    mod ops {
+        sig Mul[L, R] {
+            type Output;
+            fn mul(L, R) -> Output;
+        }
+    }
+}
+
+struct Vec2f {
+    x: f32,
+    y: f32
+}
+
+// redundant definitions, should be diagnosed as an error
+mod Vec2f_scalar_mul : impl core::ops::Mul[Vec2f, f32] {
+    type Output = super::Vec2f;
+    fn mul(v: super::Vec2f, s: f32) -> super::Vec2f = super::Vec2f {
+        x = v.x * s,
+        y = v.y * s,
+    };
+}
+
+mod Vec2f_scalar_mul_evil : impl core::ops::Mul[Vec2f, f32] {
+    type Output = super::Vec2f;
+    fn mul(v: super::Vec2f, s: f32) -> super::Vec2f = super::Vec2f {
+        x = v.x * s + 1.0,
+        y = v.y * s,
+    };
+}
+
+fn foo(v: Vec2f, s: f32) = v * s;

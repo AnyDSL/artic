@@ -1,0 +1,26 @@
+mod M[T] {
+    type TT = (T, T);
+    fn make_tt() -> TT;
+    fn take_tt(TT) -> ();
+
+    struct S {
+        x: T
+    }
+    fn make_s() -> S;
+    fn take_s(S) -> ();
+}
+
+// Now we're making things tough because we actually look inside what constitutes S.
+fn foo(s: M[i32]::S) -> M[i32]::S {
+    let s2 = M[i32]::make_s();
+    let s3 = M[i32]::S {
+        x = 67
+    };
+    let x: i32 = s3.x + s2.x + s.x;
+    s3
+}
+
+fn bar(tt: M[i32]::TT) -> () {
+    let (a, b) = M[i32]::make_tt();
+    M[i32]::take_tt(tt);
+}

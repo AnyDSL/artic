@@ -1,0 +1,6 @@
+mod a;
+
+fn bar() = 42;
+
+#[export]
+fn main() -> i32 { a::foo() }

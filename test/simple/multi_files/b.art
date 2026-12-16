@@ -1,0 +1,4 @@
+mod c;
+mod d;
+
+fn foo() = c::foo() + d::foo();

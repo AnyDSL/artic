@@ -1,0 +1,17 @@
+#[import(cc = "builtin")] fn undef[T]() -> T;
+
+sig S[T] {
+    type U;
+}
+
+struct Foo[T, mod M: S[T]] { x: M::U, y: &Foo[T, M] }
+
+mod Mi : S[i32] {
+    type U = u32;
+}
+
+#[export]
+fn foo() -> Foo[i32, Mi] = Foo[i32, Mi] { x = 67, y = undef() };
+
+#[export]
+fn bar(s: Foo[i32, Mi]) -> u32 = s.x;

@@ -8,6 +8,7 @@
 
 #include "artic/symbol.h"
 #include "artic/ast.h"
+#include "artic/core.h"
 #include "artic/log.h"
 
 namespace artic {
@@ -15,11 +16,13 @@ namespace artic {
 /// Binds identifiers to the nodes of the AST.
 class NameBinder : public Logger {
 public:
-    NameBinder(Log& log)
+    NameBinder(Log& log, Arena& arena, CoreDeclarations& core_declarations)
         : Logger(log)
         , cur_fn(nullptr)
         , cur_loop(nullptr)
         , cur_mod(nullptr)
+        , arena_(arena)
+        , core_declarations(core_declarations)
     {
         push_scope(true);
     }
@@ -35,12 +38,17 @@ public:
     ast::FnExpr*   cur_fn;
     ast::LoopExpr* cur_loop;
     ast::ModDecl*  cur_mod;
+    Arena& arena_;
+    CoreDeclarations& core_declarations;
 
     void bind_head(ast::Decl&);
     void bind(ast::Node&);
 
-    void push_scope(bool top_level = false) { scopes_.emplace_back(top_level); }
+    void push_scope(bool top_level = false) { scopes_.emplace_back(std::make_shared<SymbolTable>(top_level ? nullptr : scopes_.back())); }
     void pop_scope();
+
+    std::shared_ptr<SymbolTable> current_scope() { return scopes_.back(); }
+
     void insert_symbol(ast::NamedDecl&, const std::string&);
     void insert_symbol(ast::NamedDecl& decl) {
         insert_symbol(decl, decl.id.name);
@@ -48,8 +56,8 @@ public:
 
     void remove_symbol(const std::string& name) {
         for (auto it = scopes_.rbegin(); it != scopes_.rend(); it++) {
-            if (auto symbol = it->find(name)) {
-                it->erase(name);
+            if (auto symbol = (*it)->find(name)) {
+                (*it)->erase(name);
                 return;
             }
         }
@@ -57,7 +65,7 @@ public:
 
     Symbol* find_symbol(const std::string& name) {
         for (auto it = scopes_.rbegin(); it != scopes_.rend(); it++) {
-            if (auto symbol = it->find(name)) {
+            if (auto symbol = (*it)->find(name)) {
                 symbol->use_count++;
                 return symbol;
             }
@@ -69,9 +77,11 @@ public:
         Symbol* best = nullptr;
         auto min = levenshtein_threshold();
         for (auto it = scopes_.rbegin(); it != scopes_.rend(); it++)
-            best = it->find_similar(name, min, levenshtein);
+            best = (*it)->find_similar(name, min, levenshtein);
         return best;
     }
+
+    void unknown_member(const Loc&, const ast::NamedDecl*, const std::string_view&);
 
 private:
     // Levenshtein distance is used to suggest similar identifiers to the user
@@ -86,7 +96,7 @@ private:
         return std::min(d1, std::min(d2, d3));
     }
 
-    std::vector<SymbolTable> scopes_;
+    std::vector<std::shared_ptr<SymbolTable>> scopes_;
 
     friend struct ast::ModDecl;
 };

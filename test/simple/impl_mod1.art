@@ -1,0 +1,14 @@
+sig S {
+    type T;
+    fn get() -> T;
+}
+
+mod M : impl S {
+    type T = i32;
+    fn get() = 67;
+}
+
+fn foo[impl mod M: S]() -> M::T = M::get();
+
+#[export]
+fn bar() = foo();

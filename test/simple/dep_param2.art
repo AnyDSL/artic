@@ -1,0 +1,12 @@
+sig S[T] {
+    type U;
+}
+
+type Foo[T, mod M: S[T]] = M::U;
+
+mod Mi : S[i32] {
+    type U = u32;
+}
+
+#[export]
+fn foo() -> Foo[i32, Mi] { 67 }

@@ -1,0 +1,5 @@
+#[export]
+fn foo() = core::builtin::artic::undef[i32]();
+
+#[export]
+fn my_sqrt(f: f32) = core::builtin::math::sqrt(f);

@@ -1,0 +1,16 @@
+// the _signature_ is missing now
+// mod core {
+//     mod ops {
+//         sig Mul[L, R] {
+//             type Output;
+//             fn mul(L, R) -> Output;
+//         }
+//     }
+// }
+
+struct Vec2f {
+    x: f32,
+    y: f32
+}
+
+fn foo(v: Vec2f, s: f32) = v * s;

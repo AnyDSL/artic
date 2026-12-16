@@ -1,0 +1,132 @@
+struct Vec2f { x: f32, y: f32 }
+
+mod Vec2fPlus : impl core::ops::Plus[Vec2f] {
+    use super::Vec2f as Vec2f;
+    type Output = Vec2f;
+    fn plus (v : Vec2f) = Vec2f { x = +v.x, y = +v.y };
+}
+
+mod Vec2fNeg : impl core::ops::Neg[Vec2f] {
+    use super::Vec2f as Vec2f;
+    type Output = Vec2f;
+    fn neg (v : Vec2f) = Vec2f { x = -v.x, y = -v.y };
+}
+
+mod Vec2fNot : impl core::ops::Not[Vec2f] {
+    use super::Vec2f as Vec2f;
+    type Output = bool;
+    fn not (v : Vec2f) = (v.x != 0 || v.y != 0);
+}
+
+/*mod Vec2fPostInc : impl core::ops::PostInc[Vec2f] {
+    use super::Vec2f as Vec2f;
+    type Output = Vec2f;
+    fn postinc(v : Vec2f) = Vec2f { x = v.x, y = v.y };
+}
+mod Vec2fPostDec : impl core::ops::PostDec[Vec2f] {
+    use super::Vec2f as Vec2f;
+    type Output = Vec2f;
+    fn postdec(v : Vec2f) = Vec2f { x = v.x, y = v.y };
+}
+mod Vec2fPreInc : impl core::ops::PreInc[Vec2f] {
+    use super::Vec2f as Vec2f;
+    type Output = Vec2f;
+    fn preinc(v : Vec2f) = Vec2f { x = v.x, y = v.y };
+}
+mod Vec2fPreDec : impl core::ops::PreDec[Vec2f] {
+    use super::Vec2f as Vec2f;
+    type Output = Vec2f;
+    fn predec(v : Vec2f) = Vec2f { x = v.x, y = v.y };
+}*/
+
+
+mod Vec2fAdd : impl core::ops::Add[Vec2f, Vec2f] {
+    use super::Vec2f as Vec2f;
+    type Output = Vec2f;
+    fn add(v : Vec2f, w : Vec2f) = Vec2f { x = v.x + w.x, y = v.y + w.y };
+}
+mod Vec2fSub : impl core::ops::Sub[Vec2f, Vec2f] {
+    use super::Vec2f as Vec2f;
+    type Output = Vec2f;
+    fn sub(v : Vec2f, w : Vec2f) = Vec2f { x = v.x + w.x, y = v.y + w.y };
+}
+mod Vec2fMul : impl core::ops::Mul[Vec2f, Vec2f] {
+    use super::Vec2f as Vec2f;
+    type Output = Vec2f;
+    fn mul(v : Vec2f, w : Vec2f) = Vec2f { x = v.x + w.x, y = v.y + w.y };
+}
+mod Vec2fDiv : impl core::ops::Div[Vec2f, Vec2f] {
+    use super::Vec2f as Vec2f;
+    type Output = Vec2f;
+    fn div(v : Vec2f, w : Vec2f) = Vec2f { x = v.x + w.x, y = v.y + w.y };
+}
+mod Vec2fRem : impl core::ops::Rem[Vec2f, Vec2f] {
+    use super::Vec2f as Vec2f;
+    type Output = Vec2f;
+    fn rem(v : Vec2f, w : Vec2f) = Vec2f { x = v.x + w.x, y = v.y + w.y };
+}
+mod Vec2fShl : impl core::ops::Shl[Vec2f, Vec2f] {
+    use super::Vec2f as Vec2f;
+    type Output = Vec2f;
+    fn shl(v : Vec2f, w : Vec2f) = Vec2f { x = v.x + w.x, y = v.y + w.y };
+}
+mod Vec2fShr : impl core::ops::Shr[Vec2f, Vec2f] {
+    use super::Vec2f as Vec2f;
+    type Output = Vec2f;
+    fn shr(v : Vec2f, w : Vec2f) = Vec2f { x = v.x + w.x, y = v.y + w.y };
+}
+/*mod Vec2fLogicAnd : impl core::ops::LogicAnd[Vec2f, Vec2f] {
+    use super::Vec2f as Vec2f;
+    type Output = Vec2f;
+    fn logicand(v : Vec2f, w : Vec2f) = Vec2f { x = v.x + w.x, y = v.y + w.y };
+}
+mod Vec2fLogicOr : impl core::ops::LogicOr[Vec2f, Vec2f] {
+    use super::Vec2f as Vec2f;
+    type Output = Vec2f;
+    fn logicor(v : Vec2f, w : Vec2f) = Vec2f { x = v.x + w.x, y = v.y + w.y };
+}*/
+mod Vec2fBitAnd : impl core::ops::BitAnd[Vec2f, Vec2f] {
+    use super::Vec2f as Vec2f;
+    type Output = Vec2f;
+    fn bitand(v : Vec2f, w : Vec2f) = Vec2f { x = v.x + w.x, y = v.y + w.y };
+}
+mod Vec2fBitOr : impl core::ops::BitOr[Vec2f, Vec2f] {
+    use super::Vec2f as Vec2f;
+    type Output = Vec2f;
+    fn bitor(v : Vec2f, w : Vec2f) = Vec2f { x = v.x + w.x, y = v.y + w.y };
+}
+mod Vec2fBitXor : impl core::ops::BitXor[Vec2f, Vec2f] {
+    use super::Vec2f as Vec2f;
+    type Output = Vec2f;
+    fn bitxor(v : Vec2f, w : Vec2f) = Vec2f { x = v.x + w.x, y = v.y + w.y };
+}
+
+#[export]
+fn bar() -> Vec2f {
+    let v = Vec2f { x = 6, y = 7 };
+    let mut w = Vec2f { x = 6, y = 7 };
+
+    +v;
+    -v;
+    !v;
+
+    //let d = w++;
+    //let e = w--;
+    //let f = ++w;
+    //let g = --w;
+
+    v + w;
+    v - w;
+    v * w;
+    v / w;
+    v % w;
+    v << w;
+    v >> w;
+    //v && w;
+    //v || w;
+    v & w;
+    v | w;
+    v ^ w;
+
+    v
+}

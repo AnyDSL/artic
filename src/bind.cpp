@@ -1,5 +1,7 @@
 #include "artic/bind.h"
 #include "artic/ast.h"
+#include "artic/array.h"
+#include "artic/overloads.h"
 
 namespace artic {
 
@@ -13,16 +15,19 @@ void NameBinder::bind_head(ast::Decl& decl) {
 }
 
 void NameBinder::bind(ast::Node& node) {
+    if (node.bound)
+        return;
     if (node.attrs)
         node.attrs->bind(*this);
     node.bind(*this);
+    node.bound = true;
 }
 
 void NameBinder::pop_scope() {
-    for (auto& pair : scopes_.back().symbols) {
+    for (auto& pair : scopes_.back()->symbols) {
         auto decl = pair.second.decl;
         if (pair.second.use_count == 0 &&
-            !scopes_.back().top_level &&
+            scopes_.back()->parent &&
             !decl->isa<ast::FieldDecl>() &&
             !decl->isa<ast::OptionDecl>()) {
             warn(decl->loc, "unused identifier '{}'", pair.first);
@@ -40,7 +45,7 @@ void NameBinder::insert_symbol(ast::NamedDecl& decl, const std::string& name) {
     if (name[0] == '_') return;
 
     auto shadow_symbol = find_symbol(name);
-    if (!scopes_.back().insert(name, Symbol(&decl))) {
+    if (!scopes_.back()->insert(name, Symbol(&decl))) {
         error(decl.loc, "identifier '{}' already declared", name);
         note(shadow_symbol->decl->loc, "previously declared here");
     } else if (
@@ -56,25 +61,42 @@ namespace ast {
 // Path ----------------------------------------------------------------------------
 
 void Path::bind(NameBinder& binder) {
-    // Bind the first element of the path
-    auto& first = elems.front();
-    if (first.id.name[0] == '_')
-        binder.error(first.id.loc, "identifiers beginning with '_' cannot be referenced");
-    else if (first.is_super()) {
-        start_decl = binder.cur_mod->super;
-        if (!start_decl)
-            binder.error(first.id.loc, "top-level module has no super-module");
+    symbol_table = binder.current_scope();
+    if (elems.front().is_super()) {
+        auto mod = binder.cur_mod;
+        if (!mod->super)
+            binder.error(elems.front().id.loc, "top-level module has no super-module");
+        else
+            start_decl = mod->super;
+    } else if (elems.front().is_wildcard()) {
+        binder.error(elems.front().loc, "wildcards cannot appear at the start of a path!");
     } else {
-        auto symbol = binder.find_symbol(first.id.name);
+        auto symbol = binder.find_symbol(elems.front().id.name);
         if (!symbol) {
-            binder.error(first.id.loc, "unknown identifier '{}'", first.id.name);
-            if (auto similar = binder.find_similar_symbol(first.id.name))
+            binder.error(elems.front().id.loc, "unknown identifier '{}'", elems.front().id.name);
+            if (auto similar = binder.find_similar_symbol(elems.front().id.name))
                 binder.note("did you mean '{}'?", similar->decl->id.name);
         } else
             start_decl = symbol->decl;
     }
-    // Bind the type arguments of each element
+
+    NamedDecl* decl = binder.cur_mod;
+    size_t i = 0;
     for (auto& elem : elems) {
+        assert(decl);
+
+        if (elem.id.name[0] == '_')
+            binder.error(elem.id.loc, "identifiers beginning with '_' cannot be referenced");
+        else if (elems.front().is_wildcard()) {
+            if (i == 0) {
+                binder.error(elem.loc, "wildcards cannot appear at the start of a path!");
+                return;
+            }
+        }
+
+        i++;
+
+        // Bind the type arguments of each element
         for (auto& arg : elem.args)
             binder.bind(*arg);
     }
@@ -138,8 +160,19 @@ void ErrorType::bind(NameBinder&) {}
 
 // Statements ----------------------------------------------------------------------
 
-void DeclStmt::bind(NameBinder& binder) {
-    binder.bind(*decl);
+void LetStmt::bind(NameBinder& binder) {
+    if (init) binder.bind(*init);
+    binder.bind(*ptrn);
+}
+
+void RecDeclsStmt::bind(NameBinder& binder) {
+    for (auto& decl : decls) {
+        decl->enclosing_stmt = this;
+        binder.bind_head(*decl);
+    }
+    for (auto& decl : decls) {
+        binder.bind(*decl);
+    }
 }
 
 void ExprStmt::bind(NameBinder& binder) {
@@ -159,10 +192,6 @@ void PathExpr::bind(NameBinder& binder) {
 
 void LiteralExpr::bind(NameBinder&) {}
 
-void SummonExpr::bind(artic::NameBinder& binder) {
-    if (type_expr) binder.bind(*type_expr);
-}
-
 void FieldExpr::bind(NameBinder& binder) {
     binder.bind(*expr);
 }
@@ -171,7 +200,7 @@ void RecordExpr::bind(NameBinder& binder) {
     if (expr)
         binder.bind(*expr);
     else
-        binder.bind(*type);
+        binder.bind(*path);
     for (auto& field : fields) binder.bind(*field);
 }
 
@@ -211,10 +240,6 @@ void FnExpr::bind(NameBinder& binder) {
 
 void BlockExpr::bind(NameBinder& binder) {
     binder.push_scope();
-    for (auto& stmt : stmts) {
-        if (auto decl_stmt = stmt->isa<DeclStmt>())
-            binder.bind_head(*decl_stmt->decl);
-    }
     for (auto& stmt : stmts) binder.bind(*stmt);
     binder.pop_scope();
 }
@@ -225,10 +250,12 @@ void CallExpr::bind(NameBinder& binder) {
 }
 
 void UnaryExpr::bind(NameBinder& binder) {
+    symbol_table = binder.current_scope();
     binder.bind(*arg);
 }
 
 void BinaryExpr::bind(NameBinder& binder) {
+    symbol_table = binder.current_scope();
     binder.bind(*left);
     binder.bind(*right);
 }
@@ -283,15 +310,15 @@ void ForExpr::bind(NameBinder& binder) {
     // The call expression looks like:
     // iterate(|i| { ... })(...)
     // continue() and break() should only be available to the lambda
-    binder.bind(*call->callee->as<CallExpr>()->callee);
+    binder.bind(*generator);
     auto old_loop = binder.cur_loop;
     binder.cur_loop = this;
-    auto loop_body = call->callee->as<CallExpr>()->arg->as<FnExpr>();
+    auto loop_body = &*body;
     if (loop_body->attrs)
         loop_body->attrs->bind(binder);
     loop_body->bind(binder, true);
     binder.cur_loop = old_loop;
-    binder.bind(*call->arg);
+    binder.bind(*generator_args);
 }
 
 void BreakExpr::bind(NameBinder& binder) {
@@ -322,8 +349,6 @@ void CastExpr::bind(NameBinder& binder) {
     binder.bind(*type);
 }
 
-void ImplicitCastExpr::bind(NameBinder&) {}
-
 void AsmExpr::bind(NameBinder& binder) {
     for (auto& in : ins)
         binder.bind(*in.expr);
@@ -347,10 +372,6 @@ void IdPtrn::bind(NameBinder& binder) {
 }
 
 void LiteralPtrn::bind(NameBinder&) {}
-
-void ImplicitParamPtrn::bind(artic::NameBinder& binder) {
-    underlying->bind(binder);
-}
 
 void FieldPtrn::bind(NameBinder& binder) {
     if (ptrn) binder.bind(*ptrn);
@@ -382,22 +403,17 @@ void TypeParam::bind(NameBinder& binder) {
     binder.insert_symbol(*this);
 }
 
-void TypeParamList::bind(NameBinder& binder) {
+void ModParam::bind(NameBinder& binder) {
+    signature.bind(binder);
+    binder.insert_symbol(*this);
+}
+
+void PolyParamList::bind(NameBinder& binder) {
     for (auto& param : params) binder.bind(*param);
 }
 
 void PtrnDecl::bind(NameBinder& binder) {
     binder.insert_symbol(*this);
-}
-
-void LetDecl::bind(NameBinder& binder) {
-    if (init) binder.bind(*init);
-    binder.bind(*ptrn);
-}
-
-void ImplicitDecl::bind(artic::NameBinder& binder) {
-    if (type) type->bind(binder);
-    value->bind(binder);
 }
 
 void StaticDecl::bind_head(NameBinder& binder) {
@@ -437,6 +453,7 @@ void StaticDecl::bind(NameBinder& binder) {
 }
 
 void FnDecl::bind_head(NameBinder& binder) {
+    fn->decl = this;
     if (this->attrs && this->attrs->find("intern")) {
         auto shadow = binder.find_symbol(this->id.name);
         if (shadow) {
@@ -452,8 +469,8 @@ void FnDecl::bind_head(NameBinder& binder) {
 
 void FnDecl::bind(NameBinder& binder) {
     binder.push_scope();
-    if (type_params)
-        binder.bind(*type_params);
+    if (poly_params)
+        binder.bind(*poly_params);
 
     if (fn->body)
         binder.bind(*fn);
@@ -477,16 +494,21 @@ void StructDecl::bind_head(NameBinder& binder) {
 
 void StructDecl::bind(NameBinder& binder) {
     binder.push_scope();
-    if (type_params) binder.bind(*type_params);
-    for (auto& field : fields) binder.bind(*field);
+    if (poly_params) binder.bind(*poly_params);
+    for (auto& field : fields) {
+        field->parent = this;
+        binder.bind(*field);
+    }
     binder.pop_scope();
 }
 
 void OptionDecl::bind(NameBinder& binder) {
     if (param) binder.bind(*param);
     else {
-        for (auto& field : fields)
+        for (auto& field : fields) {
+            field->parent = this;
             binder.bind(*field);
+        }
     }
     binder.insert_symbol(*this);
 }
@@ -497,9 +519,11 @@ void EnumDecl::bind_head(NameBinder& binder) {
 
 void EnumDecl::bind(NameBinder& binder) {
     binder.push_scope();
-    if (type_params) binder.bind(*type_params);
+    if (poly_params) binder.bind(*poly_params);
+    size_t i = 0;
     for (auto& option : options) {
         option->parent = this;
+        option->index = i++;
         binder.bind(*option);
     }
     binder.pop_scope();
@@ -515,8 +539,8 @@ void ExtTypeDecl::bind_head(NameBinder& binder) {
 
 void TypeDecl::bind(NameBinder& binder) {
     binder.push_scope();
-    if (type_params) binder.bind(*type_params);
-    binder.bind(*aliased_type);
+    if (poly_params) binder.bind(*poly_params);
+    if (aliased_type) binder.bind(*aliased_type);
     binder.pop_scope();
 }
 
@@ -534,33 +558,169 @@ void ExtTypeDecl::bind(NameBinder& binder) {
     binder.pop_scope();
 }
 
+void Signature::bind(NameBinder& binder) {
+    path.bind(binder);
+}
+
+void SignaturesList::bind(NameBinder& binder) {
+    for (auto& sig : signatures) {
+        binder.bind(*sig);
+    }
+}
+
+bool fqn_match(const ModDecl* super, std::string_view name, Array<std::string> path) {
+    ArrayRef<std::string> path_ref = path;
+    if (path_ref.back() != name)
+        return false;
+    path_ref = path_ref.skip_back();
+
+    while (!path_ref.empty()) {
+        if (super->id.name == "")
+            return false;
+        if (path_ref.back() != super->id.name)
+            return false;
+        super = super->super;
+        path_ref = path_ref.skip_back();
+    }
+
+    return super->id.name == "";
+}
+
 void ModDecl::bind_head(NameBinder& binder) {
     if (id.name != "")
         binder.insert_symbol(*this);
+
+#define MATCH_OVERLOAD(op_tag, op_name, op_trait, op) \
+    else if (fqn_match(binder.cur_mod, id.name, { "core", "ops", #op_name})) \
+        binder.core_declarations.op_trait = this;
+    if (false) {}
+    OVERLOADS(MATCH_OVERLOAD)
+#undef MATCH_OVERLOAD
 }
 
 void ModDecl::bind(NameBinder& binder) {
+    binder.push_scope();
+    if (poly_params) binder.bind(*poly_params);
+    if (implements)
+        implements->bind(binder);
+
     // Symbols defined outside the module are not visible inside it.
-    std::vector<SymbolTable> old_scopes;
+    // except for the scope in which type_params live!
+    std::vector<std::shared_ptr<SymbolTable>> old_scopes;
+    old_scopes.push_back(binder.scopes_.back());
     std::swap(binder.scopes_, old_scopes);
     auto old_mod = binder.cur_mod;
     binder.cur_mod = this;
     binder.push_scope();
-    for (auto& decl : decls) binder.bind_head(*decl);
+    for (auto& decl : decls) { decl->enclosing_module = this; binder.bind_head(*decl); }
     for (auto& decl : decls) binder.bind(*decl);
     std::swap(binder.scopes_, old_scopes);
+    //std::swap(binder.scopes_.back(), old_scopes.back());
     binder.cur_mod = old_mod;
+    binder.pop_scope();
+}
+
+std::optional<NamedDecl*> ModDecl::find_member(const std::string_view& name) const {
+    for (const auto& decl : decls) {
+        if (auto named = decl->isa<NamedDecl>())
+            if (named->id.name == name)
+                return std::make_optional(named);
+    }
+    return std::nullopt;
+}
+
+std::optional<OptionDecl*> EnumDecl::find_member(const std::string_view& name) const {
+    for (const auto& decl : options) {
+        if (decl->id.name == name)
+            return std::make_optional(&*decl);
+    }
+    return std::nullopt;
+}
+
+const NamedDecl* look_in_mod(const ModDecl* mod, const std::string name) {
+    const NamedDecl* next = nullptr;
+    for (auto& decl : mod->decls) {
+        if (auto named_decl = decl->isa<NamedDecl>()) {
+            if (named_decl->id.name == name) {
+                next = named_decl;
+                break;
+            }
+        }
+    }
+    return next;
+}
+
+const ModDecl* find_mod_decl(NameBinder& binder, const ModDecl* cur, const Loc& loc, ArrayRef<const Path::Elem> elems) {
+    const ModDecl* mod = nullptr;
+
+    Symbol* s = binder.find_symbol(elems.front().id.name);
+    if (s) {
+        mod = s->decl->isa<ModDecl>();
+        if (auto mod_param = s->decl->isa<ModParam>()) {
+            mod = find_mod_decl(binder, cur->super, loc, mod_param->signature.elems);
+            // Symbol* mod_s = binder.find_symbol(mod_param.)
+        }
+        if (!mod) {
+            binder.error(loc, "{} should be a module for wildcard imports", *s->decl);
+            return nullptr;
+        }
+        elems = elems.skip_front();
+    } else {
+        mod = cur;
+    }
+
+    while (!elems.empty()) {
+        const Decl* next = look_in_mod(mod, elems.front().id.name);
+        if (!next) {
+            binder.error(elems.front().loc, "cannot find declaration '{}' in {}", elems.front().id.name, *mod);
+            return nullptr;
+        } else {
+            mod = next->isa<ModDecl>();
+            if (!mod) {
+                binder.error(loc, "{} should be a module for wildcard imports", *next);
+                return nullptr;
+            }
+            elems = elems.skip_front();
+        }
+    }
+
+    return mod;
 }
 
 void UseDecl::bind_head(NameBinder& binder) {
     if (id.name != "")
         binder.insert_symbol(*this);
-    else
+    else if (path.elems.back().id.name == "*") {
+        auto ref = ArrayRef<Path::Elem>(path.elems);
+        auto mod_decl = find_mod_decl(binder, binder.cur_mod, loc, ref.skip_back());
+        if (mod_decl) {
+            for (auto& decl : mod_decl->decls) {
+                if (auto named_decl = decl->isa<NamedDecl>()) {
+                    std::vector<Path::Elem> member_path_elements;
+                    for (auto& elem : path.elems) {
+                        assert(elem.args.empty());
+                        auto nelem = Path::Elem(elem.loc, std::move(Identifier(elem.id)), std::move(PtrVector<Type>()));
+                        member_path_elements.emplace_back(std::move(nelem));
+                    }
+                    member_path_elements.back().id.name = named_decl->id.name;
+                    Path member_path(path.loc, true, std::move(member_path_elements));
+                    Identifier nid = named_decl->id;
+                    wildcard_imports.push_back(binder.arena_.make_ptr<UseDecl>(loc, std::move(member_path), std::move(nid)));
+                    wildcard_imports.back()->enclosing_module = enclosing_module;
+                    wildcard_imports.back()->bind_head(binder);
+                }
+            }
+        }
+    } else
         binder.insert_symbol(*this, path.elems.back().id.name);
 }
 
 void UseDecl::bind(NameBinder& binder) {
-    path.bind(binder);
+    binder.bind(path);
+
+    for (auto& m : wildcard_imports) {
+        m->bind(binder);
+    }
 }
 
 void ErrorDecl::bind(NameBinder&) {}

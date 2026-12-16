@@ -1,0 +1,24 @@
+op_overload1.artmod core {
+    mod ops {
+        sig Mul[L, R] {
+            type Output;
+            fn mul(L, R) -> Output;
+        }
+    }
+}
+
+struct Vec2f {
+    x: f32,
+    y: f32
+}
+
+// missing appropriate definition
+// mod Vec2f_scalar_mul : core::ops::Mul[Vec2f, f32] {
+//     type Output = super::Vec2f;
+//     fn mul(v: super::Vec2f, s: f32) -> super::Vec2f = super::Vec2f {
+//         x = v.x * s,
+//         y = v.y * s,
+//     };
+// }
+
+fn foo(v: Vec2f, s: f32) = v * s;

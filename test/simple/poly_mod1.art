@@ -1,0 +1,14 @@
+// In this case, the module is used basically as a templating engine,
+// instantiation of M[T] with T := i32 yields a module whose signature
+// already has all the information we want, because M did not contain
+// any nominal types.
+mod M[T] {
+    type TT = (T, T);
+    fn make_tt() -> TT;
+    fn take_tt(TT) -> ();
+}
+
+fn bar(tt: M[i32]::TT) -> () {
+    let (a, b) = M[i32]::make_tt();
+    M[i32]::take_tt(tt);
+}

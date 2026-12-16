@@ -1,0 +1,9 @@
+mod foo {
+    use super::bar;
+    use super::bar as X;
+    fn f() -> () { X::g(); bar::g(); }
+}
+mod bar {
+    use super::foo;
+    fn g() { 9; }
+}

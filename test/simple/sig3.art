@@ -1,0 +1,5 @@
+sig S[T] {
+    fn get_value() -> T;
+}
+
+fn instantiate[mod M: S[i32]]() -> i32 = M::get_value();

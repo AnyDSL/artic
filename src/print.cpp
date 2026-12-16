@@ -3,7 +3,6 @@
 #include "artic/print.h"
 #include "artic/log.h"
 #include "artic/ast.h"
-#include "artic/types.h"
 
 namespace artic {
 
@@ -87,8 +86,20 @@ void AttrList::print(Printer& p) const {
 
 // Statements ----------------------------------------------------------------------
 
-void DeclStmt::print(Printer& p) const {
-    decl->print(p);
+void LetStmt::print(Printer& p) const {
+    if (attrs) attrs->print(p);
+    p << log::keyword_style("let") << ' ';
+    ptrn->print(p);
+    if (init) {
+        p << " = ";
+        init->print(p);
+    }
+    p << ';';
+}
+
+void RecDeclsStmt::print(Printer& p) const {
+    for (auto& decl : decls)
+        decl->print(p);
 }
 
 void ExprStmt::print(Printer& p) const {
@@ -109,17 +120,6 @@ void LiteralExpr::print(Printer& p) const {
     p << std::showpoint << log::literal_style(lit);
 }
 
-void SummonExpr::print(Printer& p) const {
-    if (resolved) {
-        resolved->print(p);
-        return;
-    }
-    p << log::keyword_style("summon") << "[";
-    if (type) type->print(p);
-    else if (type_expr) type_expr->print(p);
-    p << "]";
-}
-
 void FieldExpr::print(Printer& p) const {
     p << id.name << " = ";
     expr->print(p);
@@ -130,7 +130,7 @@ void RecordExpr::print(Printer& p) const {
         expr->print(p);
         p << " .";
     } else
-        type->print(p);
+        path->print(p);
     p << " {";
     if (!fields.empty()) {
         p << ' ';
@@ -284,15 +284,13 @@ void WhileExpr::print(Printer& p) const {
 }
 
 void ForExpr::print(Printer& p) const {
-    auto& iter = call->callee->as<ast::CallExpr>()->callee;
-    auto lambda = call->callee->as<ast::CallExpr>()->arg->as<ast::FnExpr>();
     p << log::keyword_style("for") << ' ';
-    lambda->param->print(p);
+    body->param->print(p);
     p << ' ' << log::keyword_style("in") << ' ';
-    iter->print(p);
-    print_parens(p, call->arg);
+    generator->print(p);
+    print_parens(p, generator_args);
     p << ' ';
-    lambda->body->print(p);
+    body->body->print(p);
 }
 
 void BreakExpr::print(Printer& p) const {
@@ -353,14 +351,6 @@ void CastExpr::print(Printer& p) const {
     type->print(p);
 }
 
-void ImplicitCastExpr::print(Printer& p) const {
-    if (p.show_implicit_casts)
-        p << "/* implicit cast to '" << *type << "' ( */";
-    expr->print(p);
-    if (p.show_implicit_casts)
-        p << "/* ) */";
-}
-
 void AsmExpr::print(Printer& p) const {
     p << log::keyword_style("asm") << '(' << p.indent() << p.endl()
       << '\"' << src << '\"' << p.endl();
@@ -404,11 +394,6 @@ void IdPtrn::print(Printer& p) const {
 
 void LiteralPtrn::print(Printer& p) const {
     p << std::showpoint << log::literal_style(lit);
-}
-
-void ImplicitParamPtrn::print(Printer& p) const {
-    p << log::keyword_style("implicit") << ' ';
-    underlying->print(p);
 }
 
 void FieldPtrn::print(Printer& p) const {
@@ -461,10 +446,15 @@ void ErrorPtrn::print(Printer& p) const {
 }
 
 void TypeParam::print(Printer& p) const {
-    p << id.name;
+    p << log::keyword_style("type") << " " << id.name;
 }
 
-void TypeParamList::print(Printer& p) const {
+void ModParam::print(Printer& p) const {
+    p << log::keyword_style("mod") << " " << id.name << " : ";
+    signature.print(p);
+}
+
+void PolyParamList::print(Printer& p) const {
     if (!params.empty()) {
         p << '[';
         print_list(p, ", ", params, [&] (auto& param) {
@@ -477,28 +467,6 @@ void TypeParamList::print(Printer& p) const {
 void PtrnDecl::print(Printer& p) const {
     if (is_mut) p << log::keyword_style("mut") << ' ';
     p << id.name;
-}
-
-void LetDecl::print(Printer& p) const {
-    if (attrs) attrs->print(p);
-    p << log::keyword_style("let") << ' ';
-    ptrn->print(p);
-    if (init) {
-        p << " = ";
-        init->print(p);
-    }
-    p << ';';
-}
-
-void ImplicitDecl::print(Printer& p) const {
-    p << log::keyword_style("implicit");
-    if (type) {
-        p << ' ';
-        type->print(p);
-    }
-    p << " = ";
-    value->print(p);
-    p << ';';
 }
 
 void StaticDecl::print(Printer& p) const {
@@ -525,7 +493,7 @@ void FnDecl::print(Printer& p) const {
        fn->filter->print(p);
     p << id.name;
 
-    if (type_params) type_params->print(p);
+    if (poly_params) poly_params->print(p);
     print_parens(p, fn->param);
 
     if (fn->ret_type) {
@@ -574,7 +542,7 @@ inline void print_fields(Printer& p, const PtrVector<FieldDecl>& fields, bool is
 void StructDecl::print(Printer& p) const {
     if (attrs) attrs->print(p);
     p << log::keyword_style("struct") << ' ' << id.name;
-    if (type_params) type_params->print(p);
+    if (poly_params) poly_params->print(p);
     if (!is_tuple_like || !fields.empty())
         print_fields(p, fields, is_tuple_like);
     if (is_tuple_like)
@@ -592,7 +560,7 @@ void OptionDecl::print(Printer& p) const {
 void EnumDecl::print(Printer& p) const {
     if (attrs) attrs->print(p);
     p << log::keyword_style("enum") << ' ' << id.name;
-    if (type_params) type_params->print(p);
+    if (poly_params) poly_params->print(p);
     p << " {";
     if (!options.empty()) {
         p << p.indent();
@@ -608,10 +576,24 @@ void EnumDecl::print(Printer& p) const {
 void TypeDecl::print(Printer& p) const {
     if (attrs) attrs->print(p);
     p << log::keyword_style("type") << ' ' <<  id.name;
-    if (type_params) type_params->print(p);
-    p << " = ";
-    aliased_type->print(p);
+    if (poly_params) poly_params->print(p);
+    if (aliased_type) {
+        p << " = ";
+        aliased_type->print(p);
+    }
     p << ';';
+}
+
+void Signature::print(Printer& p) const {
+    if (is_impl)
+        p << log::keyword_style("impl") << ' ';
+    path.print(p);
+}
+
+void SignaturesList::print(Printer& p) const {
+    print_list(p, ", ", signatures, [&] (auto& sig) {
+        sig->print(p);
+    });
 }
 
 void ExtTypeDecl::print(Printer& p) const {
@@ -631,10 +613,18 @@ void ExtTypeDecl::print(Printer& p) const {
 }
 
 void ModDecl::print(Printer& p) const {
+    if (hidden && !getenv("ARTIC_PRINT_HIDDEN_AST_NODES"))
+        return;
     if (attrs) attrs->print(p);
     bool anon = id.name == "";
-    if (!anon)
-        p << log::keyword_style("mod") << ' ' << id.name << " {" << p.indent() << p.endl();
+    if (!anon) {
+        p << log::keyword_style(is_sig ? "sig" : "mod") << ' ' << id.name;
+        if (implements) {
+            p << " : ";
+            implements->print(p);
+        }
+        p << " {" << p.indent() << p.endl();
+    }
     print_list(p, p.endl(), decls, [&] (auto& decl) {
         decl->print(p);
     });
@@ -728,142 +718,16 @@ log::Output& operator << (log::Output& out, const Node& node) {
 
 void Node::dump() const {
     Printer p(log::out);
-    p.show_implicit_casts = true;
     print(p);
     p << '\n';
 }
 
 } // namespace ast
 
-// Types ---------------------------------------------------------------------------
-
-void PrimType::print(Printer& p) const {
-    p << log::keyword_style(ast::PrimType::tag_to_string(tag));
-}
-
-void TupleType::print(Printer& p) const {
-    p << '(';
-    print_list(p, ", ", args, [&] (auto& a) {
-        a->print(p);
-    });
-    p << ')';
-}
-
-void SizedArrayType::print(Printer& p) const {
-    if (is_simd)
-        p << log::keyword_style("simd");
-    p << '[';
-    elem->print(p);
-    p << " * " << size << ']';
-}
-
-void UnsizedArrayType::print(Printer& p) const {
-    p << '[';
-    elem->print(p);
-    p << ']';
-}
-
-void PtrType::print(Printer& p) const {
-    p << '&';
-    if (is_mut)
-        p << log::keyword_style("mut") << ' ';
-    if (addr_space != 0)
-        p << log::keyword_style("addrspace") << '(' << addr_space << ')';
-    if (pointee->isa<PtrType>())
-        p << '(';
-    pointee->print(p);
-    if (pointee->isa<PtrType>())
-        p << ')';
-}
-
-void RefType::print(Printer& p) const {
-    if (is_mut)
-        p << "mutable ";
-    p << "reference to ";
-    pointee->print(p);
-}
-
-void ImplicitParamType::print(artic::Printer& p) const {
-    p << "implicit ";
-    underlying->print(p);
-}
-
-void FnType::print(Printer& p) const {
-    p << log::keyword_style("fn") << ' ';
-    if (!dom->isa<TupleType>()) p << '(';
-    dom->print(p);
-    if (!dom->isa<TupleType>()) p << ')';
-    p << " -> ";
-    codom->print(p);
-}
-
-void BottomType::print(Printer& p) const {
-    p << log::keyword_style("bottom");
-}
-
-void TopType::print(Printer& p) const {
-    p << log::keyword_style("top");
-}
-
-void NoRetType::print(Printer& p) const {
-    p << '!';
-}
-
-void TypeError::print(Printer& p) const {
-    p << log::error_style("<invalid type>");
-}
-
-void TypeVar::print(Printer& p) const {
-    p << decl.id.name;
-}
-
-void ForallType::print(Printer& p) const {
-    assert(decl.type_params);
-    p << log::keyword_style("forall");
-    decl.type_params->print(p);
-    p << ' ';
-    body->print(p);
-}
-
-void StructType::print(Printer& p) const {
-    p << decl.id.name;
-}
-
-void EnumType::print(Printer& p) const {
-    p << decl.id.name;
-}
-
-void ModType::print(Printer& p) const {
-    p << decl.id.name;
-}
-
-void TypeAlias::print(Printer& p) const {
-    p << decl.id.name;
-}
-
-void ExtType::print(Printer& p) const {
-    p << decl.id.name;
-}
-
-void TypeApp::print(Printer& p) const {
-    applied->print(p);
-    p << '[';
-    print_list(p, ", ", type_args, [&] (auto& a) {
-        a->print(p);
-    });
-    p << ']';
-}
-
-log::Output& operator << (log::Output& out, const Type& type) {
-    Printer p(out);
-    type.print(p);
-    return out;
-}
-
-void Type::dump() const {
+/*void Type::dump() const {
     Printer p(log::out);
     print(p);
     p << '\n';
-}
+}*/
 
 } // namespace artic

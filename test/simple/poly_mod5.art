@@ -1,0 +1,15 @@
+mod M[T] {
+    struct S {
+        x: T
+    }
+    struct U {
+        // the IR must rewrite accesses to U::s to use M[...]::S !
+        // this test checks the relevant functionality in member_type()
+        s: S,
+    }
+}
+
+fn foo(u: M[i32]::U) -> i32 {
+    let s: M[i32]::S = u.s;
+    s.x
+}

@@ -2,6 +2,7 @@ add_library(libartic
     ../include/artic/ast.h
     ../include/artic/bind.h
     ../include/artic/cast.h
+    ../include/artic/compile.h
     ../include/artic/check.h
     ../include/artic/emit.h
     ../include/artic/lexer.h
@@ -10,21 +11,46 @@ add_library(libartic
     ../include/artic/log.h
     ../include/artic/parser.h
     ../include/artic/print.h
-    ../include/artic/summoner.h
     ../include/artic/symbol.h
     ../include/artic/token.h
-    ../include/artic/types.h
+    ../include/artic/tir/tir.h
+    ../include/artic/tir/constructor.h
+    ../include/artic/tir/builder.h
+    ../include/artic/tir/type.h
+    ../include/artic/tir/value.h
+    ../include/artic/tir/signature.h
+    ../include/artic/tir/module.h
+    ../include/artic/tir/inspect.h
+    ../include/artic/tir/scope.h
+    ../include/artic/tir/unify.h
+    ../include/artic/tir/rewrite.h
+    ../include/artic/tir/passes.h
     arena.cpp
     ast.cpp
     bind.cpp
     check.cpp
+    compile.cpp
     emit.cpp
     lexer.cpp
     log.cpp
     parser.cpp
     print.cpp
-    summoner.cpp
-    types.cpp)
+    tir/tir.cpp
+    tir/constructor.cpp
+    tir/print.cpp
+    tir/rewrite.cpp
+    tir/value.cpp
+    tir/type.cpp
+    tir/signature.cpp
+    tir/module.cpp
+    tir/inspect.cpp
+    tir/scope.cpp
+    tir/unify.cpp
+    tir/builder.cpp
+    tir/mod_access_common.h
+    passes/lower_match.cpp
+    passes/lower_reflection.cpp
+    passes/lower_app.cpp)
 
 set_target_properties(libartic PROPERTIES PREFIX "" CXX_STANDARD 20)
 
@@ -53,3 +79,9 @@ endif ()
 if (Thorin_HAS_SPIRV_SUPPORT)
     target_compile_definitions(artic PUBLIC -DENABLE_SPIRV)
 endif ()
+
+add_custom_command(
+    TARGET artic POST_BUILD
+    COMMAND ${CMAKE_COMMAND} -E copy_directory
+    ${PROJECT_SOURCE_DIR}/library
+    ${PROJECT_BINARY_DIR}/library)
